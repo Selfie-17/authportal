@@ -29,6 +29,8 @@ public class SubmissionResponse {
     private YearLevel year;
     private Integer section;
     private String branch;
+    private Boolean trainingConsent;
+    private Instant trainingConsentAt;
     private SubmissionStatus status;
     private Integer version;
     private List<SubmissionFileDTO> files;
@@ -47,6 +49,8 @@ public class SubmissionResponse {
                 .year(submission.getYear())
                 .section(submission.getSection())
                 .branch(submission.getBranch())
+                .trainingConsent(submission.isTrainingConsent())
+                .trainingConsentAt(submission.getTrainingConsentAt())
                 .status(submission.getStatus())
                 .version(submission.getVersion())
                 .createdAt(submission.getCreatedAt())

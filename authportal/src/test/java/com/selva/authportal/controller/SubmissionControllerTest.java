@@ -264,6 +264,44 @@ class SubmissionControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("Submission deleted successfully."));
     }
+
+    @Test
+    @DisplayName("Should bind optional trainingConsent flag (false and default true) on upload")
+    void shouldBindTrainingConsentFlagOnUpload() throws Exception {
+        MockMultipartFile cFile = new MockMultipartFile(
+                "files", "lab1.c", "text/x-c", "#include <stdio.h>".getBytes()
+        );
+
+        SubmissionResponse optOutResponse = SubmissionResponse.builder()
+                .id(11L)
+                .userId(1L)
+                .studentId("N210921")
+                .week(2)
+                .year(YearLevel.E2)
+                .section(3)
+                .trainingConsent(false)
+                .status(SubmissionStatus.SUBMITTED)
+                .version(1)
+                .files(List.of())
+                .build();
+
+        when(submissionService.submitAssignment(any(), any(), any())).thenReturn(optOutResponse);
+
+        mockMvc.perform(multipart("/api/submissions")
+                        .file(cFile)
+                        .param("studentId", "N210921")
+                        .param("week", "2")
+                        .param("year", "E2")
+                        .param("section", "3")
+                        .param("trainingConsent", "false"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.trainingConsent").value(false));
+
+        org.mockito.ArgumentCaptor<com.selva.authportal.dto.SubmissionRequest> reqCaptor =
+                org.mockito.ArgumentCaptor.forClass(com.selva.authportal.dto.SubmissionRequest.class);
+        org.mockito.Mockito.verify(submissionService).submitAssignment(any(), reqCaptor.capture(), any());
+        org.assertj.core.api.Assertions.assertThat(reqCaptor.getValue().getTrainingConsent()).isFalse();
+    }
 }
 
 

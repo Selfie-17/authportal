@@ -395,5 +395,98 @@ class SubmissionServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("Submission not found with id: 999");
     }
+
+    @Test
+    @DisplayName("Should default trainingConsent to true and record timestamp when omitted")
+    void shouldDefaultTrainingConsentToTrue() {
+        SubmissionRequest request = SubmissionRequest.builder()
+                .studentId("N210001")
+                .week(3)
+                .year(YearLevel.E2)
+                .section(2)
+                .trainingConsent(null)
+                .build();
+
+        MockMultipartFile cFile = new MockMultipartFile("files", "main.c", "text/x-c", "int main() {}".getBytes());
+
+        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 3, YearLevel.E2, 2))
+                .thenReturn(Optional.empty());
+        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+            Submission s = inv.getArgument(0);
+            s.setId(20L);
+            return s;
+        });
+
+        SubmissionResponse response = submissionService.submitAssignment(studentUser, request, List.of(cFile));
+
+        assertThat(response.getTrainingConsent()).isTrue();
+        assertThat(response.getTrainingConsentAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should persist trainingConsent as false without timestamp when student opts out")
+    void shouldPersistTrainingConsentOptOut() {
+        SubmissionRequest request = SubmissionRequest.builder()
+                .studentId("N210001")
+                .week(4)
+                .year(YearLevel.E2)
+                .section(2)
+                .trainingConsent(false)
+                .build();
+
+        MockMultipartFile cFile = new MockMultipartFile("files", "main.c", "text/x-c", "int main() {}".getBytes());
+
+        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 4, YearLevel.E2, 2))
+                .thenReturn(Optional.empty());
+        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+            Submission s = inv.getArgument(0);
+            s.setId(21L);
+            return s;
+        });
+
+        SubmissionResponse response = submissionService.submitAssignment(studentUser, request, List.of(cFile));
+
+        assertThat(response.getTrainingConsent()).isFalse();
+        assertThat(response.getTrainingConsentAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("Should update trainingConsent on replacement submission revision")
+    void shouldUpdateTrainingConsentOnRevision() {
+        SubmissionRequest request = SubmissionRequest.builder()
+                .studentId("N210001")
+                .week(1)
+                .year(YearLevel.E1)
+                .section(1)
+                .trainingConsent(false)
+                .build();
+
+        Submission existingSubmission = Submission.builder()
+                .id(5L)
+                .user(studentUser)
+                .studentId("N210001")
+                .week(1)
+                .year(YearLevel.E1)
+                .section(1)
+                .trainingConsent(true)
+                .trainingConsentAt(java.time.Instant.now())
+                .storagePath("submissions/week-1/sec-1/N210001")
+                .version(1)
+                .status(SubmissionStatus.SUBMITTED)
+                .files(new ArrayList<>())
+                .build();
+
+        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E1, 1))
+                .thenReturn(Optional.of(existingSubmission));
+        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MockMultipartFile updatedCFile = new MockMultipartFile("files", "solution.c", "text/x-c", "int main() { return 1; }".getBytes());
+
+        SubmissionResponse response = submissionService.submitAssignment(studentUser, request, List.of(updatedCFile));
+
+        assertThat(response.getVersion()).isEqualTo(2);
+        assertThat(response.getTrainingConsent()).isFalse();
+        assertThat(response.getTrainingConsentAt()).isNull();
+    }
 }
 

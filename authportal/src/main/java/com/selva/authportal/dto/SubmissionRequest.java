@@ -37,4 +37,7 @@ public class SubmissionRequest {
     private Integer section;
 
     private String branch;
+
+    @Builder.Default
+    private Boolean trainingConsent = Boolean.TRUE;
 }

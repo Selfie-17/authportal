@@ -67,6 +67,13 @@ public class Submission {
     @Column(name = "branch", length = 50)
     private String branch;
 
+    @Column(name = "training_consent", nullable = false)
+    @Builder.Default
+    private boolean trainingConsent = true;
+
+    @Column(name = "training_consent_at")
+    private Instant trainingConsentAt;
+
     @Column(name = "storage_path", nullable = false, length = 512)
     private String storagePath;
 

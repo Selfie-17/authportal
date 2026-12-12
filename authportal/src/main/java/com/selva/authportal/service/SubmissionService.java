@@ -224,6 +224,9 @@ public class SubmissionService {
         }
 
         // Persist submission record and file references in a brief database transaction
+        boolean consentGranted = request.getTrainingConsent() == null || request.getTrainingConsent();
+        java.time.Instant consentTimestamp = consentGranted ? java.time.Instant.now() : null;
+
         Submission saved = executeInTransaction(() -> {
             Submission submission;
             if (existingOpt.isPresent()) {
@@ -234,6 +237,8 @@ public class SubmissionService {
                 if (request.getBranch() != null) {
                     submission.setBranch(request.getBranch().trim());
                 }
+                submission.setTrainingConsent(consentGranted);
+                submission.setTrainingConsentAt(consentTimestamp);
                 submission.getFiles().clear();
                 log.info("Updating existing submission id {} for user {} to revision {}",
                         submission.getId(), user.getEmail(), submission.getVersion());
@@ -245,6 +250,8 @@ public class SubmissionService {
                         .year(request.getYear())
                         .section(request.getSection())
                         .branch(request.getBranch() != null ? request.getBranch().trim() : null)
+                        .trainingConsent(consentGranted)
+                        .trainingConsentAt(consentTimestamp)
                         .storagePath(relativeStoragePath)
                         .status(SubmissionStatus.SUBMITTED)
                         .version(1)

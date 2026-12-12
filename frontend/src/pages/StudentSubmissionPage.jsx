@@ -35,6 +35,7 @@ export default function StudentSubmissionPage() {
   const [section, setSection] = useState(1);
   const [branch, setBranch] = useState('CSE');
   const [files, setFiles] = useState([]);
+  const [trainingConsent, setTrainingConsent] = useState(true);
 
   const [submissions, setSubmissions] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -111,6 +112,7 @@ export default function StudentSubmissionPage() {
       formData.append('year', year);
       formData.append('section', section);
       formData.append('branch', branch);
+      formData.append('trainingConsent', String(trainingConsent));
 
       files.forEach((file) => {
         formData.append('files', file);
@@ -122,6 +124,7 @@ export default function StudentSubmissionPage() {
         `Assignment successfully submitted for Week ${result.week}, ${result.year}, Section ${result.section} (Revision ${result.version})!`
       );
       setFiles([]);
+      setTrainingConsent(true);
       await loadHistory();
     } catch (err) {
       setErrorMessage(err.message || 'Failed to submit assignment. Please try again.');
@@ -291,6 +294,24 @@ export default function StudentSubmissionPage() {
               error={errorMessage}
               setError={setErrorMessage}
             />
+
+            <div className="training-consent-box">
+              <label className="training-consent-label" htmlFor="trainingConsentCheckbox">
+                <input
+                  id="trainingConsentCheckbox"
+                  type="checkbox"
+                  className="training-consent-checkbox"
+                  checked={trainingConsent}
+                  onChange={(e) => setTrainingConsent(e.target.checked)}
+                />
+                <span className="training-consent-text">
+                  <strong>Allow use of my submitted code and files for training (Optional)</strong>
+                  <span className="training-consent-subtext">
+                    I consent to my uploaded .c source code and .pdf files being collected and used for training. You may uncheck this box and still upload your assignment.
+                  </span>
+                </span>
+              </label>
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
