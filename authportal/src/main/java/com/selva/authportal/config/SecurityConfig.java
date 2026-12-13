@@ -95,6 +95,7 @@ public class SecurityConfig {
                             .requestMatchers("/api/test/teacher").hasRole("TEACHER")
                             .requestMatchers("/api/test/admin").hasRole("ADMIN")
                             .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                            .requestMatchers("/api/career-compass/admin/**").hasRole("ADMIN")
                             .requestMatchers("/api/test/authenticated").authenticated()
                             .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
                             .anyRequest().authenticated();

@@ -1,0 +1,94 @@
+package com.selva.authportal.service;
+
+import com.selva.authportal.dto.CareerCompassClickDetailDTO;
+import com.selva.authportal.dto.CareerCompassOverviewResponse;
+import com.selva.authportal.dto.CareerCompassStatsPageResponse;
+import com.selva.authportal.model.CareerCompassClick;
+import com.selva.authportal.model.Role;
+import com.selva.authportal.model.User;
+import com.selva.authportal.repository.CareerCompassClickRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Service handling CSE Career Compass click recording and administrator analytics.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CareerCompassService {
+
+    private final CareerCompassClickRepository clickRepository;
+
+    /**
+     * Records a click event on the CSE Career Compass launch button for an authenticated user.
+     */
+    @Transactional
+    public CareerCompassClickDetailDTO recordClick(User user) {
+        if (user == null || !user.isEnabled()) {
+            throw new AccessDeniedException("User account is invalid or disabled.");
+        }
+        if (user.getRole() != Role.STUDENT && user.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("Only students or admins can access CSE Career Compass.");
+        }
+
+        CareerCompassClick saved = clickRepository.save(CareerCompassClick.builder()
+                .user(user)
+                .build());
+
+        log.debug("Recorded Career Compass click id={} for user={}", saved.getId(), user.getEmail());
+
+        return CareerCompassClickDetailDTO.builder()
+                .id(saved.getId())
+                .userId(user.getId())
+                .userName(user.getName())
+                .userEmail(user.getEmail())
+                .userRole(user.getRole())
+                .clickedAt(saved.getClickedAt())
+                .build();
+    }
+
+    /**
+     * Retrieves aggregate unique user clicks, total clicks, and latest timestamp.
+     */
+    @Transactional(readOnly = true)
+    public CareerCompassOverviewResponse getOverview() {
+        CareerCompassOverviewResponse summary = clickRepository.fetchOverviewSummary();
+        if (summary == null) {
+            return CareerCompassOverviewResponse.builder()
+                    .uniqueUserClicks(0L)
+                    .totalClicks(0L)
+                    .lastClickedAt(null)
+                    .build();
+        }
+        return summary;
+    }
+
+    /**
+     * Retrieves paginated detailed click audit records ordered newest-first alongside overview metrics.
+     */
+    @Transactional(readOnly = true)
+    public CareerCompassStatsPageResponse getDetailedStats(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Invalid stats page or page size. Page size must be between 1 and 100.");
+        }
+
+        CareerCompassOverviewResponse overview = getOverview();
+        Page<CareerCompassClickDetailDTO> clickPage = clickRepository.findAllClickDetails(PageRequest.of(page, size));
+
+        return CareerCompassStatsPageResponse.builder()
+                .uniqueUserClicks(overview.getUniqueUserClicks())
+                .totalClicks(overview.getTotalClicks())
+                .lastClickedAt(overview.getLastClickedAt())
+                .clicks(clickPage.getContent())
+                .currentPage(clickPage.getNumber())
+                .totalPages(clickPage.getTotalPages())
+                .totalElements(clickPage.getTotalElements())
+                .build();
+    }
+}

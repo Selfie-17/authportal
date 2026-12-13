@@ -66,6 +66,10 @@ export const API_ENDPOINTS = {
     `${API_BASE_URL}/api/email/oauth/connect-url?redirectUri=${encodeURIComponent(redirectUri)}`,
   EMAIL_OAUTH_EXCHANGE_CODE: `${API_BASE_URL}/api/email/oauth/exchange-code`,
   EMAIL_OAUTH_STATUS: `${API_BASE_URL}/api/email/oauth/status`,
+  // CSE Career Compass Analytics endpoints
+  CAREER_COMPASS_CLICK: `${API_BASE_URL}/api/career-compass/clicks`,
+  CAREER_COMPASS_OVERVIEW: `${API_BASE_URL}/api/career-compass/admin/overview`,
+  CAREER_COMPASS_STATS: `${API_BASE_URL}/api/career-compass/admin/stats`,
 };
 
 

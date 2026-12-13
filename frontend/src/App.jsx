@@ -10,6 +10,7 @@ const LoginPage = lazy(() => import('./pages/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
 const StudentSubmissionPage = lazy(() => import('./pages/StudentSubmissionPage'));
 const CseCareerCompassPage = lazy(() => import('./pages/CseCareerCompassPage'));
+const CseCareerCompassAnalyticsPage = lazy(() => import('./pages/CseCareerCompassAnalyticsPage'));
 const TeacherSubmissionsPage = lazy(() => import('./pages/TeacherSubmissionsPage'));
 const TeacherFeedbackPage = lazy(() => import('./pages/TeacherFeedbackPage'));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
@@ -102,6 +103,14 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={['STUDENT', 'ADMIN']}>
                 <CseCareerCompassPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/cse-career-compass/analytics"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']}>
+                <CseCareerCompassAnalyticsPage />
               </ProtectedRoute>
             }
           />
