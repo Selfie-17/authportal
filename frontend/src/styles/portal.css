@@ -10655,7 +10655,19 @@
 .career-compass-admin-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.75rem;
+}
+
+.career-compass-admin-actions .btn-primary,
+.career-compass-admin-actions .btn-secondary {
+  width: auto;
+  height: 40px;
+  padding: 0 1.1rem;
+  margin-top: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 0.875rem;
 }
 
 .career-compass-metrics-grid {
