@@ -51,15 +51,16 @@ public class CareerCompassController {
     }
 
     /**
-     * Returns paginated timestamped click logs with user metadata for ADMIN.
+     * Returns paginated timestamped click logs ("ALL") or per-user aggregates ("UNIQUE") for ADMIN.
      */
     @GetMapping("/admin/stats")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CareerCompassStatsPageResponse> getDetailedStats(
             @RequestParam(value = "page", defaultValue = "0") int page,
-            @RequestParam(value = "size", defaultValue = "15") int size
+            @RequestParam(value = "size", defaultValue = "15") int size,
+            @RequestParam(value = "mode", defaultValue = "ALL") String mode
     ) {
-        return ResponseEntity.ok(careerCompassService.getDetailedStats(page, size));
+        return ResponseEntity.ok(careerCompassService.getDetailedStats(page, size, mode));
     }
 
     private User resolveCurrentUser(UserDetails userDetails) {

@@ -42,12 +42,13 @@ export const careerCompassService = {
   },
 
   /**
-   * Fetches paginated detailed timestamped click logs for ADMIN.
+   * Fetches paginated detailed timestamped click logs ("ALL") or unique user click totals ("UNIQUE") for ADMIN.
    */
-  async getDetailedStats(page = 0, size = 15) {
+  async getDetailedStats(page = 0, size = 15, mode = 'ALL') {
     const url = new URL(API_ENDPOINTS.CAREER_COMPASS_STATS, window.location.origin);
     url.searchParams.set('page', page);
     url.searchParams.set('size', size);
+    url.searchParams.set('mode', mode);
 
     const res = await fetch(url.toString(), {
       headers: {

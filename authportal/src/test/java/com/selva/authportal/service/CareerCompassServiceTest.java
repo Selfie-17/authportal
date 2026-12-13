@@ -3,6 +3,7 @@ package com.selva.authportal.service;
 import com.selva.authportal.dto.CareerCompassClickDetailDTO;
 import com.selva.authportal.dto.CareerCompassOverviewResponse;
 import com.selva.authportal.dto.CareerCompassStatsPageResponse;
+import com.selva.authportal.dto.CareerCompassUniqueUserDTO;
 import com.selva.authportal.model.AuthProvider;
 import com.selva.authportal.model.CareerCompassClick;
 import com.selva.authportal.model.Role;
@@ -14,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 
@@ -128,14 +128,52 @@ class CareerCompassServiceTest {
 
         when(clickRepository.fetchOverviewSummary()).thenReturn(summary);
         when(clickRepository.findAllClickDetails(PageRequest.of(0, 15)))
-                .thenReturn(new PageImpl<>(List.of(detail), PageRequest.of(0, 15), 1));
+                .thenReturn(List.of(detail));
 
         CareerCompassStatsPageResponse stats = careerCompassService.getDetailedStats(0, 15);
 
+        assertThat(stats.getFilterMode()).isEqualTo("ALL");
         assertThat(stats.getTotalClicks()).isEqualTo(1L);
         assertThat(stats.getUniqueUserClicks()).isEqualTo(1L);
         assertThat(stats.getClicks()).hasSize(1);
+        assertThat(stats.getUniqueUsers()).isEmpty();
         assertThat(stats.getClicks().get(0).getUserEmail()).isEqualTo("n210001@rguktn.ac.in");
         assertThat(stats.getClicks().get(0).getClickedAt()).isEqualTo(clickTime);
+    }
+
+    @Test
+    @DisplayName("Should return unique user aggregates with click count and timestamps in UNIQUE mode")
+    void shouldReturnUniqueUserStatsPage() {
+        Instant firstTime = Instant.parse("2026-12-13T08:00:00Z");
+        Instant lastTime = Instant.parse("2026-12-13T08:30:00Z");
+        CareerCompassOverviewResponse summary = CareerCompassOverviewResponse.builder()
+                .uniqueUserClicks(1L)
+                .totalClicks(3L)
+                .lastClickedAt(lastTime)
+                .build();
+
+        CareerCompassUniqueUserDTO uniqueDto = CareerCompassUniqueUserDTO.builder()
+                .userId(10L)
+                .userName("Student One")
+                .userEmail("n210001@rguktn.ac.in")
+                .userRole(Role.STUDENT)
+                .clickCount(3L)
+                .firstClickedAt(firstTime)
+                .lastClickedAt(lastTime)
+                .build();
+
+        when(clickRepository.fetchOverviewSummary()).thenReturn(summary);
+        when(clickRepository.findUniqueUserClickStats(PageRequest.of(0, 15)))
+                .thenReturn(List.of(uniqueDto));
+
+        CareerCompassStatsPageResponse stats = careerCompassService.getDetailedStats(0, 15, "UNIQUE");
+
+        assertThat(stats.getFilterMode()).isEqualTo("UNIQUE");
+        assertThat(stats.getUniqueUserClicks()).isEqualTo(1L);
+        assertThat(stats.getTotalClicks()).isEqualTo(3L);
+        assertThat(stats.getClicks()).isEmpty();
+        assertThat(stats.getUniqueUsers()).hasSize(1);
+        assertThat(stats.getUniqueUsers().get(0).getClickCount()).isEqualTo(3L);
+        assertThat(stats.getUniqueUsers().get(0).getLastClickedAt()).isEqualTo(lastTime);
     }
 }

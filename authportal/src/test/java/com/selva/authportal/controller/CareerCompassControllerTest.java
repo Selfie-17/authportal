@@ -3,6 +3,7 @@ package com.selva.authportal.controller;
 import com.selva.authportal.dto.CareerCompassClickDetailDTO;
 import com.selva.authportal.dto.CareerCompassOverviewResponse;
 import com.selva.authportal.dto.CareerCompassStatsPageResponse;
+import com.selva.authportal.dto.CareerCompassUniqueUserDTO;
 import com.selva.authportal.exception.GlobalExceptionHandler;
 import com.selva.authportal.model.AuthProvider;
 import com.selva.authportal.model.Role;
@@ -142,7 +143,7 @@ class CareerCompassControllerTest {
                 .totalElements(1L)
                 .build();
 
-        when(careerCompassService.getDetailedStats(0, 15)).thenReturn(pageResponse);
+        when(careerCompassService.getDetailedStats(0, 15, "ALL")).thenReturn(pageResponse);
 
         mockMvc.perform(get("/api/career-compass/admin/stats")
                         .param("page", "0")
@@ -151,5 +152,43 @@ class CareerCompassControllerTest {
                 .andExpect(jsonPath("$.uniqueUserClicks").value(1))
                 .andExpect(jsonPath("$.totalClicks").value(2))
                 .andExpect(jsonPath("$.clicks[0].userEmail").value("n210001@rguktn.ac.in"));
+    }
+
+    @Test
+    @DisplayName("Should return unique user aggregated stats when mode=UNIQUE")
+    void shouldReturnUniqueUserStats() throws Exception {
+        Instant clickTime = Instant.parse("2026-12-13T08:15:00Z");
+        CareerCompassStatsPageResponse uniqueResponse = CareerCompassStatsPageResponse.builder()
+                .filterMode("UNIQUE")
+                .uniqueUserClicks(1L)
+                .totalClicks(4L)
+                .lastClickedAt(clickTime)
+                .clicks(List.of())
+                .uniqueUsers(List.of(
+                        CareerCompassUniqueUserDTO.builder()
+                                .userId(2L)
+                                .userName("Student Demo")
+                                .userEmail("n210001@rguktn.ac.in")
+                                .userRole(Role.STUDENT)
+                                .clickCount(4L)
+                                .firstClickedAt(clickTime)
+                                .lastClickedAt(clickTime)
+                                .build()
+                ))
+                .currentPage(0)
+                .totalPages(1)
+                .totalElements(1L)
+                .build();
+
+        when(careerCompassService.getDetailedStats(0, 15, "UNIQUE")).thenReturn(uniqueResponse);
+
+        mockMvc.perform(get("/api/career-compass/admin/stats")
+                        .param("page", "0")
+                        .param("size", "15")
+                        .param("mode", "UNIQUE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.filterMode").value("UNIQUE"))
+                .andExpect(jsonPath("$.uniqueUsers[0].clickCount").value(4))
+                .andExpect(jsonPath("$.uniqueUsers[0].userEmail").value("n210001@rguktn.ac.in"));
     }
 }

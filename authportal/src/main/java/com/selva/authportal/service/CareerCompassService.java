@@ -3,17 +3,19 @@ package com.selva.authportal.service;
 import com.selva.authportal.dto.CareerCompassClickDetailDTO;
 import com.selva.authportal.dto.CareerCompassOverviewResponse;
 import com.selva.authportal.dto.CareerCompassStatsPageResponse;
+import com.selva.authportal.dto.CareerCompassUniqueUserDTO;
 import com.selva.authportal.model.CareerCompassClick;
 import com.selva.authportal.model.Role;
 import com.selva.authportal.model.User;
 import com.selva.authportal.repository.CareerCompassClickRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 /**
  * Service handling CSE Career Compass click recording and administrator analytics.
@@ -22,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CareerCompassService {
+
+    public static final String MODE_ALL = "ALL";
+    public static final String MODE_UNIQUE = "UNIQUE";
 
     private final CareerCompassClickRepository clickRepository;
 
@@ -70,25 +75,59 @@ public class CareerCompassService {
     }
 
     /**
-     * Retrieves paginated detailed click audit records ordered newest-first alongside overview metrics.
+     * Retrieves paginated detailed click audit records (default ALL mode).
      */
     @Transactional(readOnly = true)
     public CareerCompassStatsPageResponse getDetailedStats(int page, int size) {
+        return getDetailedStats(page, size, MODE_ALL);
+    }
+
+    /**
+     * Retrieves paginated analytics filtered by mode ("ALL" click events or "UNIQUE" per-user aggregates)
+     * using two single-roundtrip queries (overview summary + scalar DTO page query), eliminating N+1 queries.
+     */
+    @Transactional(readOnly = true)
+    public CareerCompassStatsPageResponse getDetailedStats(int page, int size, String mode) {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("Invalid stats page or page size. Page size must be between 1 and 100.");
         }
 
+        String filterMode = MODE_UNIQUE.equalsIgnoreCase(mode) ? MODE_UNIQUE : MODE_ALL;
         CareerCompassOverviewResponse overview = getOverview();
-        Page<CareerCompassClickDetailDTO> clickPage = clickRepository.findAllClickDetails(PageRequest.of(page, size));
+        PageRequest pageable = PageRequest.of(page, size);
+
+        if (MODE_UNIQUE.equals(filterMode)) {
+            List<CareerCompassUniqueUserDTO> uniqueUsers = clickRepository.findUniqueUserClickStats(pageable);
+            long totalElements = overview.getUniqueUserClicks();
+            int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
+
+            return CareerCompassStatsPageResponse.builder()
+                    .filterMode(MODE_UNIQUE)
+                    .uniqueUserClicks(overview.getUniqueUserClicks())
+                    .totalClicks(overview.getTotalClicks())
+                    .lastClickedAt(overview.getLastClickedAt())
+                    .clicks(List.of())
+                    .uniqueUsers(uniqueUsers)
+                    .currentPage(page)
+                    .totalPages(totalPages)
+                    .totalElements(totalElements)
+                    .build();
+        }
+
+        List<CareerCompassClickDetailDTO> clicks = clickRepository.findAllClickDetails(pageable);
+        long totalElements = overview.getTotalClicks();
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
 
         return CareerCompassStatsPageResponse.builder()
+                .filterMode(MODE_ALL)
                 .uniqueUserClicks(overview.getUniqueUserClicks())
                 .totalClicks(overview.getTotalClicks())
                 .lastClickedAt(overview.getLastClickedAt())
-                .clicks(clickPage.getContent())
-                .currentPage(clickPage.getNumber())
-                .totalPages(clickPage.getTotalPages())
-                .totalElements(clickPage.getTotalElements())
+                .clicks(clicks)
+                .uniqueUsers(List.of())
+                .currentPage(page)
+                .totalPages(totalPages)
+                .totalElements(totalElements)
                 .build();
     }
 }
