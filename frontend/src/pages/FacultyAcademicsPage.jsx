@@ -138,7 +138,8 @@ export default function FacultyAcademicsPage() {
     <Resource result={result}>{(labs) => <>
       {labs.length === 0 ? <Panel><p className="academic-state">Your assigned labs will appear here.</p></Panel> :
         <div className="academic-grid academic-spacing">
-          {labs.map((lab) => <Link key={lab.id} to={`?lab=${lab.id}`} className={`academic-option ${selected === lab.id ? 'selected' : ''}`}>
+          {labs.map((lab) => <Link key={lab.id} to={`?lab=${lab.id}`} aria-current={selected === lab.id ? 'true' : undefined}
+            className={`academic-option ${selected === lab.id ? 'selected' : ''}`}>
             <strong>{lab.name}</strong><small>{labLabel(lab)}</small>
           </Link>)}
         </div>}

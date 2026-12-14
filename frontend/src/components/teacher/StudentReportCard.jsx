@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import WeekReportCard from './WeekReportCard';
+import ProfileAvatar from '../ProfileAvatar';
 
 /**
  * Expandable Accordion Card for an individual Student.
@@ -46,16 +47,6 @@ export default function StudentReportCard({
   const sectionLabel = studentMeta.section ? `Section ${studentMeta.section}` : (row.section ? `Section ${row.section}` : '');
   const academicTag = sectionLabel ? `${engineeringLabel} • ${sectionLabel}` : engineeringLabel;
 
-  // Initial for avatar
-  const avatarInitials = studentMeta.name
-    ? studentMeta.name
-        .split(' ')
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((n) => n[0].toUpperCase())
-        .join('')
-    : studentId.slice(0, 2).toUpperCase();
-
   // Weeks to display inside expanded view:
   // If activeWeekFilter is specific (e.g. 'Week 5'), show only that week.
   // Otherwise show all available weeks that have evaluations (or all availableWeeks).
@@ -81,9 +72,8 @@ export default function StudentReportCard({
       >
         {/* Left: Student Identity */}
         <div className="student-identity-col">
-          <div className="student-avatar-circle" aria-hidden="true">
-            {avatarInitials}
-          </div>
+          <ProfileAvatar source={studentMeta.profilePicture || row.profilePicture} name={studentName}
+            className="student-avatar-circle" />
           <div className="student-identity-details">
             <div className="student-id-row">
               <span className="student-id-badge">{studentId}</span>

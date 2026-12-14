@@ -1,10 +1,8 @@
 import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import ReportFilters from '../components/teacher/ReportFilters';
 import StudentScoreTable from '../components/teacher/StudentScoreTable';
 import { evaluationService } from '../services/evaluationService';
-import { authService } from '../services/authService';
 import { deriveEngineering, deriveSection } from '../utils/studentDataHelper';
 import '../styles/portal.css';
 
@@ -232,20 +230,6 @@ export default function TeacherSubmissionsPage() {
       <Navbar />
 
       <main className="portal-container teacher-eval-page">
-        {/* Top Header: Title */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '1rem',
-            marginBottom: '1.75rem',
-          }}
-        >
-          {authService.getAuthUser()?.role === 'TEACHER' && <Link to="/teacher/labs" className="btn-secondary">My Labs</Link>}
-        </div>
-
         {/* Page Notification / Alert */}
         {pageAlert && (
           <div className={`alert-message ${pageAlert.type}`} style={{ marginBottom: '1.25rem' }}>

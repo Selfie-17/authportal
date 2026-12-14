@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ACADEMIC_API, ADMIN_ACADEMIC_API, sendAcademic } from '../services/academicsService';
+import { ADMIN_ACADEMIC_API, sendAcademic } from '../services/academicsService';
 import AcademicTracker from '../components/academics/AcademicTracker';
 import StudentExcelImport from '../components/academics/StudentExcelImport';
+import LabAssignments from '../components/academics/LabAssignments';
 import Pagination from '../components/admin/Pagination';
 import {
   AcademicLayout, AcademicTable, BRANCHES, Field, Notice, Panel, Resource, Status,
@@ -144,70 +145,6 @@ function StudentDirectory({ base, data, onChanged }) {
   </>;
 }
 
-function LabAssignments({ base, data, onChanged }) {
-  const faculty = useAcademicResource(`${ADMIN_ACADEMIC_API}/faculty`);
-  const filter = useCohortFilter();
-  const [selected, setSelected] = useState(null);
-  const [tracking, setTracking] = useState(null);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const weeks = useAcademicResource(selected ? `${ACADEMIC_API}/labs/${selected}` : null);
-
-  async function save(event, path, done, method = 'POST') {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
-    if (values.facultyId) values.facultyId = Number(values.facultyId);
-    setBusy(true); setError(''); setMessage('');
-    try {
-      await sendAcademic(path, values, method);
-      if (method === 'POST') form.reset();
-      setMessage(done);
-      onChanged();
-    } catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
-  }
-  return <>
-    <Panel title="Add a lab to a section">
-      <form className="academic-panel-body academic-row" onSubmit={(event) => save(event, `${base}/labs`, 'Lab created.')}>
-        <YearField years={data.years} />
-        <Field label="Section"><input className="form-input" name="section" required maxLength={50} /></Field>
-        <Field label="Lab name"><input className="form-input" name="labName" required maxLength={120} /></Field>
-        <button className="btn-admin-add-user" disabled={busy}>Add lab</button>
-      </form>
-    </Panel>
-    <Notice>{message}</Notice><Notice error>{error}</Notice>
-    <Panel title="Lab assignments">
-      <div className="academic-panel-body academic-row"><CohortFilters filter={filter} years={data.years}
-        sections={data.sections} onChange={() => { setSelected(null); setTracking(null); }} /></div>
-      <Resource result={faculty}>{(staff) => <AcademicTable rows={data.labs.filter(filter.matches)} columns={[
-        ['Lab', 'name'], ['Year', 'year'], ['Section', 'section'],
-        ['Faculty', (lab) => lab.facultyName ?? <Status tone="warn">Unassigned</Status>],
-        ['Assign or reassign', (lab) => <form key={lab.facultyId ?? 'none'} className="academic-row"
-          onSubmit={(event) => save(event, `${ADMIN_ACADEMIC_API}/labs/${lab.id}/faculty`, 'Faculty assignment saved.', 'PUT')}>
-          <select aria-label={`Faculty for ${lab.name}, section ${lab.section}`} name="facultyId" className="form-select"
-            required defaultValue={staff.some((person) => person.id === lab.facultyId) ? lab.facultyId : ''}>
-            <option value="">Choose faculty</option>
-            {staff.map((person) => <option value={person.id} key={person.id}>{person.name} · {person.email}</option>)}
-          </select>
-          <button className="btn-secondary" disabled={busy}>Save</button>
-        </form>],
-        ['Work', (lab) => <button className="academic-link" onClick={() => { setSelected(lab.id); setTracking(null); }}>View weeks</button>],
-      ]} />}</Resource>
-    </Panel>
-    <Resource result={weeks}>{({ lab, weeks: labWeeks }) => <Panel title={lab.name}
-      actions={<button className="btn-secondary" onClick={() => { setSelected(null); setTracking(null); }}>Close</button>}>
-      <AcademicTable rows={labWeeks} empty="No weeks have been created for this lab." columns={[
-        ['Week', 'week'], ['Title', 'title'], ['Status', (row) => row.published ? 'Published' : 'Draft'],
-        ['Deadline (IST)', (row) => istTime(row.deadline)],
-        ['Submissions', (row) => row.published && <button className="academic-link" onClick={() => setTracking(row.id)}>View submissions</button>],
-      ]} />
-    </Panel>}</Resource>
-    {tracking && <AcademicTracker key={tracking} workId={tracking} onClose={() => setTracking(null)} />}
-  </>;
-}
-
 export default function AdminAcademicsPage() {
   const [params, setParams] = useSearchParams();
   const [revision, setRevision] = useState(0);
@@ -219,7 +156,8 @@ export default function AdminAcademicsPage() {
   const hasSemester = semester === 1 || semester === 2;
   const tab = TABS.find(([key]) => key === params.get('view'))?.[0] ?? 'analytics';
   const base = branch && hasSemester ? `${ADMIN_ACADEMIC_API}/${session}/${semester}/${encodeURIComponent(branch[0])}` : null;
-  const result = useAcademicResource(base, revision);
+  const overviewPath = base && (tab === 'analytics' ? base : `${base}?includeWeeks=false`);
+  const result = useAcademicResource(overviewPath, revision);
   const state = (values) => `?${new URLSearchParams(values)}`;
   const branchPath = branch ? state({ branch: branch[0], session }) : '';
   const scope = branch && { branch: branch[0], session, semester };
@@ -231,7 +169,7 @@ export default function AdminAcademicsPage() {
       <span aria-hidden="true">›</span><Link to="/admin/academics">Academics</Link>
       {hasSemester && <><span aria-hidden="true">›</span><Link to={branchPath}>{title} semesters</Link></>}
     </>}</>}>
-    {!branch ? <div className="academic-grid">{BRANCHES.map(([id, name]) => <Link key={id} className="academic-option" to={state({ branch: id, session: term.year })}>
+    {!branch ? <div className="academic-grid academic-branches">{BRANCHES.map(([id, name]) => <Link key={id} className="academic-option" to={state({ branch: id, session: term.year })}>
       <strong>{id === 'MTECH' ? 'MTech' : id}</strong>{id !== 'MTECH' && <small>{name}</small>}
     </Link>)}</div> : !hasSemester ? <>
       <Panel title="Academic session"><form className="academic-panel-body academic-row" key={session} onSubmit={(event) => {
@@ -249,7 +187,7 @@ export default function AdminAcademicsPage() {
       </Link>)}</div>
     </> : <>
       <nav className="academic-tabs" aria-label="Semester views">{TABS.map(([key, label]) => <Link key={key}
-        aria-current={key === tab ? 'page' : undefined} className={`admin-tab-btn ${key === tab ? 'active' : ''}`}
+        aria-current={key === tab ? 'page' : undefined}
         to={state({ ...scope, view: key })}>{label}</Link>)}</nav>
       <Resource result={result}>{(data) => {
         if (tab === 'students') return <StudentDirectory key={base} base={base} data={data} onChanged={refresh} />;

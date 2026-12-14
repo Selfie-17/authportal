@@ -135,7 +135,8 @@ export default function StudentAcademicsPage() {
           {latest.studentId} · {labLabel(latest)}
         </p></Panel>}
         {labs.length ? <div className="academic-grid">
-          {labs.map((lab) => <Link key={lab.id} to={`?lab=${lab.id}`} className={`academic-option ${lab.id === selected ? 'selected' : ''}`}>
+          {labs.map((lab) => <Link key={lab.id} to={`?lab=${lab.id}`} aria-current={lab.id === selected ? 'true' : undefined}
+            className={`academic-option ${lab.id === selected ? 'selected' : ''}`}>
             <strong>{lab.name}</strong><small>{labLabel(lab)}</small>
           </Link>)}
         </div> : <Panel><p className="academic-state">Your labs will appear here once your section and labs are assigned.</p></Panel>}

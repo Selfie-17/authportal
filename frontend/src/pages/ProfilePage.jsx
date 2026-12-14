@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from '../components/Navbar';
+import ProfileAvatar from '../components/ProfileAvatar';
 import { profileService } from '../services/profileService';
 import { authService } from '../services/authService';
 
@@ -224,26 +225,7 @@ export default function ProfilePage() {
         {/* Profile Header Identity Card */}
         <div className="profile-header-card">
           <div className="profile-header-photo-wrapper">
-            {user.profilePicture ? (
-              <img
-                src={user.profilePicture}
-                alt={user.name || 'User'}
-                referrerPolicy="no-referrer"
-                className="profile-header-photo"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  if (e.currentTarget.nextElementSibling) {
-                    e.currentTarget.nextElementSibling.style.display = 'flex';
-                  }
-                }}
-              />
-            ) : null}
-            <div
-              className="profile-header-initials"
-              style={{ display: user.profilePicture ? 'none' : 'flex' }}
-            >
-              {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
-            </div>
+            <ProfileAvatar source={user.profilePicture} name={user.name} className="profile-header-initials" lazy={false} />
           </div>
 
           <div className="profile-header-content">

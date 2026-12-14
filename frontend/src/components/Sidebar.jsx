@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { authService } from '../services/authService';
+import ProfileAvatar from './ProfileAvatar';
 
 /**
  * Modern Hamburger Menu Sidebar.
@@ -86,26 +87,7 @@ export default function Sidebar() {
 
           <div className="hamburger-top-right">
             <Link to="/profile" className="hamburger-user-pill" title="My Profile">
-              {user?.profilePicture ? (
-                <img
-                  src={user.profilePicture}
-                  alt={user.name || 'User'}
-                  referrerPolicy="no-referrer"
-                  className="hamburger-user-avatar"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                    if (e.currentTarget.nextElementSibling) {
-                      e.currentTarget.nextElementSibling.style.display = 'flex';
-                    }
-                  }}
-                />
-              ) : null}
-              <div
-                className="hamburger-user-avatar-placeholder"
-                style={{ display: user?.profilePicture ? 'none' : 'flex' }}
-              >
-                {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
-              </div>
+              <ProfileAvatar source={user?.profilePicture} name={user?.name} className="hamburger-user-avatar-placeholder" lazy={false} />
               <span className="hamburger-user-name-short">{user?.name?.split(' ')[0] || 'User'}</span>
             </Link>
           </div>
@@ -157,26 +139,7 @@ export default function Sidebar() {
             title="Edit Profile"
           >
             <div className="sidebar-avatar-wrapper">
-              {user?.profilePicture ? (
-                <img
-                  src={user.profilePicture}
-                  alt={user.name || 'User'}
-                  referrerPolicy="no-referrer"
-                  className="sidebar-user-avatar"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                    if (e.currentTarget.nextElementSibling) {
-                      e.currentTarget.nextElementSibling.style.display = 'flex';
-                    }
-                  }}
-                />
-              ) : null}
-              <div
-                className="sidebar-user-avatar-placeholder"
-                style={{ display: user?.profilePicture ? 'none' : 'flex' }}
-              >
-                {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
-              </div>
+              <ProfileAvatar source={user?.profilePicture} name={user?.name} className="sidebar-user-avatar-placeholder" />
             </div>
 
             <div className="sidebar-user-details">
@@ -301,21 +264,6 @@ export default function Sidebar() {
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
               </svg>
               <span>Admin Console</span>
-            </Link>
-          )}
-
-          {isAdmin && (
-            <Link
-              to="/admin/students"
-              className={`sidebar-nav-item ${location.pathname === '/admin/students' ? 'active' : ''}`}
-              aria-current={location.pathname === '/admin/students' ? 'page' : undefined}
-              onClick={() => setIsOpen(false)}
-            >
-              <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="9" cy="7" r="3" />
-                <path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M17 4a3 3 0 0 1 0 6m4 10v-2a4 4 0 0 0-3-3.9" />
-              </svg>
-              <span>Students</span>
             </Link>
           )}
 

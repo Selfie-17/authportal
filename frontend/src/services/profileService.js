@@ -16,7 +16,12 @@ export const profileService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Failed to fetch profile.');
     }
-    return res.json();
+    const profile = await res.json();
+    const cached = authService.getUser();
+    if (cached && cached.id === profile.id && cached.profilePicture !== profile.profilePicture) {
+      authService.setUser({ ...cached, profilePicture: profile.profilePicture });
+    }
+    return profile;
   },
 
   /**

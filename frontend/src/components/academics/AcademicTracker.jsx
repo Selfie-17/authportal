@@ -41,7 +41,7 @@ export function SubmissionHistory({ workId, studentId, canReview, revision = 0, 
   return <div className="academic-detail">
     <Notice>{message}</Notice>
     <Resource result={result}>{(items) => items.length ? items.map((item, index) => (
-      <details key={item.id} open={index === 0} className="academic-panel">
+      <details key={item.id} open={index === 0} className="academic-panel academic-history">
         <summary className="academic-panel-head">
           <strong>Revision {item.revision}{index === 0 ? ' · Latest' : ''}</strong>
           <span>{istTime(item.submitted)} IST {item.late ? '· Late' : ''}</span>

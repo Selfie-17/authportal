@@ -1,6 +1,7 @@
 import React from 'react';
 import WeekScoreCell from './WeekScoreCell';
 import ExpandedWeekReport from './ExpandedWeekReport';
+import ProfileAvatar from '../ProfileAvatar';
 import { deriveEngineering, deriveSection } from '../../utils/studentDataHelper';
 
 // Palette of clean modern avatar background colors
@@ -46,17 +47,8 @@ function StudentScoreRow({
   const secStr = deriveSection(studentId, studentMeta.section || row.section, row.sectionId);
   const academicTag = `${engObj.label} • Section ${secStr}`;
 
-  // Resolve Profile Picture & Avatar Initial
-  const profilePicture = studentMeta.profilePicture || row.profilePicture || null;
-  const [imgLoaded, setImgLoaded] = React.useState(false);
-  const [imgError, setImgError] = React.useState(false);
-
-  // Use studentId initial as shown in the visual reference (e.g. 'N')
-  const initial = studentId.length > 0 ? studentId.charAt(0) : 'S';
   const colorIndex = Math.abs(studentId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)) % AVATAR_COLORS.length;
   const avatarBg = AVATAR_COLORS[colorIndex];
-
-  const showImg = Boolean(profilePicture && !imgError);
 
   // List of all evaluated week keys for this student
   const evaluatedWeeks = Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`).filter(
@@ -91,28 +83,8 @@ function StudentScoreRow({
         {/* 2. Student Identity: Compact Avatar + [ID, Name, Academic Tag] */}
         <td className="student-info-td">
           <div className="student-profile-cell">
-            <div className="student-avatar-wrapper">
-              {showImg && (
-                <img
-                  src={profilePicture}
-                  alt={studentName || studentId}
-                  className={`student-avatar-img ${imgLoaded ? 'loaded' : 'loading'}`}
-                  onLoad={() => setImgLoaded(true)}
-                  onError={() => setImgError(true)}
-                  loading="lazy"
-                  style={{ display: imgLoaded ? 'block' : 'none' }}
-                />
-              )}
-              {(!showImg || !imgLoaded) && (
-                <div
-                  className="student-avatar-badge"
-                  style={{ backgroundColor: avatarBg }}
-                  aria-hidden="true"
-                >
-                  {initial}
-                </div>
-              )}
-            </div>
+            <ProfileAvatar source={studentMeta.profilePicture || row.profilePicture} name={studentName}
+              className="student-avatar-wrapper student-avatar-badge" style={{ backgroundColor: avatarBg }} />
             <div className="student-profile-details">
               <div className="student-id-text">{studentId}</div>
               <div className="student-name-text" title={studentName}>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Navbar from '../components/Navbar';
+import ProfileAvatar from '../components/ProfileAvatar';
 import { submissionService } from '../services/submissionService';
 import { evaluationService } from '../services/evaluationService';
 import { authService } from '../services/authService';
@@ -569,40 +570,7 @@ export default function TeacherFeedbackPage() {
                         {/* Student Column */}
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                            {rec.studentProfilePicture ? (
-                              <img
-                                src={rec.studentProfilePicture}
-                                alt={rec.studentName}
-                                referrerPolicy="no-referrer"
-                                style={{
-                                  width: '36px',
-                                  height: '36px',
-                                  borderRadius: '50%',
-                                  objectFit: 'cover',
-                                  border: '1px solid #e2e8f0',
-                                }}
-                                onError={(e) => {
-                                  e.currentTarget.style.display = 'none';
-                                }}
-                              />
-                            ) : (
-                              <div
-                                style={{
-                                  width: '36px',
-                                  height: '36px',
-                                  borderRadius: '50%',
-                                  background: '#e2e8f0',
-                                  color: '#475569',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  fontWeight: 700,
-                                  fontSize: '0.85rem',
-                                }}
-                              >
-                                {rec.studentName ? rec.studentName.charAt(0).toUpperCase() : 'S'}
-                              </div>
-                            )}
+                            <ProfileAvatar source={rec.studentProfilePicture} name={rec.studentName} className="feedback-student-avatar" />
                             <div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                                 <code

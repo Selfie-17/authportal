@@ -76,8 +76,8 @@ export function AcademicLayout({ title, description, children, navigation }) {
   );
 }
 
-export function Panel({ title, actions, children }) {
-  return <section className="academic-panel">
+export function Panel({ title, actions, children, className }) {
+  return <section className={className ? `academic-panel ${className}` : 'academic-panel'}>
     {title && <header className="academic-panel-head"><h2>{title}</h2>{actions}</header>}
     {children}
   </section>;
@@ -99,7 +99,7 @@ export function Field({ label, children }) {
 }
 
 export function AcademicTable({ columns, rows, empty = 'No records here yet.' }) {
-  return rows.length ? <div className="modern-table-responsive" role="region" aria-label="Results table" tabIndex={0}>
+  return rows.length ? <div className="modern-table-responsive academic-table-scroll" role="region" aria-label="Results table" tabIndex={0}>
     <table className="modern-table academic-table">
       <thead><tr>{columns.map(([heading]) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={row.id ?? row.studentId ?? row.row ?? index}>

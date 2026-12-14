@@ -40,7 +40,7 @@ export default function StudentExcelImport({ base, years = [], onImported }) {
       if (confirming) setPreview(null);
     } finally { setBusy(false); }
   }
-  return <Panel title="Import students from Excel">
+  return <Panel title="Import students from Excel" className="academic-import">
     <form className="academic-panel-body academic-form" onSubmit={upload} onChange={() => {
       setPreview(null);
       setSkipped([]);
@@ -65,6 +65,7 @@ export default function StudentExcelImport({ base, years = [], onImported }) {
           </select></Field>
         </>}
       </div>
+      {preview?.sessionWarning && <p className="academic-import-warning" role="status">{preview.sessionWarning}</p>}
       <div className="academic-row">
         <button type="submit" className="btn-secondary" value="preview" disabled={busy}>Preview import</button>
         {preview && <button type="submit" value="confirm" className="btn-admin-add-user"
@@ -73,13 +74,17 @@ export default function StudentExcelImport({ base, years = [], onImported }) {
       <Notice>{message}</Notice><Notice error>{error}</Notice>
     </form>
     {displayedRows.length > 0 && <>
-      <div className="academic-panel-body">
+      <div className="academic-import-preview">
         {preview ? <>
-          <strong>{preview.additions} add · {preview.updates} update · {preview.unchanged} unchanged · {preview.invalid} invalid</strong>
+          <div className="academic-row" aria-label="Import totals">
+            <Status tone="good">{preview.additions} added</Status>
+            <Status>{preview.updates} updated</Status>
+            <Status>{preview.unchanged} unchanged</Status>
+            <Status tone={preview.invalid ? 'bad' : 'neutral'}>{preview.invalid} invalid</Status>
+          </div>
           <p className="academic-muted">Sheet {preview.sheet}</p>
           {preview.invalid > 0 && <p className="academic-muted">{preview.invalid === preview.rows.length
             ? 'Correct at least one row before importing.' : 'Invalid rows will be skipped.'}</p>}
-          {preview.sessionWarning && <p className="academic-status warn" role="status">{preview.sessionWarning}</p>}
         </> : <strong>Skipped rows</strong>}
       </div>
       <AcademicTable rows={displayedRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((row) => ({ ...row, id: row.row }))} columns={[

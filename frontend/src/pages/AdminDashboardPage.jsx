@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
+import ProfileAvatar from '../components/ProfileAvatar';
 import AdminStatCard from '../components/admin/AdminStatCard';
 import RoleBadge from '../components/admin/RoleBadge';
 import StatusBadge from '../components/admin/StatusBadge';
@@ -509,8 +509,6 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="admin-header-toolbar">
-            <Link to="/admin/academics" className="btn-secondary">Academics</Link>
-            <Link to="/admin/students" className="btn-secondary">Students</Link>
             <button
               type="button"
               className="btn-admin-add-user"
@@ -772,16 +770,6 @@ export default function AdminDashboardPage() {
                       const studentId = extractStudentIdFromEmail(u.email);
                       const isCurrentUser = u.id === currentUser.id;
 
-                      // Initials for avatar
-                      const initials = u.name
-                        ? u.name
-                            .split(' ')
-                            .filter(Boolean)
-                            .slice(0, 2)
-                            .map((n) => n[0].toUpperCase())
-                            .join('')
-                        : 'U';
-
                       return (
                         <tr key={u.id}>
                           <td style={{ color: '#94a3b8', fontWeight: 600, fontSize: '0.8rem' }}>
@@ -791,20 +779,7 @@ export default function AdminDashboardPage() {
                           {/* User Identity Column: Avatar + Name + Student ID underneath */}
                           <td>
                             <div className="user-identity-cell">
-                              {u.profilePicture ? (
-                                <img
-                                  src={u.profilePicture}
-                                  alt={u.name}
-                                  className="user-avatar-circle"
-                                  onError={(e) => {
-                                    e.currentTarget.style.display = 'none';
-                                  }}
-                                />
-                              ) : (
-                                <div className="user-avatar-circle" aria-hidden="true">
-                                  {initials}
-                                </div>
-                              )}
+                              <ProfileAvatar source={u.profilePicture} name={u.name} className="user-avatar-circle" />
 
                               <div className="user-identity-text">
                                 <div className="user-name-row">

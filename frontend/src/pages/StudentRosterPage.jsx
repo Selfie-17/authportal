@@ -134,7 +134,7 @@ export default function StudentRosterPage() {
       <Navbar />
       <main className="portal-container roster-page">
         <Link className="roster-back" to="/admin">← Admin Console</Link>
-        <header className="admin-header-row">
+        <header className="academic-heading roster-heading">
           <div className="admin-header-info">
             <h1 className="portal-title">Student Roster</h1>
             <p className="portal-subtitle">Manage student records and track account registration.</p>
@@ -207,7 +207,7 @@ export default function StudentRosterPage() {
             </div>
           ) : (
             <>
-              <div className="modern-table-responsive" tabIndex={0} role="region" aria-label="Student roster table">
+              <div className="modern-table-responsive roster-table-scroll" tabIndex={0} role="region" aria-label="Student roster table">
                 <table className="modern-table roster-table">
                   <thead>
                     <tr>
