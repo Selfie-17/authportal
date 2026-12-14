@@ -18,19 +18,22 @@ import java.util.Map;
 public class AcademicAdminController {
     private final AcademicAdminService academics;
 
-    record Assignment(long facultyId) {}
+    record Assignment(Long facultyId, List<Long> facultyIds, List<Long> expectedFacultyIds) {}
+    record Course(String name) {}
 
     @GetMapping("/faculty")
     public List<Map<String, Object>> faculty() { return academics.faculty(); }
 
     @GetMapping("/{session}/{semester}/{branch}")
-    public Map<String, Object> overview(@PathVariable int session, @PathVariable int semester, @PathVariable String branch) {
-        return academics.overview(new AcademicScope(session, semester, branch));
+    public Map<String, Object> overview(@PathVariable int session, @PathVariable int semester, @PathVariable String branch,
+                                        @RequestParam(defaultValue = "true") boolean includeWeeks) {
+        return academics.overview(new AcademicScope(session, semester, branch), includeWeeks);
     }
 
     @GetMapping("/{session}/{semester}/{branch}/students")
-    public List<Map<String, Object>> students(@PathVariable int session, @PathVariable int semester, @PathVariable String branch) {
-        return academics.students(new AcademicScope(session, semester, branch));
+    public List<Map<String, Object>> students(@PathVariable int session, @PathVariable int semester, @PathVariable String branch,
+                                              @RequestParam(required = false) Long sectionId) {
+        return academics.students(new AcademicScope(session, semester, branch), sectionId);
     }
 
     @PostMapping("/{session}/{semester}/{branch}/students")
@@ -71,6 +74,22 @@ public class AcademicAdminController {
     @PutMapping("/labs/{id}/faculty")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void assign(@PathVariable long id, @RequestBody Assignment assignment) {
-        academics.assign(id, assignment.facultyId());
+        var faculty = assignment.facultyIds() == null && assignment.facultyId() != null
+                ? List.of(assignment.facultyId()) : assignment.facultyIds();
+        academics.assign(id, faculty, assignment.expectedFacultyIds());
+    }
+
+    @PostMapping("/{session}/{semester}/{branch}/lab-courses")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void createCourse(@PathVariable int session, @PathVariable int semester, @PathVariable String branch,
+                             @RequestBody Course course) {
+        academics.createCourse(new AcademicScope(session, semester, branch), course.name());
+    }
+
+    @PostMapping("/{session}/{semester}/{branch}/lab-assignments")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void assignCourse(@PathVariable int session, @PathVariable int semester, @PathVariable String branch,
+                             @RequestBody AcademicAdminService.LabAssignment assignment) {
+        academics.assignCourse(new AcademicScope(session, semester, branch), assignment);
     }
 }

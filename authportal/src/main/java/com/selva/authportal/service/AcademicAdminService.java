@@ -29,6 +29,7 @@ public class AcademicAdminService {
     private final EmailRoleResolver emailRoles;
 
     public record LabInput(String year, String section, String labName) {}
+    public record LabAssignment(long courseId, List<Long> sectionIds, List<Long> facultyIds) {}
     public record EnrollmentInput(String studentId, String year, String section) {}
     public record ImportRow(int row, String studentId, String name, String email, String branch, String year,
                             String section, String action, String error) {}
@@ -41,6 +42,7 @@ public class AcademicAdminService {
         }
     }
     private record ImportPlan(Preview preview, Map<String, RosterState> previous) {}
+    private record ImportSection(AcademicScope scope, String year, String section) {}
 
     public record ImportTarget(int sessionYear, int semester, String branch) {
         public ImportTarget {
@@ -55,7 +57,8 @@ public class AcademicAdminService {
         }
     }
 
-    public Map<String, Object> overview(AcademicScope scope) {
+    @Transactional(readOnly = true)
+    public Map<String, Object> overview(AcademicScope scope, boolean includeWeeks) {
         var cohort = jdbc.queryForList("""
                 SELECT s.id, s.year_level AS year, s.section_name AS section,
                   COUNT(e.student_id) AS students, COUNT(u.id) AS registered
@@ -65,41 +68,68 @@ public class AcademicAdminService {
                 WHERE %s GROUP BY s.id,s.year_level,s.section_name ORDER BY s.year_level,s.section_name
                 """.formatted(SCOPE), scope.params());
         var labs = jdbc.queryForList("""
-                SELECT l.id,l.lab_name AS name,l.faculty_id AS facultyId,u.name AS facultyName,
+                SELECT l.id,l.course_id AS courseId,l.section_id AS sectionId,c.lab_name AS name,
                   s.year_level AS year,s.section_name AS section
                 FROM academic_labs l JOIN academic_sections s ON s.id=l.section_id
-                LEFT JOIN users u ON u.id=l.faculty_id
-                WHERE %s ORDER BY s.year_level,s.section_name,l.lab_name
+                JOIN academic_lab_courses c ON c.id=l.course_id
+                WHERE %s ORDER BY c.lab_name,s.year_level,s.section_name
                 """.formatted(SCOPE), scope.params());
+        var facultyByLab = new HashMap<Object, List<Map<String, Object>>>();
+        if (!labs.isEmpty()) {
+            var assignments = jdbc.queryForList("""
+                    SELECT f.lab_id AS labId,u.id,u.name,u.email,u.enabled,u.role
+                    FROM academic_lab_faculty f JOIN users u ON u.id=f.faculty_id
+                    WHERE f.lab_id IN (:labIds) ORDER BY u.name,u.id
+                    """, Map.of("labIds", labs.stream().map(lab -> lab.get("id")).toList()));
+            for (var faculty : assignments) {
+                facultyByLab.computeIfAbsent(faculty.get("labId"), id -> new ArrayList<>()).add(faculty);
+            }
+        }
+        labs.forEach(lab -> lab.put("faculty", facultyByLab.getOrDefault(lab.get("id"), List.of())));
+        var courses = jdbc.queryForList("""
+                SELECT id,lab_name AS name FROM academic_lab_courses
+                WHERE session_year=:session AND semester=:semester AND branch=:branch
+                ORDER BY lab_name,id
+                """, scope.params());
         var params = new HashMap<>(scope.params());
         params.put("now", System.currentTimeMillis());
-        var weeks = jdbc.queryForList("""
-                SELECT w.id,l.id AS labId,l.lab_name AS lab,s.year_level AS year,s.section_name AS section,
-                  w.week_number AS week,w.title,w.deadline_ms AS deadline,
+        var weeks = includeWeeks ? jdbc.queryForList("""
+                WITH scoped_work AS (
+                    SELECT w.id,l.id AS labId,c.lab_name AS lab,s.year_level AS year,s.section_name AS section,
+                           w.week_number AS week,w.title,w.deadline_ms AS deadline
+                    FROM academic_sections s JOIN academic_labs l ON l.section_id=s.id
+                    JOIN academic_lab_courses c ON c.id=l.course_id JOIN academic_work w ON w.lab_id=l.id
+                    WHERE %s AND w.published_ms IS NOT NULL
+                ), latest AS (
+                    SELECT h.work_id,h.student_id,MAX(h.revision) AS revision
+                    FROM scoped_work w JOIN academic_handins h ON h.work_id=w.id
+                    GROUP BY h.work_id,h.student_id
+                )
+                SELECT w.id,w.labId,w.lab,w.year,w.section,w.week,w.title,w.deadline,
                   COUNT(a.student_id) AS assigned,COUNT(h.id) AS submitted,
-                  COUNT(CASE WHEN w.deadline_ms<:now AND h.id IS NULL THEN a.student_id END) AS missing,
+                  COUNT(CASE WHEN w.deadline<:now AND h.id IS NULL THEN a.student_id END) AS missing,
                   COUNT(h.marks) AS graded,ROUND(AVG(h.marks),2) AS averageMarks
-                FROM academic_work w JOIN academic_labs l ON l.id=w.lab_id
-                JOIN academic_sections s ON s.id=l.section_id
+                FROM scoped_work w
                 LEFT JOIN academic_work_audience a ON a.work_id=w.id
-                LEFT JOIN academic_handins h ON h.work_id=a.work_id AND h.student_id=a.student_id
-                   AND h.revision=(SELECT MAX(x.revision) FROM academic_handins x WHERE x.work_id=a.work_id AND x.student_id=a.student_id)
-                WHERE %s AND w.published_ms IS NOT NULL
-                GROUP BY w.id,l.id,l.lab_name,s.year_level,s.section_name,w.week_number,w.title,w.deadline_ms
-                ORDER BY s.year_level,s.section_name,l.lab_name,w.week_number
-                """.formatted(SCOPE), params);
-        return Map.of("years", scope.years(), "sections", cohort, "labs", labs, "weeks", weeks);
+                LEFT JOIN latest x ON x.work_id=a.work_id AND x.student_id=a.student_id
+                LEFT JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id AND h.revision=x.revision
+                GROUP BY w.id,w.labId,w.lab,w.year,w.section,w.week,w.title,w.deadline
+                ORDER BY w.year,w.section,w.lab,w.week
+                """.formatted(SCOPE), params) : List.of();
+        return Map.of("years", scope.years(), "sections", cohort, "courses", courses, "labs", labs, "weeks", weeks);
     }
 
-    public List<Map<String, Object>> students(AcademicScope scope) {
+    public List<Map<String, Object>> students(AcademicScope scope, Long sectionId) {
+        var params = new HashMap<>(scope.params());
+        params.put("sectionId", sectionId);
         return jdbc.queryForList("""
                 SELECT r.student_id AS studentId,r.name,r.email,s.year_level AS year,
                   s.section_name AS section,CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS registered
                 FROM academic_sections s JOIN academic_enrollments e ON e.section_id=s.id
                 JOIN student_roster r ON r.student_id=e.student_id
                 LEFT JOIN users u ON u.email=CONVERT(r.email USING utf8mb4) COLLATE utf8mb4_unicode_ci AND u.role='STUDENT'
-                WHERE %s ORDER BY s.year_level,s.section_name,r.student_id
-                """.formatted(SCOPE), scope.params());
+                WHERE %s%s ORDER BY s.year_level,s.section_name,r.student_id
+                """.formatted(SCOPE, sectionId == null ? "" : " AND s.id=:sectionId"), params);
     }
 
     public List<Map<String, Object>> faculty() {
@@ -109,21 +139,119 @@ public class AcademicAdminService {
     @Transactional
     public void createLab(AcademicScope scope, LabInput input) {
         long section = sectionId(scope, scope.year(input.year()), AcademicScope.code(input.section(), 50));
+        var params = courseParams(scope, input.labName());
+        jdbc.update(INSERT_COURSE + " ON DUPLICATE KEY UPDATE id=academic_lab_courses.id", params);
+        long course = jdbc.queryForObject("""
+                SELECT id FROM academic_lab_courses WHERE session_year=:session AND semester=:semester
+                  AND branch=:branch AND lab_name=:name
+                """, params, Long.class);
         try {
-            jdbc.update("INSERT INTO academic_labs(section_id,lab_name) VALUES (:section,:name)",
-                    Map.of("section", section, "name", AcademicScope.required(input.labName(), 120)));
+            jdbc.update("INSERT INTO academic_labs(section_id,course_id) VALUES (:section,:course)",
+                    Map.of("section", section, "course", course));
         } catch (DuplicateKeyException e) {
             throw new UserAlreadyExistsException("This lab already exists for the selected section.");
         }
     }
 
+    private static final String INSERT_COURSE = """
+            INSERT INTO academic_lab_courses(session_year,semester,branch,lab_name)
+            VALUES (:session,:semester,:branch,:name)
+            """;
+
+    private Map<String, Object> courseParams(AcademicScope scope, String name) {
+        var params = new HashMap<>(scope.params());
+        params.put("name", AcademicScope.required(name, 120));
+        return params;
+    }
+
     @Transactional
-    public void assign(long labId, long facultyId) {
-        if (jdbc.update("""
-                UPDATE academic_labs l JOIN users f ON f.id=:faculty AND f.role='TEACHER' AND f.enabled=TRUE
-                SET l.faculty_id=f.id WHERE l.id=:lab
-                """, Map.of("lab", labId, "faculty", facultyId)) == 0) {
-            throw new IllegalArgumentException("Choose an available lab and active faculty member.");
+    public void createCourse(AcademicScope scope, String name) {
+        try {
+            jdbc.update(INSERT_COURSE, courseParams(scope, name));
+        } catch (DuplicateKeyException e) {
+            throw new UserAlreadyExistsException("This lab course already exists for the selected branch and semester.");
+        }
+    }
+
+    @Transactional
+    public void assignCourse(AcademicScope scope, LabAssignment input) {
+        var sections = selection(input.sectionIds(), "sections");
+        var faculty = selection(input.facultyIds(), "faculty");
+        if (sections.isEmpty()) throw new IllegalArgumentException("Choose at least one section.");
+        var params = new HashMap<>(scope.params());
+        params.put("course", input.courseId());
+        params.put("sections", sections);
+        params.put("faculty", faculty);
+        if (jdbc.queryForList("""
+                SELECT id FROM academic_lab_courses WHERE id=:course AND session_year=:session AND semester=:semester
+                  AND branch=:branch FOR UPDATE
+                """, params, Long.class).isEmpty()) {
+            throw new ResourceNotFoundException("Choose an available lab course for this semester.");
+        }
+        var enrolledSections = jdbc.queryForList("""
+                SELECT s.id FROM academic_sections s WHERE %s AND s.id IN (:sections)
+                  AND EXISTS (SELECT 1 FROM academic_enrollments e WHERE e.section_id=s.id)
+                ORDER BY s.id FOR UPDATE
+                """.formatted(SCOPE), params, Long.class);
+        if (enrolledSections.size() != sections.size()) {
+            throw new IllegalArgumentException("Choose sections with students in the selected branch and semester.");
+        }
+        validateFaculty(faculty);
+        jdbc.update("""
+                INSERT INTO academic_labs(section_id,course_id)
+                SELECT s.id,:course FROM academic_sections s WHERE s.id IN (:sections) ORDER BY s.id
+                ON DUPLICATE KEY UPDATE course_id=academic_labs.course_id
+                """, params);
+        if (!faculty.isEmpty()) {
+            jdbc.update("""
+                    INSERT INTO academic_lab_faculty(lab_id,faculty_id)
+                    SELECT l.id,u.id FROM academic_labs l CROSS JOIN users u
+                    WHERE l.course_id=:course AND l.section_id IN (:sections) AND u.id IN (:faculty)
+                    ORDER BY l.id,u.id
+                    ON DUPLICATE KEY UPDATE faculty_id=academic_lab_faculty.faculty_id
+                    """, params);
+        }
+    }
+
+    @Transactional
+    public void assign(long labId, List<Long> input, List<Long> expected) {
+        var faculty = selection(input, "faculty");
+        var lab = Map.of("lab", labId);
+        if (jdbc.queryForList("SELECT id FROM academic_labs WHERE id=:lab FOR UPDATE", lab, Long.class).isEmpty()) {
+            throw new ResourceNotFoundException("Lab assignment was not found.");
+        }
+        var previous = jdbc.queryForList("SELECT faculty_id FROM academic_lab_faculty WHERE lab_id=:lab ORDER BY faculty_id",
+                lab, Long.class);
+        if (expected != null && !previous.equals(selection(expected, "faculty"))) {
+            throw new UserAlreadyExistsException("Faculty assignments changed. Refresh and try again.");
+        }
+        var added = faculty.stream().filter(id -> !previous.contains(id)).toList();
+        validateFaculty(added);
+        var removed = previous.stream().filter(id -> !faculty.contains(id)).toList();
+        if (!removed.isEmpty()) {
+            jdbc.update("DELETE FROM academic_lab_faculty WHERE lab_id=:lab AND faculty_id IN (:faculty)",
+                    Map.of("lab", labId, "faculty", removed));
+        }
+        if (!added.isEmpty()) {
+            jdbc.update("""
+                    INSERT INTO academic_lab_faculty(lab_id,faculty_id) SELECT :lab,id FROM users WHERE id IN (:faculty)
+                    """, Map.of("lab", labId, "faculty", added));
+        }
+    }
+
+    private List<Long> selection(List<Long> ids, String label) {
+        if (ids == null || ids.size() > 100 || ids.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new IllegalArgumentException("Choose up to 100 valid " + label + ".");
+        }
+        return ids.stream().distinct().sorted().toList();
+    }
+
+    private void validateFaculty(List<Long> ids) {
+        if (!ids.isEmpty() && jdbc.queryForList("""
+                SELECT id FROM users WHERE id IN (:ids) AND role='TEACHER' AND enabled=TRUE
+                ORDER BY id FOR SHARE
+                """, Map.of("ids", ids), Long.class).size() != ids.size()) {
+            throw new IllegalArgumentException("Choose active faculty members.");
         }
     }
 
@@ -151,6 +279,7 @@ public class AcademicAdminService {
             throw new IllegalArgumentException("The workbook has no valid student rows to import.");
         }
         boolean current = target.current();
+        var sections = new java.util.LinkedHashMap<ImportSection, List<String>>();
         try {
             for (ImportRow row : preview.rows().stream().sorted(java.util.Comparator.comparing(ImportRow::studentId)).toList()) {
                 if ("Invalid".equals(row.action()) || "Unchanged".equals(row.action())) continue;
@@ -170,9 +299,11 @@ public class AcademicAdminService {
                 } else if (!row.name().equals(prior.name()) || !row.email().equals(prior.email())) {
                     jdbc.update("UPDATE student_roster SET name=:name,email=:email,version=version+1 WHERE student_id=:id", values);
                 }
-                enroll(new AcademicScope(target.sessionYear(), target.semester(), row.branch()),
-                        row.studentId(), row.year(), row.section());
+                var group = new ImportSection(new AcademicScope(target.sessionYear(), target.semester(), row.branch()),
+                        row.year(), row.section());
+                sections.computeIfAbsent(group, key -> new ArrayList<>()).add(row.studentId());
             }
+            sections.forEach((group, ids) -> enroll(group.scope(), ids, sectionId(group.scope(), group.year(), group.section())));
         } catch (DuplicateKeyException e) {
             throw new UserAlreadyExistsException("A student or email was added by another admin. Preview the workbook again.");
         }
@@ -285,18 +416,24 @@ public class AcademicAdminService {
     }
 
     private void enroll(AcademicScope scope, String id, String year, String section) {
-        long sectionId = sectionId(scope, year, section);
-        var params = Map.of("session", scope.sessionYear(), "semester", scope.semester(), "id", id,
+        enroll(scope, List.of(id), sectionId(scope, year, section));
+    }
+
+    private void enroll(AcademicScope scope, List<String> ids, long sectionId) {
+        var params = Map.of("session", scope.sessionYear(), "semester", scope.semester(), "ids", ids,
                 "section", sectionId, "now", System.currentTimeMillis());
         jdbc.update("""
                 INSERT INTO academic_enrollments(session_year,semester,student_id,section_id)
-                VALUES (:session,:semester,:id,:section)
+                SELECT :session,:semester,r.student_id,:section FROM student_roster r
+                WHERE r.student_id IN (:ids) ORDER BY r.student_id
                 ON DUPLICATE KEY UPDATE section_id=:section
                 """, params);
         jdbc.update("""
                 INSERT INTO academic_work_audience(work_id,student_id)
-                SELECT w.id,:id FROM academic_work w JOIN academic_labs l ON l.id=w.lab_id
-                WHERE l.section_id=:section AND w.published_ms IS NOT NULL AND (w.deadline_ms>=:now OR w.allow_late=TRUE)
+                SELECT w.id,e.student_id FROM academic_labs l JOIN academic_work w ON w.lab_id=l.id
+                JOIN academic_enrollments e ON e.section_id=l.section_id
+                WHERE l.section_id=:section AND e.student_id IN (:ids)
+                  AND w.published_ms IS NOT NULL AND (w.deadline_ms>=:now OR w.allow_late=TRUE)
                 ON DUPLICATE KEY UPDATE student_id=academic_work_audience.student_id
                 """, params);
     }

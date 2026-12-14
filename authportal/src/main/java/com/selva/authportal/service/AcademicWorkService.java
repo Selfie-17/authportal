@@ -31,9 +31,10 @@ import java.util.zip.ZipInputStream;
 @Slf4j
 public class AcademicWorkService {
     private static final String LAB = """
-            SELECT l.id,l.lab_name AS name,s.id AS sectionId,s.branch,s.session_year AS sessionYear,
+            SELECT l.id,c.lab_name AS name,s.id AS sectionId,s.branch,s.session_year AS sessionYear,
                    s.semester,s.year_level AS year,s.section_name AS section
             FROM academic_labs l JOIN academic_sections s ON s.id=l.section_id
+            JOIN academic_lab_courses c ON c.id=l.course_id
             """;
     private static final String WORK_FIELDS = """
             w.id,w.lab_id AS labId,w.week_number AS week,w.title,w.instructions,
@@ -41,6 +42,12 @@ public class AcademicWorkService {
               w.deadline_ms AS deadline,w.published_ms AS published,w.workbook_name AS workbookName,w.version
             """;
     private static final String WORK = "SELECT " + WORK_FIELDS + " FROM academic_work w ";
+    private static final String LATEST_WEEK_HANDINS = """
+            WITH latest AS (
+                SELECT work_id,student_id,MAX(revision) AS revision FROM academic_handins
+                WHERE work_id=:work GROUP BY work_id,student_id
+            )
+            """;
     private final NamedParameterJdbcTemplate jdbc;
     private final StorageService storage;
     private final SubmissionService legacySubmissions;
@@ -52,7 +59,10 @@ public class AcademicWorkService {
     public record ZipFile(String studentId, long fileId, String key, String filename) {}
 
     public List<Map<String, Object>> facultyLabs(User actor) {
-        return jdbc.queryForList(LAB + "WHERE l.faculty_id=:actor ORDER BY s.session_year DESC,s.semester DESC,l.lab_name",
+        return jdbc.queryForList(LAB + """
+                JOIN academic_lab_faculty f ON f.lab_id=l.id
+                WHERE f.faculty_id=:actor ORDER BY s.session_year DESC,s.semester DESC,c.lab_name,s.year_level,s.section_name
+                """,
                 Map.of("actor", actor.getId()));
     }
 
@@ -147,13 +157,13 @@ public class AcademicWorkService {
     public Map<String, Object> tracker(User actor, long workId) {
         var work = staffWork(actor, workId);
         if (work.get("published") == null) return Map.of("work", work, "students", List.of());
-        var rows = jdbc.queryForList("""
+        var rows = jdbc.queryForList(LATEST_WEEK_HANDINS + """
                 SELECT r.student_id AS studentId,r.name,CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS registered,
                   h.id AS handinId,h.revision,h.submitted_ms AS submitted,h.late,h.feedback,h.marks
                 FROM academic_work_audience a JOIN student_roster r ON r.student_id=a.student_id
                 LEFT JOIN users u ON u.email=CONVERT(r.email USING utf8mb4) COLLATE utf8mb4_unicode_ci AND u.role='STUDENT'
-                LEFT JOIN academic_handins h ON h.work_id=a.work_id AND h.student_id=a.student_id
-                  AND h.revision=(SELECT MAX(x.revision) FROM academic_handins x WHERE x.work_id=a.work_id AND x.student_id=a.student_id)
+                LEFT JOIN latest x ON x.work_id=a.work_id AND x.student_id=a.student_id
+                LEFT JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id AND h.revision=x.revision
                 WHERE a.work_id=:work ORDER BY r.student_id
                 """, Map.of("work", workId));
         return Map.of("work", work, "students", rows);
@@ -161,29 +171,39 @@ public class AcademicWorkService {
 
     public List<Map<String, Object>> studentLabs(User actor) {
         return jdbc.queryForList("""
-                SELECT l.id,l.lab_name AS name,s.branch,s.session_year AS sessionYear,s.semester,s.year_level AS year,
+                SELECT l.id,c.lab_name AS name,s.branch,s.session_year AS sessionYear,s.semester,s.year_level AS year,
                        s.section_name AS section,r.name AS studentName,r.student_id AS studentId
                 FROM student_roster r JOIN academic_enrollments e ON e.student_id=r.student_id
                 JOIN academic_sections s ON s.id=e.section_id LEFT JOIN academic_labs l ON l.section_id=s.id
+                LEFT JOIN academic_lab_courses c ON c.id=l.course_id
                 WHERE r.email=:email
                 UNION
-                SELECT l.id,l.lab_name,s.branch,s.session_year,s.semester,s.year_level,
+                SELECT l.id,c.lab_name,s.branch,s.session_year,s.semester,s.year_level,
                        s.section_name,r.name,r.student_id
                 FROM student_roster r JOIN academic_work_audience a ON a.student_id=r.student_id
                 JOIN academic_work w ON w.id=a.work_id JOIN academic_labs l ON l.id=w.lab_id
-                JOIN academic_sections s ON s.id=l.section_id WHERE r.email=:email
+                JOIN academic_sections s ON s.id=l.section_id JOIN academic_lab_courses c ON c.id=l.course_id
+                WHERE r.email=:email
                 ORDER BY sessionYear DESC,semester DESC,name
                 """, Map.of("email", actor.getEmail()));
     }
 
     public List<Map<String, Object>> studentWorks(User actor, long labId) {
-        return jdbc.queryForList("SELECT " + WORK_FIELDS + """
+        return jdbc.queryForList("""
+                WITH latest AS (
+                    SELECT h.work_id,h.student_id,MAX(h.revision) AS revision
+                    FROM student_roster r JOIN academic_work w ON w.lab_id=:lab
+                    JOIN academic_handins h ON h.work_id=w.id AND h.student_id=r.student_id
+                    WHERE r.email=:email GROUP BY h.work_id,h.student_id
+                )
+                SELECT
+                """ + WORK_FIELDS + """
                 ,h.submitted_ms AS submitted,h.late AS late
                 FROM academic_work w
                 JOIN academic_work_audience a ON a.work_id=w.id
                 JOIN student_roster r ON r.student_id=a.student_id
-                LEFT JOIN academic_handins h ON h.work_id=a.work_id AND h.student_id=a.student_id
-                  AND h.revision=(SELECT MAX(x.revision) FROM academic_handins x WHERE x.work_id=a.work_id AND x.student_id=a.student_id)
+                LEFT JOIN latest x ON x.work_id=a.work_id AND x.student_id=a.student_id
+                LEFT JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id AND h.revision=x.revision
                 WHERE w.lab_id=:lab AND r.email=:email AND w.published_ms IS NOT NULL ORDER BY w.week_number
                 """, Map.of("lab", labId, "email", actor.getEmail()));
     }
@@ -241,17 +261,16 @@ public class AcademicWorkService {
                 JOIN academic_handins h ON h.id=f.handin_id WHERE h.work_id=:work AND h.student_id=:student
                 ORDER BY f.id
                 """, params);
-        for (var submission : submissions) {
-            submission.put("files", files.stream().filter(file -> file.get("handinId").equals(submission.get("id"))).toList());
-        }
+        var byHandin = new HashMap<Object, List<Map<String, Object>>>();
+        files.forEach(file -> byHandin.computeIfAbsent(file.get("handinId"), id -> new java.util.ArrayList<>()).add(file));
+        submissions.forEach(submission -> submission.put("files", byHandin.getOrDefault(submission.get("id"), List.of())));
         return submissions;
     }
 
     @Transactional
     public void review(User actor, long handinId, ReviewInput review) {
         var handin = one("SELECT work_id AS workId FROM academic_handins WHERE id=:id", Map.of("id", handinId));
-        var work = staffWork(actor, number(handin, "workId"));
-        labAccess(actor, number(work, "labId"), true);
+        staffWork(actor, number(handin, "workId"), true);
         String feedback = review.feedback() == null ? "" : review.feedback().strip();
         BigDecimal marks = review.marks();
         if (feedback.length() > 3000 || (marks != null && (marks.scale() > 2 || marks.signum() < 0
@@ -286,19 +305,27 @@ public class AcademicWorkService {
 
     public List<ZipFile> zip(User actor, long workId) {
         staffWork(actor, workId);
-        return jdbc.query("""
+        return jdbc.query(LATEST_WEEK_HANDINS + """
                 SELECT h.student_id,f.id,f.storage_key,f.filename
-                FROM academic_handins h JOIN academic_handin_files f ON f.handin_id=h.id
-                WHERE h.work_id=:work AND h.revision=(SELECT MAX(x.revision) FROM academic_handins x
-                    WHERE x.work_id=h.work_id AND x.student_id=h.student_id)
+                FROM latest x JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id
+                    AND h.revision=x.revision
+                JOIN academic_handin_files f ON f.handin_id=h.id
                 ORDER BY h.student_id,f.id
                 """, Map.of("work", workId), (rs, i) -> new ZipFile(rs.getString(1), rs.getLong(2), rs.getString(3), rs.getString(4)));
     }
 
     private Map<String, Object> staffWork(User actor, long workId) {
-        var work = one(WORK + "WHERE w.id=:work", Map.of("work", workId));
-        labAccess(actor, number(work, "labId"), false);
-        return work;
+        return staffWork(actor, workId, false);
+    }
+
+    private Map<String, Object> staffWork(User actor, long workId, boolean write) {
+        if (!write && actor.getRole() == Role.ADMIN) {
+            return one(WORK + "WHERE w.id=:work", Map.of("work", workId));
+        }
+        if (actor.getRole() != Role.TEACHER) inaccessible();
+        return one(WORK + """
+                JOIN academic_lab_faculty f ON f.lab_id=w.lab_id WHERE w.id=:work AND f.faculty_id=:actor
+                """ + (write ? " FOR UPDATE" : ""), Map.of("work", workId, "actor", actor.getId()));
     }
 
     private Map<String, Object> studentWork(User actor, long workId) {
@@ -312,7 +339,9 @@ public class AcademicWorkService {
     private Map<String, Object> labAccess(User actor, long labId, boolean write) {
         if (write && actor.getRole() != Role.TEACHER) inaccessible();
         if (actor.getRole() == Role.ADMIN) return one(LAB + "WHERE l.id=:id", Map.of("id", labId));
-        return one(LAB + "WHERE l.id=:id AND l.faculty_id=:actor" + (write ? " FOR UPDATE" : ""),
+        return one(LAB + """
+                JOIN academic_lab_faculty f ON f.lab_id=l.id WHERE l.id=:id AND f.faculty_id=:actor
+                """ + (write ? " FOR UPDATE" : ""),
                 Map.of("id", labId, "actor", actor.getId()));
     }
 
