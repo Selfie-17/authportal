@@ -1,0 +1,188 @@
+.roster-page {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem clamp(1rem, 4vw, 1.5rem) 4rem;
+}
+
+.roster-page .portal-title {
+  margin: 0;
+  font-size: 1.65rem;
+}
+
+.roster-page .portal-subtitle {
+  margin-top: 0.35rem;
+}
+
+.roster-back {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: var(--color-primary-hover);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.roster-notice {
+  margin-bottom: 1rem;
+}
+
+.roster-panel,
+.roster-dialog {
+  background: var(--color-card-bg);
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.roster-panel-header,
+.roster-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+}
+
+.roster-panel-header {
+  justify-content: space-between;
+}
+
+.roster-panel-header h2,
+.roster-dialog-header h2 {
+  font-size: 1.125rem;
+}
+
+.roster-panel-header > span,
+.roster-dialog-header p,
+.roster-table small,
+.roster-state p {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.roster-filters {
+  align-items: end;
+  padding-top: 0;
+  border-bottom: 1px solid var(--color-card-border);
+}
+
+.roster-filters label {
+  flex: 1 1 7rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.roster-filters label:first-child {
+  flex: 2 1 14rem;
+}
+
+.roster-filters .form-input,
+.roster-filters .form-select {
+  width: 100%;
+  min-height: 2.55rem;
+}
+
+.roster-table th,
+.roster-table td {
+  white-space: nowrap;
+}
+
+.roster-table small {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.roster-student-id {
+  font-weight: 700;
+  color: var(--color-primary-hover);
+}
+
+.roster-status {
+  display: inline-flex;
+  padding: 0.2rem 0.58rem;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.roster-status.registered {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.roster-status.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.roster-edit {
+  padding: 0.35rem 0.7rem;
+}
+
+.roster-state {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.roster-state h3 {
+  font-size: 1rem;
+  color: var(--color-text-main);
+}
+
+.roster-state button {
+  margin-top: 0.75rem;
+}
+
+.roster-dialog {
+  width: min(35rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  color: var(--color-text-main);
+  box-shadow: var(--shadow-lg);
+}
+
+.roster-dialog::backdrop {
+  background: rgb(15 23 42 / 55%);
+}
+
+.roster-dialog-header,
+.roster-dialog-body,
+.roster-dialog-footer {
+  padding: 1.15rem 1.4rem;
+}
+
+.roster-dialog-header,
+.roster-dialog-footer {
+  background: var(--color-input-bg);
+}
+
+.roster-dialog-header {
+  border-bottom: 1px solid var(--color-card-border);
+}
+
+.roster-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.roster-form-grid .form-group {
+  margin: 0;
+}
+
+.roster-form-grid input[readonly] {
+  background: var(--color-input-bg);
+  color: var(--color-text-muted);
+}
+
+.roster-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  border-top: 1px solid var(--color-card-border);
+}

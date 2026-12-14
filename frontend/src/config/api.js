@@ -24,6 +24,7 @@ export const API_ENDPOINTS = {
   // Admin endpoints
   ADMIN_STATS: `${API_BASE_URL}/api/admin/stats`,
   ADMIN_USERS: `${API_BASE_URL}/api/admin/users`,
+  ADMIN_STUDENTS: `${API_BASE_URL}/api/admin/students`,
   ADMIN_USER_ROLE: (id) => `${API_BASE_URL}/api/admin/users/${id}/role`,
   ADMIN_USER_STATUS: (id) => `${API_BASE_URL}/api/admin/users/${id}/status`,
   ADMIN_SUBMISSIONS: `${API_BASE_URL}/api/admin/submissions`,

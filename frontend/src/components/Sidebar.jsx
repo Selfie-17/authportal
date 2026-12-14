@@ -292,6 +292,21 @@ export default function Sidebar() {
             </Link>
           )}
 
+          {isAdmin && (
+            <Link
+              to="/admin/students"
+              className={`sidebar-nav-item ${location.pathname === '/admin/students' ? 'active' : ''}`}
+              aria-current={location.pathname === '/admin/students' ? 'page' : undefined}
+              onClick={() => setIsOpen(false)}
+            >
+              <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="9" cy="7" r="3" />
+                <path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M17 4a3 3 0 0 1 0 6m4 10v-2a4 4 0 0 0-3-3.9" />
+              </svg>
+              <span>Students</span>
+            </Link>
+          )}
+
           <Link
             to="/profile"
             className={`sidebar-nav-item ${location.pathname === '/profile' ? 'active' : ''}`}

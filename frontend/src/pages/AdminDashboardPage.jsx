@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import AdminStatCard from '../components/admin/AdminStatCard';
 import RoleBadge from '../components/admin/RoleBadge';
@@ -508,6 +509,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="admin-header-toolbar">
+            <Link to="/admin/students" className="btn-secondary">Students</Link>
             <button
               type="button"
               className="btn-admin-add-user"
