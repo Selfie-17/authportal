@@ -191,6 +191,18 @@ export default function Sidebar() {
         <nav className="sidebar-nav">
           <div className="sidebar-section-title">Navigation</div>
 
+          <Link
+            to={isAdmin ? '/admin/academics' : isTeacher ? '/teacher/labs' : '/student/labs'}
+            className={`sidebar-nav-item ${['/admin/academics', '/teacher/labs', '/student/labs'].includes(location.pathname) ? 'active' : ''}`}
+            onClick={() => setIsOpen(false)}
+          >
+            <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M7 9h10M7 13h10M7 17h6" />
+            </svg>
+            <span>{isAdmin ? 'Academics' : isTeacher ? 'My Labs' : 'Assigned Lab Work'}</span>
+          </Link>
+
           {(isStudent || isAdmin) && (
             <>
               <Link

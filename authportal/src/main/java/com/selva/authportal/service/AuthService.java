@@ -40,6 +40,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final OAuth2ExchangeCodeStore exchangeCodeStore;
     private final UserDatabaseLookupService userDatabaseLookupService;
+    private final StudentRosterService studentRosterService;
     private LoginRateLimiter loginRateLimiter;
     private UserCacheService userCacheService;
 
@@ -51,13 +52,15 @@ public class AuthService {
                        OAuth2ExchangeCodeStore exchangeCodeStore,
                        UserDatabaseLookupService userDatabaseLookupService,
                        LoginRateLimiter loginRateLimiter,
-                       UserCacheService userCacheService) {
+                       UserCacheService userCacheService,
+                       StudentRosterService studentRosterService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.emailRoleResolver = emailRoleResolver;
         this.jwtService = jwtService;
         this.exchangeCodeStore = exchangeCodeStore;
         this.userDatabaseLookupService = userDatabaseLookupService;
+        this.studentRosterService = studentRosterService;
         this.loginRateLimiter = loginRateLimiter != null ? loginRateLimiter : new LoginRateLimiter();
         this.userCacheService = userCacheService != null ? userCacheService : new UserCacheService();
     }
@@ -69,7 +72,7 @@ public class AuthService {
                        JwtService jwtService,
                        OAuth2ExchangeCodeStore exchangeCodeStore) {
         this(userRepository, passwordEncoder, emailRoleResolver, jwtService, exchangeCodeStore,
-             new UserDatabaseLookupService(userRepository), new LoginRateLimiter(), new UserCacheService());
+             new UserDatabaseLookupService(userRepository), new LoginRateLimiter(), new UserCacheService(), null);
     }
 
     public AuthService(UserRepository userRepository,
@@ -80,7 +83,7 @@ public class AuthService {
                        LoginRateLimiter loginRateLimiter,
                        UserCacheService userCacheService) {
         this(userRepository, passwordEncoder, emailRoleResolver, jwtService, exchangeCodeStore,
-             new UserDatabaseLookupService(userRepository), loginRateLimiter, userCacheService);
+             new UserDatabaseLookupService(userRepository), loginRateLimiter, userCacheService, null);
     }
 
     /**
@@ -216,8 +219,9 @@ public class AuthService {
      * Burns the code upon exchange and returns standard AuthResponse.
      */
     public AuthResponse exchangeOAuthCode(String code) {
-        String email = exchangeCodeStore.consumeCode(code)
+        var payload = exchangeCodeStore.consumePayload(code)
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid or expired OAuth authorization code."));
+        String email = payload.email();
 
         User user = userDatabaseLookupService.findUserByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found for email: " + email));
@@ -226,14 +230,18 @@ public class AuthService {
             throw new UserDisabledException("Your account is disabled. Please contact administration.");
         }
 
-        String token = jwtService.generateToken(user);
+        String token = jwtService.generateToken(user, payload.verifiedEmail());
         log.info("Successfully exchanged one-time code for JWT for user: {}", email);
+        UserResponse profile = UserResponse.fromEntity(user);
+        if (payload.verifiedEmail() && user.getRole() == Role.STUDENT && studentRosterService != null) {
+            profile = studentRosterService.applyVerifiedStudentProfile(profile);
+        }
 
         return AuthResponse.builder()
                 .token(token)
                 .tokenType("Bearer")
                 .expiresIn(jwtService.getExpirationMs() / 1000)
-                .user(UserResponse.fromEntity(user))
+                .user(profile)
                 .build();
     }
 }

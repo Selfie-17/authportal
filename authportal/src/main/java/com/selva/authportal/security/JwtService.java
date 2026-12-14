@@ -46,11 +46,16 @@ public class JwtService {
      * Generates a signed JWT token for the specified user entity.
      */
     public String generateToken(User user) {
+        return generateToken(user, false);
+    }
+
+    public String generateToken(User user, boolean verifiedEmail) {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("userId", user.getId());
         extraClaims.put("email", user.getEmail());
         extraClaims.put("role", user.getRole().name());
         extraClaims.put("authProvider", user.getAuthProvider().name());
+        if (verifiedEmail) extraClaims.put("verifiedEmail", true);
 
         return buildToken(extraClaims, user.getEmail(), jwtExpirationMs);
     }

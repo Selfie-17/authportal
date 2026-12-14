@@ -15,6 +15,9 @@ const TeacherSubmissionsPage = lazy(() => import('./pages/TeacherSubmissionsPage
 const TeacherFeedbackPage = lazy(() => import('./pages/TeacherFeedbackPage'));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 const StudentRosterPage = lazy(() => import('./pages/StudentRosterPage'));
+const AdminAcademicsPage = lazy(() => import('./pages/AdminAcademicsPage'));
+const FacultyAcademicsPage = lazy(() => import('./pages/FacultyAcademicsPage'));
+const StudentAcademicsPage = lazy(() => import('./pages/StudentAcademicsPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const EmailReportsPage = lazy(() => import('./pages/EmailReportsPage'));
 const EmailTestsPage = lazy(() => import('./pages/EmailTestsPage'));
@@ -189,6 +192,9 @@ export default function App() {
           />
 
           {/* Catch-all fallback */}
+          <Route path="/admin/academics" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAcademicsPage /></ProtectedRoute>} />
+          <Route path="/teacher/labs" element={<ProtectedRoute allowedRoles={['TEACHER']}><FacultyAcademicsPage /></ProtectedRoute>} />
+          <Route path="/student/labs" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

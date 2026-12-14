@@ -1,5 +1,6 @@
 package com.selva.authportal.service;
 
+import com.selva.authportal.dto.UserResponse;
 import com.selva.authportal.exception.ResourceNotFoundException;
 import com.selva.authportal.exception.UserAlreadyExistsException;
 import com.selva.authportal.model.Role;
@@ -21,7 +22,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class StudentRosterService {
     private static final String ROSTER_JOIN = """
-            FROM student_roster r LEFT JOIN users u ON u.email = r.email AND u.role = 'STUDENT'
+            FROM student_roster r LEFT JOIN users u
+                ON u.email = CONVERT(r.email USING utf8mb4) COLLATE utf8mb4_unicode_ci AND u.role = 'STUDENT'
             """;
     private static final String SELECT_STUDENT = """
             SELECT r.student_id, r.name, r.email, r.branch, r.academic_year, r.section, r.version,
@@ -53,6 +55,26 @@ public class StudentRosterService {
     public record Section(String branch, String academicYear, String section) {}
 
     public record RosterPage(List<Student> students, long totalItems, List<Section> sections) {}
+
+    @Transactional(readOnly = true)
+    public UserResponse applyVerifiedStudentProfile(UserResponse profile) {
+        jdbc.query("""
+                SELECT r.name,COALESCE(s.branch,r.branch),COALESCE(s.year_level,r.academic_year),
+                       COALESCE(s.section_name,r.section)
+                FROM student_roster r LEFT JOIN academic_enrollments e
+                    ON e.student_id=r.student_id AND e.session_year=:session AND e.semester=:semester
+                LEFT JOIN academic_sections s ON s.id=e.section_id
+                WHERE r.email=:email
+                """, Map.of("email", profile.getEmail(), "session", AcademicScope.currentSessionYear(),
+                        "semester", AcademicScope.currentSemester()),
+                rs -> {
+                    profile.setName(rs.getString(1));
+                    profile.setBranch(rs.getString(2));
+                    profile.setAcademicYear(rs.getString(3));
+                    profile.setSection(rs.getString(4));
+                });
+        return profile;
+    }
 
     @Transactional(readOnly = true)
     public RosterPage list(String query, String branch, String academicYear, String section,

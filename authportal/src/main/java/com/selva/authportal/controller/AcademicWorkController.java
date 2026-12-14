@@ -1,0 +1,163 @@
+package com.selva.authportal.controller;
+
+import com.selva.authportal.model.Role;
+import com.selva.authportal.model.User;
+import com.selva.authportal.security.CustomUserDetails;
+import com.selva.authportal.security.JwtService;
+import com.selva.authportal.service.AcademicWorkService;
+import com.selva.authportal.service.StorageService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+@RestController
+@RequestMapping("/api/academics")
+@RequiredArgsConstructor
+public class AcademicWorkController {
+    private final AcademicWorkService work;
+    private final StorageService storage;
+    private final JwtService jwt;
+
+    @GetMapping("/faculty/labs")
+    @PreAuthorize("hasRole('TEACHER')")
+    public List<Map<String, Object>> facultyLabs(@AuthenticationPrincipal CustomUserDetails principal) {
+        return work.facultyLabs(principal.getUser());
+    }
+
+    @GetMapping("/labs/{lab}")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public Map<String, Object> lab(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long lab) {
+        return work.lab(principal.getUser(), lab);
+    }
+
+    @PostMapping("/faculty/labs/{lab}/weeks")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Long> create(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long lab,
+            @RequestPart AcademicWorkService.WorkInput details, @RequestPart(required = false) MultipartFile workbook) throws IOException {
+        return Map.of("id", work.save(principal.getUser(), lab, null, details, workbook));
+    }
+
+    @PutMapping("/faculty/labs/{lab}/weeks/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Long> update(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long lab,
+            @PathVariable long id, @RequestPart AcademicWorkService.WorkInput details,
+            @RequestPart(required = false) MultipartFile workbook) throws IOException {
+        return Map.of("id", work.save(principal.getUser(), lab, id, details, workbook));
+    }
+
+    @PostMapping("/faculty/weeks/{id}/copy/{lab}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Long> copy(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id,
+                                  @PathVariable long lab) {
+        return Map.of("id", work.copy(principal.getUser(), id, lab));
+    }
+
+    @GetMapping("/weeks/{id}/tracker")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public Map<String, Object> tracker(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id) {
+        return work.tracker(principal.getUser(), id);
+    }
+
+    @GetMapping("/student/labs")
+    @PreAuthorize("hasRole('STUDENT')")
+    public List<Map<String, Object>> studentLabs(@AuthenticationPrincipal CustomUserDetails principal, @RequestHeader("Authorization") String auth) {
+        return work.studentLabs(actor(principal, auth));
+    }
+
+    @GetMapping("/student/labs/{lab}/weeks")
+    @PreAuthorize("hasRole('STUDENT')")
+    public List<Map<String, Object>> studentWeeks(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long lab) {
+        return work.studentWorks(actor(principal, auth), lab);
+    }
+
+    @PostMapping("/student/weeks/{id}/submission")
+    @PreAuthorize("hasRole('STUDENT')")
+    public Map<String, Long> submit(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id, @RequestParam List<MultipartFile> files) throws IOException {
+        return Map.of("id", work.submit(actor(principal, auth), id, files));
+    }
+
+    @GetMapping("/weeks/{id}/history")
+    @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
+    public List<Map<String, Object>> history(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id, @RequestParam(required = false) String studentId) {
+        return work.history(actor(principal, auth), id, studentId);
+    }
+
+    @PutMapping("/faculty/handins/{id}/review")
+    @PreAuthorize("hasRole('TEACHER')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void review(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id,
+                       @RequestBody AcademicWorkService.ReviewInput input) {
+        work.review(principal.getUser(), id, input);
+    }
+
+    @GetMapping("/weeks/{id}/workbook")
+    @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
+    public ResponseEntity<StreamingResponseBody> workbook(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id) {
+        return download(work.workbook(actor(principal, auth), id));
+    }
+
+    @GetMapping("/files/{id}")
+    @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
+    public ResponseEntity<StreamingResponseBody> file(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id) {
+        return download(work.file(actor(principal, auth), id));
+    }
+
+    @GetMapping("/weeks/{id}/zip")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public ResponseEntity<StreamingResponseBody> zip(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id) {
+        var files = work.zip(principal.getUser(), id);
+        StreamingResponseBody body = output -> {
+            try (var zip = new ZipOutputStream(output)) {
+                for (var file : files) {
+                    zip.putNextEntry(new ZipEntry(file.studentId() + "/" + file.fileId() + "-" + file.filename()));
+                    try (var input = storage.openStream(file.key())) { input.transferTo(zip); }
+                    zip.closeEntry();
+                }
+            }
+        };
+        return attachment("week-submissions.zip").body(body);
+    }
+
+    private User actor(CustomUserDetails principal, String auth) {
+        User user = principal.getUser();
+        if (user.getRole() == Role.STUDENT &&
+                (!auth.startsWith("Bearer ") || !Boolean.TRUE.equals(jwt.extractClaim(auth.substring(7).trim(),
+                        claims -> claims.get("verifiedEmail", Boolean.class))))) {
+            throw new AccessDeniedException("Sign in with your institutional Google account to access assigned labs.");
+        }
+        return user;
+    }
+
+    private ResponseEntity<StreamingResponseBody> download(AcademicWorkService.Download file) {
+        StreamingResponseBody body = output -> {
+            try (var input = storage.openStream(file.key())) { input.transferTo(output); }
+        };
+        return attachment(file.filename()).body(body);
+    }
+
+    private ResponseEntity.BodyBuilder attachment(String name) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header("Content-Disposition", ContentDisposition.attachment().filename(name, StandardCharsets.UTF_8).build().toString())
+                .header("Cache-Control", "private, no-store");
+    }
+}

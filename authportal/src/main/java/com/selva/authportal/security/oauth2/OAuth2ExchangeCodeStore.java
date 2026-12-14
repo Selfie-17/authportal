@@ -17,7 +17,7 @@ public class OAuth2ExchangeCodeStore {
 
     private static final long CODE_VALIDITY_SECONDS = 60; // 1 minute TTL
 
-    public record CodePayload(String email, Instant expiresAt) {
+    public record CodePayload(String email, Instant expiresAt, boolean verifiedEmail) {
         public boolean isExpired() {
             return Instant.now().isAfter(expiresAt);
         }
@@ -32,10 +32,14 @@ public class OAuth2ExchangeCodeStore {
      * @return Single-use code string
      */
     public String createCode(String email) {
+        return createCode(email, false);
+    }
+
+    public String createCode(String email, boolean verifiedEmail) {
         cleanupExpiredCodes();
         String code = UUID.randomUUID().toString().replace("-", "");
         Instant expiresAt = Instant.now().plusSeconds(CODE_VALIDITY_SECONDS);
-        store.put(code, new CodePayload(email, expiresAt));
+        store.put(code, new CodePayload(email, expiresAt, verifiedEmail));
         return code;
     }
 
@@ -47,6 +51,10 @@ public class OAuth2ExchangeCodeStore {
      * @return Optional containing the authenticated email if valid and unexpired
      */
     public Optional<String> consumeCode(String code) {
+        return consumePayload(code).map(CodePayload::email);
+    }
+
+    public Optional<CodePayload> consumePayload(String code) {
         if (code == null || code.trim().isEmpty()) {
             return Optional.empty();
         }
@@ -56,7 +64,7 @@ public class OAuth2ExchangeCodeStore {
             return Optional.empty();
         }
 
-        return Optional.of(payload.email());
+        return Optional.of(payload);
     }
 
     private void cleanupExpiredCodes() {

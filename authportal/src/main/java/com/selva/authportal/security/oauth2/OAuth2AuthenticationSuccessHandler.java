@@ -72,7 +72,9 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         }
 
         // Generate short-lived, single-use exchange code
-        String exchangeCode = exchangeCodeStore.createCode(email);
+        boolean verifiedEmail = principal instanceof OAuth2User providerUser
+                && Boolean.TRUE.equals(providerUser.getAttribute("email_verified"));
+        String exchangeCode = exchangeCodeStore.createCode(email, verifiedEmail);
         log.info("Issued single-use OAuth2 exchange code for user: {}", email);
 
         // Redirect to React frontend callback without exposing JWT

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Pagination from '../components/admin/Pagination';
+import StudentExcelImport from '../components/academics/StudentExcelImport';
 import { studentRosterService } from '../services/studentRosterService';
 import '../styles/student-roster.css';
 
@@ -90,6 +91,7 @@ export default function StudentRosterPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editor, setEditor] = useState(null);
+  const [showImport, setShowImport] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -137,12 +139,22 @@ export default function StudentRosterPage() {
             <h1 className="portal-title">Student Roster</h1>
             <p className="portal-subtitle">Manage student records and track account registration.</p>
           </div>
-          <button type="button" className="btn-admin-add-user" onClick={() => { setNotice(''); setEditor({}); }}>
-            <span aria-hidden="true">+</span> Add student
-          </button>
+          <div className="academic-row">
+            <button type="button" className="btn-secondary" aria-expanded={showImport} aria-controls="roster-excel-import"
+              onClick={() => setShowImport((open) => !open)}>
+              {showImport ? 'Hide Excel upload' : 'Upload Excel'}
+            </button>
+            <button type="button" className="btn-admin-add-user" onClick={() => { setNotice(''); setEditor({}); }}>
+              <span aria-hidden="true">+</span> Add student
+            </button>
+          </div>
         </header>
 
         {notice && <p className="alert-message success roster-notice" role="status">{notice}</p>}
+
+        <div id="roster-excel-import">
+          {showImport && <StudentExcelImport onImported={() => { changeFilters(EMPTY_FILTERS); refresh(); }} />}
+        </div>
 
         <section className="roster-panel" aria-labelledby="roster-directory-title">
           <header className="roster-panel-header">

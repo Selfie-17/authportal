@@ -1,8 +1,10 @@
 import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import ReportFilters from '../components/teacher/ReportFilters';
 import StudentScoreTable from '../components/teacher/StudentScoreTable';
 import { evaluationService } from '../services/evaluationService';
+import { authService } from '../services/authService';
 import { deriveEngineering, deriveSection } from '../utils/studentDataHelper';
 import '../styles/portal.css';
 
@@ -241,11 +243,7 @@ export default function TeacherSubmissionsPage() {
             marginBottom: '1.75rem',
           }}
         >
-          {/* <div>
-            <h1 style={{ fontSize: '1.85rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-              Teacher Dashboard
-            </h1>
-          </div> */}
+          {authService.getAuthUser()?.role === 'TEACHER' && <Link to="/teacher/labs" className="btn-secondary">My Labs</Link>}
         </div>
 
         {/* Page Notification / Alert */}

@@ -509,6 +509,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="admin-header-toolbar">
+            <Link to="/admin/academics" className="btn-secondary">Academics</Link>
             <Link to="/admin/students" className="btn-secondary">Students</Link>
             <button
               type="button"

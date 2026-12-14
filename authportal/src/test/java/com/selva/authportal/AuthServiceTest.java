@@ -262,9 +262,10 @@ class AuthServiceTest {
     @DisplayName("Should exchange valid OAuth2 one-time code for JWT")
     void testExchangeOAuthCodeSuccess() {
         String testCode = "valid-exchange-code-123";
-        when(exchangeCodeStore.consumeCode(testCode)).thenReturn(Optional.of("n210921@rguktn.ac.in"));
+        when(exchangeCodeStore.consumePayload(testCode)).thenReturn(Optional.of(
+                new OAuth2ExchangeCodeStore.CodePayload("n210921@rguktn.ac.in", java.time.Instant.now().plusSeconds(60), true)));
         when(userDatabaseLookupService.findUserByEmail("n210921@rguktn.ac.in")).thenReturn(Optional.of(sampleUser));
-        when(jwtService.generateToken(sampleUser)).thenReturn("mocked.jwt.token");
+        when(jwtService.generateToken(sampleUser, true)).thenReturn("mocked.jwt.token");
         when(jwtService.getExpirationMs()).thenReturn(86400000L);
 
         AuthResponse response = authService.exchangeOAuthCode(testCode);
@@ -273,19 +274,19 @@ class AuthServiceTest {
         assertEquals("mocked.jwt.token", response.getToken());
         assertEquals("Bearer", response.getTokenType());
         assertEquals("n210921@rguktn.ac.in", response.getUser().getEmail());
-        verify(exchangeCodeStore).consumeCode(testCode);
+        verify(exchangeCodeStore).consumePayload(testCode);
     }
 
     @Test
     @DisplayName("Should throw InvalidCredentialsException for invalid or expired OAuth2 exchange code")
     void testExchangeOAuthCodeInvalid() {
         String testCode = "invalid-code";
-        when(exchangeCodeStore.consumeCode(testCode)).thenReturn(Optional.empty());
+        when(exchangeCodeStore.consumePayload(testCode)).thenReturn(Optional.empty());
 
         InvalidCredentialsException ex = assertThrows(InvalidCredentialsException.class, () ->
                 authService.exchangeOAuthCode(testCode));
         assertEquals("Invalid or expired OAuth authorization code.", ex.getMessage());
-        verify(exchangeCodeStore).consumeCode(testCode);
+        verify(exchangeCodeStore).consumePayload(testCode);
         verifyNoInteractions(userRepository, userDatabaseLookupService);
     }
 }

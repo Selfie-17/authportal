@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import FileUploadZone from '../components/FileUploadZone';
 import { submissionService } from '../services/submissionService';
+import { authService } from '../services/authService';
 import '../styles/portal.css';
 
 const BRANCH_OPTIONS = [
@@ -169,6 +171,7 @@ export default function StudentSubmissionPage() {
         <div className="page-intro">
           <h2>Academic C-Program Submission</h2>
           <p>Submit your weekly laboratory C source programs and report PDFs securely.</p>
+          {authService.getAuthUser()?.role === 'STUDENT' && <Link to="/student/labs" className="btn-secondary">Assigned Lab Work</Link>}
         </div>
 
         {errorMessage && (

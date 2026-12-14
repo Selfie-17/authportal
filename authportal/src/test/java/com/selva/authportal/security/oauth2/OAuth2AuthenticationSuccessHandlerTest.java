@@ -22,6 +22,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
         var authentication = mock(Authentication.class);
         when(authentication.getPrincipal()).thenReturn(oidcUser);
         when(oidcUser.getEmail()).thenReturn("Faculty@rguktn.ac.in");
+        when(oidcUser.getAttribute("email_verified")).thenReturn(true);
 
         var response = new MockHttpServletResponse();
         handler.onAuthenticationSuccess(new MockHttpServletRequest(), response, authentication);
@@ -31,7 +32,10 @@ class OAuth2AuthenticationSuccessHandlerTest {
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(redirect).startsWith(prefix);
         String code = redirect.substring(prefix.length());
-        assertThat(codeStore.consumeCode(code)).contains("faculty@rguktn.ac.in");
+        assertThat(codeStore.consumePayload(code)).hasValueSatisfying(payload -> {
+            assertThat(payload.email()).isEqualTo("faculty@rguktn.ac.in");
+            assertThat(payload.verifiedEmail()).isTrue();
+        });
         assertThat(codeStore.consumeCode(code)).isEmpty();
         verifyNoInteractions(userService);
     }
