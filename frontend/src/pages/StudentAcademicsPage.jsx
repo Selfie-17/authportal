@@ -12,12 +12,12 @@ function weekStatus(week) {
   const pastDue = Date.now() > week.deadline;
   if (week.submitted) {
     return week.late
-      ? { label: 'Late', tone: 'warn', summary: 'Submitted late', pastDue }
-      : { label: 'Submitted', tone: 'good', summary: 'Submitted', pastDue };
+      ? { label: 'Submitted', tone: 'good', late: true, summary: 'Submitted late' }
+      : { label: 'Submitted', tone: 'good', late: false, summary: 'Submitted' };
   }
   return pastDue
-    ? { label: 'Missing', tone: 'bad', summary: `Was due ${istTime(week.deadline)} IST`, pastDue }
-    : { label: 'Not submitted', tone: 'neutral', summary: `Due ${istTime(week.deadline)} IST`, pastDue };
+    ? { label: 'Overdue', tone: 'bad', late: false, summary: `Was due ${istTime(week.deadline)} IST`, pastDue: true }
+    : { label: 'Not Started', tone: 'neutral', late: false, summary: `Due ${istTime(week.deadline)} IST`, pastDue: false };
 }
 
 function FileRequirementSlot({ id, label, accept, file, onSelect }) {
@@ -55,7 +55,7 @@ function StudentWeek({ week, onSubmitted }) {
   const [extraFiles, setExtraFiles] = useState([]);
 
   const status = weekStatus(week);
-  const pastDue = status.pastDue;
+  const pastDue = Date.now() > week.deadline;
   const needsCode = Boolean(week.requireCode);
   const needsPdf = Boolean(week.requirePdf);
   const hasExplicitRequirements = needsCode || needsPdf;
@@ -100,7 +100,8 @@ function StudentWeek({ week, onSubmitted }) {
           <span className={`student-header-deadline ${pastDue && !week.submitted ? 'overdue' : ''}`}>
             Due {istTime(week.deadline)} IST
           </span>
-          <Status tone={status.tone}>{status.label}</Status>
+          <Status dot tone={status.tone}>{status.label}</Status>
+          {status.late && <Status tone="warn">Late</Status>}
         </div>
       )}
     >
@@ -305,7 +306,7 @@ export default function StudentAcademicsPage() {
   const selected = Number(params.get('lab'));
   const latest = Array.isArray(result.data) ? result.data[0] : null;
   const classContext = latest
-    ? `${latest.branch} · ${latest.year} · Section ${latest.section} · Sem ${latest.semester}`
+    ? `${latest.branch} · ${latest.year} · Section ${latest.section} · ${sessionLabel(latest.sessionYear)} · Sem ${latest.semester}`
     : null;
 
   return (
@@ -313,6 +314,13 @@ export default function StudentAcademicsPage() {
       title="Assigned Lab Work"
       metaLine={classContext}
       description="Download weekly work, submit your files, and read faculty feedback."
+      navigation={(
+        <>
+          <Link to="/student">Lab Submission</Link>
+          <span aria-hidden="true">›</span>
+          <span>Assigned Lab Work</span>
+        </>
+      )}
     >
       {result.error?.status === 403 ? <VerifyInstitutionalEmail onVerified={() => setRevision((value) => value + 1)} /> :
         <Resource result={result}>{(all) => {

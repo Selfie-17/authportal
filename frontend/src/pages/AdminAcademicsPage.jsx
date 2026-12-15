@@ -4,6 +4,7 @@ import { ADMIN_ACADEMIC_API, sendAcademic } from '../services/academicsService';
 import AcademicTracker from '../components/academics/AcademicTracker';
 import StudentExcelImport from '../components/academics/StudentExcelImport';
 import LabAssignments from '../components/academics/LabAssignments';
+import AdminStatCard from '../components/admin/AdminStatCard';
 import Pagination from '../components/admin/Pagination';
 import {
   AcademicLayout, AcademicTable, BRANCHES, Field, Notice, Panel, Resource, Status,
@@ -12,7 +13,77 @@ import {
 
 const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab Assignments']];
 const YEAR_LABELS = { PG1: 'MTech Year 1', PG2: 'MTech Year 2' };
+const BRANCH_BADGES = {
+  CSE: 'CS', ECE: 'EC', EEE: 'EE', 'CSE AI & ML': 'AI',
+  MTECH: 'MT', MECH: 'ME', CIVIL: 'CE', CHEM: 'CH', MME: 'MM',
+};
+const BRANCH_SUBTITLES = {
+  MTECH: 'Master of Technology (Postgraduate)',
+};
 const PAGE_SIZE = 15;
+
+function StatIcon({ type }) {
+  if (type === 'enrolled') {
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    );
+  }
+  if (type === 'registered') {
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+        <polyline points="22 4 12 14.01 9 11.01" />
+      </svg>
+    );
+  }
+  if (type === 'submitted') {
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <polyline points="9 15 11 17 15 13" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="8" x2="12" y2="12" />
+      <line x1="12" y1="16" x2="12.01" y2="16" />
+    </svg>
+  );
+}
+
+function TabIcon({ tabKey }) {
+  if (tabKey === 'students') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+      </svg>
+    );
+  }
+  if (tabKey === 'labs') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M10 2v7.31L4.69 16.5A2 2 0 0 0 6.32 19.5h11.36a2 2 0 0 0 1.63-3L14 9.31V2" />
+        <line x1="8.5" y1="2" x2="15.5" y2="2" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <line x1="18" y1="20" x2="18" y2="10" />
+      <line x1="12" y1="20" x2="12" y2="4" />
+      <line x1="6" y1="20" x2="6" y2="14" />
+    </svg>
+  );
+}
 
 function YearField({ years, value, onChange, optional = false, label = 'Year', emptyLabel }) {
   return <Field label={label}><select className="form-select" name="year" value={value} onChange={onChange}
@@ -33,7 +104,14 @@ function SectionField({ sections, value, onChange }) {
 function useCohortFilter() {
   const [year, setYear] = useState('');
   const [section, setSection] = useState('');
-  return { year, section, setYear, setSection, matches: (row) => (!year || row.year === year) && (!section || row.section === section) };
+  return {
+    year,
+    section,
+    setYear,
+    setSection,
+    reset: () => { setYear(''); setSection(''); },
+    matches: (row) => (!year || row.year === year) && (!section || row.section === section),
+  };
 }
 
 function CohortFilters({ filter, years, sections, onChange }) {
@@ -53,32 +131,109 @@ function Analytics({ data }) {
   const cohorts = data.sections.filter(filter.matches);
   const weeks = data.weeks.filter((week) => filter.matches(week) && (!lab || week.labId === Number(lab)));
   const total = (items, key) => items.reduce((sum, item) => sum + Number(item[key] ?? 0), 0);
-  const metrics = [
-    ['Enrolled students', total(cohorts, 'students')], ['Registered accounts', total(cohorts, 'registered')],
-    ['Submitted work', total(weeks, 'submitted')], ['Missing work', total(weeks, 'missing')],
-  ];
+  const hasFilters = Boolean(filter.year || filter.section || lab);
+
+  const enrolledCount = total(cohorts, 'students');
+  const registeredCount = total(cohorts, 'registered');
+  const submittedCount = total(weeks, 'submitted');
+  const missingCount = total(weeks, 'missing');
+
   return <>
-    <Panel title="Filters"><div className="academic-panel-body academic-row">
-      <CohortFilters filter={filter} years={data.years} sections={data.sections} onChange={() => { setLab(''); setTracking(null); }} />
-      <Field label="Lab"><select className="form-select" value={lab} onChange={(event) => { setLab(event.target.value); setTracking(null); }}>
-        <option value="">All labs</option>
-        {data.labs.filter(filter.matches).map((item) => <option key={item.id} value={item.id}>
-          {item.name} · {item.year} · Section {item.section}
-        </option>)}
-      </select></Field>
-    </div></Panel>
-    <div className="academic-grid academic-summary">{metrics.map(([label, value]) => <div className="academic-option" key={label}>
-      <small>{label}</small><strong>{value.toLocaleString()}</strong>
-    </div>)}</div>
-    <Panel title="Sections"><AcademicTable rows={cohorts} columns={[
-      ['Year', 'year'], ['Section', 'section'], ['Enrolled', 'students'], ['Registered', 'registered'],
-    ]} /></Panel>
-    <Panel title="Published work"><AcademicTable rows={weeks} columns={[
-      ['Year', 'year'], ['Section', 'section'], ['Lab', 'lab'], ['Week', 'week'],
-      ['Title', (week) => <button className="academic-link" onClick={() => setTracking(week.id)}>{week.title}</button>],
-      ['Due (IST)', (week) => istTime(week.deadline)], ['Assigned', 'assigned'], ['Submitted', 'submitted'],
-      ['Missing', 'missing'], ['Average marks', (week) => week.averageMarks == null ? '—' : `${week.averageMarks}/100`],
-    ]} /></Panel>
+    <Panel
+      title="Filters"
+      subtitle="Narrow section enrollment, submission metrics, and published weekly labs."
+      actions={hasFilters && (
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => { filter.reset(); setLab(''); setTracking(null); }}
+        >
+          Clear Filters
+        </button>
+      )}
+    >
+      <div className="academic-panel-body academic-filters-grid">
+        <CohortFilters filter={filter} years={data.years} sections={data.sections} onChange={() => { setLab(''); setTracking(null); }} />
+        <Field label="Lab"><select className="form-select" value={lab} onChange={(event) => { setLab(event.target.value); setTracking(null); }}>
+          <option value="">All labs</option>
+          {data.labs.filter(filter.matches).map((item) => <option key={item.id} value={item.id}>
+            {item.name} · {item.year} · Section {item.section}
+          </option>)}
+        </select></Field>
+      </div>
+    </Panel>
+
+    <div className="admin-stats-grid academic-stats-grid">
+      <AdminStatCard
+        icon={<StatIcon type="enrolled" />}
+        label="Enrolled Students"
+        value={enrolledCount.toLocaleString()}
+        subtitle="Rostered in active cohorts"
+        accentColor="#2563eb"
+      />
+      <AdminStatCard
+        icon={<StatIcon type="registered" />}
+        label="Registered Accounts"
+        value={registeredCount.toLocaleString()}
+        subtitle="Verified portal accounts"
+        accentColor="#10b981"
+      />
+      <AdminStatCard
+        icon={<StatIcon type="submitted" />}
+        label="Submitted Work"
+        value={submittedCount.toLocaleString()}
+        subtitle="Total student hand-ins"
+        accentColor="#6366f1"
+      />
+      <AdminStatCard
+        icon={<StatIcon type="missing" />}
+        label="Missing Work"
+        value={missingCount.toLocaleString()}
+        subtitle="Pending or overdue items"
+        accentColor={missingCount > 0 ? '#ef4444' : '#f59e0b'}
+      />
+    </div>
+
+    <Panel
+      title="Sections"
+      subtitle="Cohort enrollment and account registration summary"
+      badge={`${cohorts.length} ${cohorts.length === 1 ? 'section' : 'sections'}`}
+    >
+      <AcademicTable
+        rows={cohorts}
+        empty="No sections match the selected filters."
+        columns={[
+          ['Year', (row) => <span className="academic-mono-tag">{row.year}</span>],
+          ['Section', (row) => <strong>Section {row.section}</strong>],
+          ['Enrolled', (row) => <span className="academic-num">{Number(row.students ?? 0).toLocaleString()}</span>],
+          ['Registered', (row) => <span className="academic-num">{Number(row.registered ?? 0).toLocaleString()}</span>],
+        ]}
+      />
+    </Panel>
+
+    <Panel
+      title="Published work"
+      subtitle="Select a week title to inspect student submission status and marks."
+      badge={`${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`}
+    >
+      <AcademicTable
+        rows={weeks}
+        empty="No weekly assignments published for this selection."
+        columns={[
+          ['Year', 'year'],
+          ['Section', 'section'],
+          ['Lab', (week) => <strong>{week.lab}</strong>],
+          ['Week', (week) => <span className="academic-mono-tag">W{week.week}</span>],
+          ['Title', (week) => <button type="button" className="academic-link" onClick={() => setTracking(week.id)}>{week.title}</button>],
+          ['Due (IST)', (week) => istTime(week.deadline)],
+          ['Assigned', (week) => <span className="academic-num">{week.assigned}</span>],
+          ['Submitted', (week) => <span className="academic-num">{week.submitted}</span>],
+          ['Missing', (week) => <span className="academic-num">{week.missing}</span>],
+          ['Average marks', (week) => week.averageMarks == null ? '—' : <strong>{week.averageMarks}/100</strong>],
+        ]}
+      />
+    </Panel>
+
     {tracking && <AcademicTracker key={tracking} workId={tracking} onClose={() => setTracking(null)} />}
   </>;
 }
@@ -93,6 +248,8 @@ function StudentDirectory({ base, data, onChanged }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const result = useAcademicResource(`${base}/students`, revision);
+  const hasFilters = Boolean(query.trim() || filter.year || filter.section || account);
+
   function refresh() { setRevision((value) => value + 1); setPage(1); onChanged(); }
   async function enroll(event) {
     event.preventDefault();
@@ -106,38 +263,86 @@ function StudentDirectory({ base, data, onChanged }) {
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
+
   return <>
-    <Panel title="Enroll a roster student" actions={<Link className="academic-link" to="/admin/students">Manage student records</Link>}>
+    <Panel
+      title="Enroll a roster student"
+      subtitle="Add a single rostered student into a year and section for this semester."
+      actions={<Link className="btn-secondary" to="/admin/students">Manage student records</Link>}
+    >
       <form className="academic-panel-body academic-form" onSubmit={enroll}>
         <div className="academic-row">
-          <Field label="Student ID"><input className="form-input" name="studentId" required maxLength={32} /></Field>
+          <Field label="Student ID"><input className="form-input" name="studentId" required maxLength={32} placeholder="e.g. N210001" /></Field>
           <YearField years={data.years} />
-          <Field label="Section"><input className="form-input" name="section" required maxLength={50} /></Field>
-          <button type="submit" className="btn-admin-add-user" disabled={busy}>Enroll student</button>
+          <Field label="Section"><input className="form-input" name="section" required maxLength={50} placeholder="e.g. 1" /></Field>
+          <button type="submit" className="btn-admin-add-user" disabled={busy}>{busy ? 'Enrolling…' : 'Enroll student'}</button>
         </div>
         <Notice>{notice}</Notice><Notice error>{error}</Notice>
       </form>
     </Panel>
+
     <StudentExcelImport base={base} years={data.years} onImported={refresh} />
-    <Panel title="Semester roster">
-      <div className="academic-panel-body academic-row">
-        <Field label="Search"><input className="form-input" placeholder="Name or student ID" value={query}
-          onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></Field>
-        <CohortFilters filter={filter} years={data.years} sections={data.sections} onChange={() => setPage(1)} />
-        <Field label="Account"><select className="form-select" value={account} onChange={(event) => { setAccount(event.target.value); setPage(1); }}>
-          <option value="">All accounts</option><option value="registered">Registered</option><option value="pending">Pending</option>
-        </select></Field>
+
+    <Panel
+      title="Semester roster"
+      subtitle="Search enrolled students and filter by year, section, or account registration status."
+      badge={Array.isArray(result.data) ? `${result.data.length.toLocaleString()} students` : null}
+      actions={hasFilters && (
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => { setQuery(''); filter.reset(); setAccount(''); setPage(1); }}
+        >
+          Clear Filters
+        </button>
+      )}
+    >
+      <div className="admin-filters-bar academic-filters-bar">
+        <div className="admin-search-wrapper academic-search-flex">
+          <span className="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="text"
+            className="admin-search-input"
+            placeholder="Search by student name or ID..."
+            value={query}
+            onChange={(event) => { setQuery(event.target.value); setPage(1); }}
+          />
+          {query && (
+            <button
+              type="button"
+              className="btn-clear-search"
+              onClick={() => { setQuery(''); setPage(1); }}
+              title="Clear search text"
+              aria-label="Clear search"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <div className="academic-inline-filters">
+          <CohortFilters filter={filter} years={data.years} sections={data.sections} onChange={() => setPage(1)} />
+          <Field label="Account"><select className="form-select" value={account} onChange={(event) => { setAccount(event.target.value); setPage(1); }}>
+            <option value="">All accounts</option><option value="registered">Registered</option><option value="pending">Pending</option>
+          </select></Field>
+        </div>
       </div>
-      <Resource result={result}>{(students) => {
+
+      <Resource result={result} loadingText="Loading semester roster…">{(students) => {
         const matches = students.filter((row) => filter.matches(row) &&
           (!account || Boolean(row.registered) === (account === 'registered')) &&
           `${row.studentId} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
         return <>
-          <AcademicTable rows={matches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)} empty="No matching students in this semester." columns={[
-            ['Student ID', 'studentId'], ['Name', (row) => <>{row.name}<small>{row.email}</small></>],
-            ['Year', 'year'], ['Section', 'section'],
-            ['Account', (row) => <Status tone={row.registered ? 'good' : 'warn'}>{row.registered ? 'Registered' : 'Pending'}</Status>],
-          ]} />
+          <AcademicTable
+            rows={matches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
+            empty="No matching students in this semester."
+            columns={[
+              ['Student ID', (row) => <span className="roster-student-id">{row.studentId}</span>],
+              ['Name', (row) => <><strong>{row.name}</strong><small>{row.email}</small></>],
+              ['Year', 'year'],
+              ['Section', 'section'],
+              ['Account', (row) => <Status dot tone={row.registered ? 'good' : 'warn'}>{row.registered ? 'Registered' : 'Pending'}</Status>],
+            ]}
+          />
           <Pagination currentPage={page} totalItems={matches.length} itemsPerPage={PAGE_SIZE} onPageChange={setPage} />
         </>;
       }}</Resource>
@@ -163,37 +368,125 @@ export default function AdminAcademicsPage() {
   const scope = branch && { branch: branch[0], session, semester };
   const title = branch ? (branch[0] === 'MTECH' ? 'MTech' : branch[0]) : 'Academics';
   const refresh = () => setRevision((value) => value + 1);
-  return <AcademicLayout title={title} description={!branch ? 'Choose a branch or program.' : hasSemester
-    ? `Academic session ${sessionLabel(session)} · Semester ${semester}` : branch[1]}
-    navigation={<><Link to="/admin">Admin Console</Link>{branch && <>
-      <span aria-hidden="true">›</span><Link to="/admin/academics">Academics</Link>
-      {hasSemester && <><span aria-hidden="true">›</span><Link to={branchPath}>{title} semesters</Link></>}
-    </>}</>}>
-    {!branch ? <div className="academic-grid academic-branches">{BRANCHES.map(([id, name]) => <Link key={id} className="academic-option" to={state({ branch: id, session: term.year })}>
-      <strong>{id === 'MTECH' ? 'MTech' : id}</strong>{id !== 'MTECH' && <small>{name}</small>}
-    </Link>)}</div> : !hasSemester ? <>
-      <Panel title="Academic session"><form className="academic-panel-body academic-row" key={session} onSubmit={(event) => {
-        event.preventDefault();
-        setParams({ branch: branch[0], session: new FormData(event.currentTarget).get('session') });
-      }}>
-        <Field label="Session start year"><input className="form-input" type="number" name="session" min="2000" max="2100"
-          required defaultValue={session} /></Field>
-        <button className="btn-secondary">Go to session</button>
-      </form></Panel>
-      <div className="academic-grid">{[1, 2].map((value) => <Link className="academic-option" key={value}
-        to={state({ branch: branch[0], session, semester: value })}>
-        <strong>Semester {value} {session === term.year && value === term.semester && <Status tone="good">Current</Status>}</strong>
-        <small>{value === 1 ? `1 June – 30 November ${session}` : `1 December ${session} – 31 May ${session + 1}`}</small>
-      </Link>)}</div>
-    </> : <>
-      <nav className="academic-tabs" aria-label="Semester views">{TABS.map(([key, label]) => <Link key={key}
-        aria-current={key === tab ? 'page' : undefined}
-        to={state({ ...scope, view: key })}>{label}</Link>)}</nav>
-      <Resource result={result}>{(data) => {
-        if (tab === 'students') return <StudentDirectory key={base} base={base} data={data} onChanged={refresh} />;
-        if (tab === 'labs') return <LabAssignments key={base} base={base} data={data} onChanged={refresh} />;
-        return <Analytics key={base} data={data} />;
-      }}</Resource>
-    </>}
-  </AcademicLayout>;
+
+  return (
+    <AcademicLayout
+      title={title}
+      headerCard={Boolean(branch)}
+      description={!branch
+        ? 'Manage academic branches, sessions, semesters, student records, and laboratory assignments.'
+        : hasSemester
+          ? `Academic session ${sessionLabel(session)} · Semester ${semester}`
+          : BRANCH_SUBTITLES[branch[0]] ?? branch[1]}
+      actions={!branch ? (
+        <Link className="btn-secondary" to="/admin/students">Student Roster</Link>
+      ) : hasSemester ? (
+        <Link className="btn-secondary" to={branchPath}>Change Semester</Link>
+      ) : null}
+      navigation={(
+        <>
+          <Link to="/admin">Admin Console</Link>
+          <span aria-hidden="true">›</span>
+          {branch ? <Link to="/admin/academics">Academics</Link> : <span>Academics</span>}
+          {branch && (
+            <>
+              <span aria-hidden="true">›</span>
+              {hasSemester ? <Link to={branchPath}>{title}</Link> : <span>{title}</span>}
+            </>
+          )}
+        </>
+      )}
+    >
+      {!branch ? (
+        <section className="academic-branches-section" aria-labelledby="academic-branches-title">
+          <div className="academic-section-bar">
+            <h2 id="academic-branches-title">Academic Branches</h2>
+            <span className="academic-count-badge">{BRANCHES.length} Programs</span>
+          </div>
+          <div className="academic-grid academic-branches">
+            {BRANCHES.map(([id, name]) => (
+              <Link key={id} className="academic-branch-card" to={state({ branch: id, session: term.year })}>
+                <span className="academic-branch-icon" aria-hidden="true">{BRANCH_BADGES[id] ?? id.slice(0, 2)}</span>
+                <div className="academic-branch-body">
+                  <strong>{id === 'MTECH' ? 'MTech' : id}</strong>
+                  <small>{BRANCH_SUBTITLES[id] ?? name}</small>
+                </div>
+                <svg className="academic-branch-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : !hasSemester ? (
+        <div className="academic-stack">
+          <Panel title="Academic session" subtitle="Select a starting academic year to manage semester rosters and labs.">
+            <form className="academic-panel-body academic-row" key={session} onSubmit={(event) => {
+              event.preventDefault();
+              setParams({ branch: branch[0], session: new FormData(event.currentTarget).get('session') });
+            }}>
+              <Field label="Session start year"><input className="form-input" type="number" name="session" min="2000" max="2100"
+                required defaultValue={session} /></Field>
+              <button className="btn-secondary">Go to session</button>
+            </form>
+          </Panel>
+
+          <section className="academic-branches-section" aria-label="Semesters">
+            <div className="academic-section-bar">
+              <h2>Select Semester · {sessionLabel(session)}</h2>
+              <span className="academic-count-badge">2 Semesters</span>
+            </div>
+            <div className="academic-grid">
+              {[1, 2].map((value) => {
+                const isCurrent = session === term.year && value === term.semester;
+                return (
+                  <Link className={`academic-branch-card ${isCurrent ? 'selected' : ''}`} key={value}
+                    to={state({ branch: branch[0], session, semester: value })}>
+                    <span className="academic-branch-icon" aria-hidden="true">S{value}</span>
+                    <div className="academic-branch-body">
+                      <strong>
+                        Semester {value} {isCurrent && <Status tone="good">Current</Status>}
+                      </strong>
+                      <small>{value === 1 ? `1 June – 30 November ${session}` : `1 December ${session} – 31 May ${session + 1}`}</small>
+                    </div>
+                    <svg className="academic-branch-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <polyline points="9 18 15 12 9 6" />
+                    </svg>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <>
+          <nav className="admin-tabs-nav academic-admin-tabs" aria-label="Semester views">
+            {TABS.map(([key, label]) => (
+              <Link
+                key={key}
+                aria-current={key === tab ? 'page' : undefined}
+                className={`admin-tab-btn ${key === tab ? 'active' : ''}`}
+                to={state({ ...scope, view: key })}
+              >
+                <TabIcon tabKey={key} />
+                <span>{label}</span>
+                {result.data && key === 'analytics' && (
+                  <span className="admin-tab-badge">{result.data.sections?.length ?? 0}</span>
+                )}
+                {result.data && key === 'labs' && (
+                  <span className="admin-tab-badge">{result.data.courses?.length ?? 0}</span>
+                )}
+              </Link>
+            ))}
+          </nav>
+
+          <Resource result={result} loadingText={`Loading ${title} semester dashboard…`}>{(data) => {
+            if (tab === 'students') return <StudentDirectory key={base} base={base} data={data} onChanged={refresh} />;
+            if (tab === 'labs') return <LabAssignments key={base} base={base} data={data} onChanged={refresh} />;
+            return <Analytics key={base} data={data} />;
+          }}</Resource>
+        </>
+      )}
+    </AcademicLayout>
+  );
 }

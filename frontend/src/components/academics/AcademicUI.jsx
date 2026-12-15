@@ -60,16 +60,19 @@ export function useAcademicResource(path, revision = 0) {
   return result.path === path ? result : { loading: Boolean(path) };
 }
 
-export function AcademicLayout({ title, description, metaLine, children, navigation }) {
+export function AcademicLayout({ title, description, metaLine, headerCard = false, actions, children, navigation }) {
   return (
     <div className="portal-layout">
       <Navbar />
       <main className="portal-container academics">
         {navigation && <nav className="academic-breadcrumb" aria-label="Academic navigation">{navigation}</nav>}
-        <header className="academic-heading">
-          <h1 className="portal-title">{title}</h1>
-          {metaLine && <p className="academic-meta-line">{metaLine}</p>}
-          {description && <p className="portal-subtitle">{description}</p>}
+        <header className={headerCard ? 'academic-header-card' : 'admin-header-row academic-page-header'}>
+          <div className="admin-header-info">
+            <h1 className="portal-title">{title}</h1>
+            {metaLine && <p className="academic-meta-line">{metaLine}</p>}
+            {description && <p className="portal-subtitle">{description}</p>}
+          </div>
+          {actions && <div className="academic-header-actions">{actions}</div>}
         </header>
         {children}
       </main>
@@ -77,15 +80,35 @@ export function AcademicLayout({ title, description, metaLine, children, navigat
   );
 }
 
-export function Panel({ title, actions, children, className }) {
-  return <section className={className ? `academic-panel ${className}` : 'academic-panel'}>
-    {title && <header className="academic-panel-head"><h2>{title}</h2>{actions}</header>}
-    {children}
-  </section>;
+export function Panel({ title, subtitle, badge, actions, children, className }) {
+  return (
+    <section className={className ? `admin-card-container academic-panel ${className}` : 'admin-card-container academic-panel'}>
+      {title && (
+        <header className="admin-card-header-bar academic-panel-head">
+          <div className="academic-panel-title-group">
+            <div className="academic-panel-title-row">
+              <h2 className="admin-card-header-title">{title}</h2>
+              {badge != null && <span className="academic-count-badge">{badge}</span>}
+            </div>
+            {subtitle && <p className="admin-card-header-desc">{subtitle}</p>}
+          </div>
+          {actions && <div className="academic-panel-actions">{actions}</div>}
+        </header>
+      )}
+      {children}
+    </section>
+  );
 }
 
-export function Resource({ result, children }) {
-  if (result.loading) return <p className="academic-state" role="status">Loading…</p>;
+export function Resource({ result, loadingText = 'Loading…', children }) {
+  if (result.loading) {
+    return (
+      <div className="academic-state" role="status">
+        <div className="spinner academic-spinner" aria-hidden="true" />
+        <p>{loadingText}</p>
+      </div>
+    );
+  }
   if (result.error) return <Notice error>{result.error.message}</Notice>;
   return result.data == null ? null : children(result.data);
 }
@@ -110,8 +133,13 @@ export function AcademicTable({ columns, rows, empty = 'No records here yet.' })
   </div> : <p className="academic-state">{empty}</p>;
 }
 
-export function Status({ children, tone = 'neutral' }) {
-  return <span className={`academic-status ${tone}`}>{children}</span>;
+export function Status({ children, tone = 'neutral', dot = false }) {
+  return (
+    <span className={`academic-status ${tone}`}>
+      {dot && <span className="academic-status-dot" aria-hidden="true" />}
+      {children}
+    </span>
+  );
 }
 
 export function DownloadButton({ path, filename, children }) {

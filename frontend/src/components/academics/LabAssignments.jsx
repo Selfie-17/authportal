@@ -78,15 +78,15 @@ export default function LabAssignments({ base, data, onChanged }) {
     </div>
     <Notice>{message}</Notice><Notice error>{error}</Notice>
 
-    {mode === 'add' && <Panel title="Add a lab course">
+    {mode === 'add' && <Panel title="Add a lab course" subtitle="Create a new course before assigning it to semester sections.">
       <form className="academic-panel-body academic-row" onSubmit={(event) =>
         submit(event, `${base}/lab-courses`, (form) => ({ name: form.get('name') }), 'Lab course added.')}>
-        <Field label="Lab name"><input className="form-input" name="name" required maxLength={120} /></Field>
+        <Field label="Lab name"><input className="form-input" name="name" required maxLength={120} placeholder="e.g. Data Structures Lab" /></Field>
         <button className="btn-admin-add-user" disabled={busy}>Add lab</button>
       </form>
     </Panel>}
 
-    {mode === 'assign' && <Panel title="Assign a lab to sections">
+    {mode === 'assign' && <Panel title="Assign a lab to sections" subtitle="Link a lab course to enrolled sections and optionally assign faculty.">
       {!data.courses.length || !liveSections.length ? <div className="academic-panel-body academic-detail">
         <p>{!data.courses.length ? 'Add a lab course first.' : 'Upload or enroll students in this semester to make sections available.'}</p>
         {!data.courses.length && <div><button type="button" className="btn-secondary" onClick={() => changeMode('add')}>Add lab</button></div>}
@@ -112,25 +112,31 @@ export default function LabAssignments({ base, data, onChanged }) {
       }</Resource>}
     </Panel>}
 
-    {mode === 'view' && <Panel title="Lab courses">
+    {mode === 'view' && <Panel
+      title="Lab courses"
+      subtitle="Select a lab course to review section rosters, assigned faculty, and published weeks."
+      badge={data.courses.length ? `${labs.length} ${labs.length === 1 ? 'section' : 'sections'}` : null}
+    >
       {data.courses.length ? <>
-        <div className="academic-panel-body academic-row">
-          <Field label="Lab course"><select className="form-select" value={course.id} onChange={(event) => {
-            setCourseId(Number(event.target.value)); setDetail(null); setTracking(null);
-          }}>
-            {data.courses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></Field>
+        <div className="admin-filters-bar academic-filters-bar">
+          <div className="academic-inline-filters">
+            <Field label="Lab course"><select className="form-select" value={course.id} onChange={(event) => {
+              setCourseId(Number(event.target.value)); setDetail(null); setTracking(null);
+            }}>
+              {data.courses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></Field>
+          </div>
         </div>
         <AcademicTable rows={labs} empty="This lab course has no assigned sections." columns={[
-          ['Section', sectionLabel],
+          ['Section', (lab) => <strong>{sectionLabel(lab)}</strong>],
           ['Students', (lab) => <button className="academic-link" type="button" onClick={() => openDetail('students', lab)}>
             {sectionCounts.get(lab.sectionId) ?? 0} students</button>],
           ['Faculty', (lab) => lab.faculty?.length ? <div className="academic-faculty-names">
             {lab.faculty.map((person) => <span key={person.id}>{person.name}</span>)}
           </div> : <Status tone="warn">Unassigned</Status>],
           ['Actions', (lab) => <div className="academic-row">
-            <button className="academic-link" type="button" onClick={() => openDetail('faculty', lab)}>Manage faculty</button>
-            <button className="academic-link" type="button" onClick={() => openDetail('weeks', lab)}>View weeks</button>
+            <button className="btn-table-action" type="button" onClick={() => openDetail('faculty', lab)}>Manage faculty</button>
+            <button className="btn-table-action" type="button" onClick={() => openDetail('weeks', lab)}>View weeks</button>
           </div>],
         ]} />
       </> : <p className="academic-state">No lab courses have been added.</p>}
@@ -154,17 +160,20 @@ export default function LabAssignments({ base, data, onChanged }) {
     {detail?.kind === 'students' && selectedLab && <Panel title={`Students · ${sectionLabel(selectedLab)}`}
       actions={<button className="btn-secondary" type="button" onClick={() => setDetail(null)}>Close</button>}>
       <Resource result={roster}>{(students) => <AcademicTable rows={students} columns={[
-        ['Student ID', 'studentId'], ['Student', 'name'],
-        ['Account', (student) => <Status tone={student.registered ? 'good' : 'warn'}>{student.registered ? 'Registered' : 'Pending'}</Status>],
+        ['Student ID', (student) => <span className="roster-student-id">{student.studentId}</span>],
+        ['Student', (student) => <strong>{student.name}</strong>],
+        ['Account', (student) => <Status dot tone={student.registered ? 'good' : 'warn'}>{student.registered ? 'Registered' : 'Pending'}</Status>],
       ]} />}</Resource>
     </Panel>}
 
     <Resource result={weeks}>{({ lab, weeks: labWeeks }) => <Panel title={`${lab.name} · ${sectionLabel(lab)}`}
       actions={<button className="btn-secondary" type="button" onClick={() => { setDetail(null); setTracking(null); }}>Close</button>}>
       <AcademicTable rows={labWeeks} empty="No weeks have been created for this lab." columns={[
-        ['Week', 'week'], ['Title', 'title'], ['Status', (row) => row.published ? 'Published' : 'Draft'],
+        ['Week', (row) => <span className="academic-mono-tag">W{row.week}</span>],
+        ['Title', (row) => <strong>{row.title}</strong>],
+        ['Status', (row) => <Status tone={row.published ? 'good' : 'neutral'}>{row.published ? 'Published' : 'Draft'}</Status>],
         ['Deadline (IST)', (row) => istTime(row.deadline)],
-        ['Submissions', (row) => row.published && <button className="academic-link" type="button" onClick={() => setTracking(row.id)}>View submissions</button>],
+        ['Submissions', (row) => row.published && <button className="btn-table-action" type="button" onClick={() => setTracking(row.id)}>View submissions</button>],
       ]} />
     </Panel>}</Resource>
     {tracking && <AcademicTracker key={tracking} workId={tracking} onClose={() => setTracking(null)} />}

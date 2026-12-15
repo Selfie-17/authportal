@@ -22,7 +22,78 @@
   padding: clamp(1.25rem, 3vw, 2rem) clamp(1rem, 3.5vw, 1.5rem) 4rem;
 }
 
-/* Header Banner — Clean Portal Card Surface */
+/* Page Header (matching /admin .admin-header-row & optional refined card) */
+.academic-page-header {
+  margin-bottom: 1.5rem;
+}
+
+.academic-page-header .portal-title {
+  margin: 0;
+  color: #0f172a;
+  font-size: clamp(1.5rem, 3vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.academic-page-header .portal-subtitle {
+  margin: 0.35rem 0 0;
+  max-width: 65ch;
+  color: #64748b;
+  font-size: 0.925rem;
+}
+
+.academic-header-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+  padding: clamp(1.25rem, 3vw, 1.6rem) clamp(1.25rem, 3vw, 1.75rem);
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
+  position: relative;
+  overflow: hidden;
+}
+
+.academic-header-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #3b82f6 0%, #6366f1 100%);
+}
+
+.academic-header-card .portal-title {
+  margin: 0;
+  color: #0f172a;
+  font-size: clamp(1.5rem, 3vw, 1.85rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.academic-header-card .portal-subtitle {
+  margin: 0.35rem 0 0;
+  max-width: 65ch;
+  color: #64748b;
+  font-size: 0.95rem;
+}
+
+.academic-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Header Banner — Legacy compatibility & Student Roster */
 .academic-heading {
   margin-bottom: 1.5rem;
   padding: clamp(1.25rem, 3vw, 1.75rem);
@@ -224,7 +295,136 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Panels / Containers — Matching .portal-card & .admin-card-container */
+/* Branch & Lab Navigation Cards */
+.academic-stack {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.academic-branches-section {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.academic-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.academic-section-bar h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.academic-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.academic-branch-card {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+  padding: 1.05rem 1.15rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  color: #0f172a;
+  text-decoration: none;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.academic-branch-card:hover {
+  transform: translateY(-2px);
+  border-color: #93c5fd;
+  background: #f8fafc;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+  text-decoration: none;
+}
+
+.academic-branch-card.selected {
+  border-color: #3b82f6;
+  background: #eff6ff;
+  box-shadow: inset 3px 0 0 #2563eb, 0 4px 12px rgba(37, 99, 235, 0.1);
+}
+
+.academic-branch-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.academic-branch-card.selected .academic-branch-icon {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.academic-branch-body {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.academic-branch-body strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  color: #0f172a;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.academic-branch-body small {
+  color: #64748b;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.academic-branch-arrow {
+  flex-shrink: 0;
+  color: #94a3b8;
+  transition: transform 150ms ease, color 150ms ease;
+}
+
+.academic-branch-card:hover .academic-branch-arrow,
+.academic-branch-card.selected .academic-branch-arrow {
+  color: #2563eb;
+  transform: translateX(2px);
+}
+
+/* Panels / Containers — Matching .admin-card-container */
 .academic-panel {
   min-width: 0;
   margin-bottom: 1.5rem;
@@ -246,23 +446,148 @@
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
   align-items: center;
-  padding: 1.1rem 1.5rem;
+  padding: 1.2rem 1.5rem;
   border-bottom: 1px solid #f1f5f9;
   background: #ffffff;
 }
 
+.academic-panel-title-group {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.academic-panel-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .academic-panel-head h2 {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1.15rem;
   font-weight: 700;
   color: #0f172a;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 
+.academic-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
 .academic-panel-body {
   padding: 1.25rem 1.5rem;
   min-width: 0;
+}
+
+/* Admin Tabs & Filter Bars inside Academics */
+.academic-admin-tabs {
+  margin-bottom: 1.5rem;
+  overflow-x: auto;
+}
+
+.academic-admin-tabs .admin-tab-btn {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.academic-stats-grid {
+  margin-bottom: 1.5rem;
+}
+
+.academic-filters-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+
+.academic-filters-bar {
+  padding: 1rem 1.5rem;
+  align-items: flex-end;
+}
+
+.academic-search-card {
+  padding: 0.85rem 1.15rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.academic-search-flex {
+  min-width: 220px;
+  flex: 1 1 240px;
+}
+
+.academic-inline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+}
+
+.academic-inline-filters > .academic-field {
+  min-width: 140px;
+}
+
+.academic-mono-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.academic-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.academic-spinner {
+  margin: 0 auto 0.85rem;
+}
+
+.academic-history-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.academic-tracker-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.academic-tracker-drawer {
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.student-evaluated-score {
+  font-size: 0.92rem;
+  color: #334155;
+}
+
+.student-evaluated-score strong {
+  color: #15803d;
 }
 
 /* Navigation / Action Pill Tabs — Matching Portal Filter Pills */
@@ -549,6 +874,7 @@
 .academic-status {
   display: inline-flex;
   align-items: center;
+  gap: 0.38rem;
   max-width: 100%;
   padding: 0.2rem 0.6rem;
   border-radius: 9999px;
@@ -559,6 +885,18 @@
   font-weight: 700;
   line-height: 1.4;
 }
+
+.academic-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #64748b;
+}
+
+.academic-status.good .academic-status-dot { background: #10b981; }
+.academic-status.warn .academic-status-dot { background: #f59e0b; }
+.academic-status.bad .academic-status-dot { background: #ef4444; }
 
 .academic-status.good {
   background: #dcfce7;
@@ -1207,12 +1545,31 @@
   }
 }
 
+@media (max-width: 768px) {
+  .academic-filters-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .academic-inline-filters {
+    width: 100%;
+  }
+
+  .academic-inline-filters > .academic-field {
+    flex: 1 1 140px;
+  }
+}
+
 @media (max-width: 640px) {
   .academic-panel-head,
   .academic-panel-body,
+  .academic-filters-bar,
   .academic-import-preview,
   :is(.academics, .roster-page) .pagination-bar {
     padding-inline: 1rem;
+  }
+
+  .academic-header-card {
+    padding: 1.15rem 1rem;
   }
 
   .student-file-slots.two-col {
@@ -1243,6 +1600,8 @@
 @media (prefers-reduced-motion: reduce) {
   .academic-option,
   .academic-option::after,
+  .academic-branch-card,
+  .academic-branch-arrow,
   .academic-panel,
   .student-lab-row,
   .student-week-item,

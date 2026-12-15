@@ -91,28 +91,45 @@ function LabWeeks({ labId, labs }) {
   return <>
     <Notice>{notice}</Notice>
     <Notice error>{error}</Notice>
-    <Resource result={result}>{({ lab, weeks }) => {
+    <Resource result={result} loadingText="Loading lab schedule…">{({ lab, weeks }) => {
       const targets = labs.filter((item) => item.id !== lab.id &&
         item.sessionYear === lab.sessionYear && item.semester === lab.semester);
       return <>
-        <Panel title={lab.name} actions={<button type="button" className="btn-admin-add-user"
-          onClick={() => { setEditor({}); setCopying(null); setTracking(null); setNotice(''); }}>+ Create week</button>}>
-          <p className="academic-panel-body academic-muted">{labLabel(lab)}</p>
-          <AcademicTable rows={weeks} empty="Create the first week for this lab." columns={[
-            ['Week', 'week'], ['Title', 'title'], ['Status', (week) => <Status tone={week.published ? 'good' : 'neutral'}>{week.published ? 'Published' : 'Draft'}</Status>],
-            ['Deadline (IST)', (week) => istTime(week.deadline)],
-            ['Actions', (week) => <div className="academic-row">
-              <button className="academic-link" onClick={() => { setEditor({ week }); setCopying(null); setTracking(null); }}>Edit</button>
-              {week.published && <button className="academic-link" onClick={() => { setTracking(week.id); setEditor(null); setCopying(null); }}>Submissions</button>}
-              {targets.length > 0 && <button className="academic-link" onClick={() => { setCopying(week); setEditor(null); setTracking(null); }}>Copy</button>}
-            </div>],
-          ]} />
+        <Panel
+          title={lab.name}
+          subtitle={labLabel(lab)}
+          badge={`${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`}
+          actions={(
+            <button
+              type="button"
+              className="btn-admin-add-user"
+              onClick={() => { setEditor({}); setCopying(null); setTracking(null); setNotice(''); }}
+            >
+              + Create week
+            </button>
+          )}
+        >
+          <AcademicTable
+            rows={weeks}
+            empty="Create the first week for this lab."
+            columns={[
+              ['Week', (week) => <span className="academic-mono-tag">W{week.week}</span>],
+              ['Title', (week) => <strong>{week.title}</strong>],
+              ['Status', (week) => <Status dot tone={week.published ? 'good' : 'neutral'}>{week.published ? 'Published' : 'Draft'}</Status>],
+              ['Deadline (IST)', (week) => istTime(week.deadline)],
+              ['Actions', (week) => <div className="academic-row">
+                <button type="button" className="btn-table-action" onClick={() => { setEditor({ week }); setCopying(null); setTracking(null); }}>Edit</button>
+                {week.published && <button type="button" className="btn-table-action" onClick={() => { setTracking(week.id); setEditor(null); setCopying(null); }}>Submissions</button>}
+                {targets.length > 0 && <button type="button" className="btn-table-action" onClick={() => { setCopying(week); setEditor(null); setTracking(null); }}>Copy</button>}
+              </div>],
+            ]}
+          />
         </Panel>
         {editor && <WeekEditor key={editor.week?.id ?? 'new'} lab={lab} week={editor.week} onFinish={(message) => {
           setEditor(null);
           if (message) { setNotice(message); setRevision((value) => value + 1); }
         }} />}
-        {copying && <Panel title={`Copy week ${copying.week} as a draft`}>
+        {copying && <Panel title={`Copy week ${copying.week} as a draft`} subtitle="Copy instructions and attachments to another section in the same term.">
           <form className="academic-panel-body academic-row" onSubmit={copyWeek}>
             <Field label="Target lab or section"><select name="lab" className="form-select" required defaultValue="">
               <option value="" disabled>Choose a lab</option>
@@ -122,8 +139,11 @@ function LabWeeks({ labId, labs }) {
             <button className="btn-admin-add-user" disabled={busy}>Copy draft</button>
           </form>
         </Panel>}
-        {editor?.week?.workbookName && <DownloadButton path={`${ACADEMIC_API}/weeks/${editor.week.id}/workbook`}
-          filename={editor.week.workbookName}>Download current workbook</DownloadButton>}
+        {editor?.week?.workbookName && <div className="academic-spacing">
+          <DownloadButton path={`${ACADEMIC_API}/weeks/${editor.week.id}/workbook`} filename={editor.week.workbookName}>
+            Download current workbook
+          </DownloadButton>
+        </div>}
       </>;
     }}</Resource>
     {tracking && <AcademicTracker key={tracking} workId={tracking} canReview onClose={() => setTracking(null)} />}
@@ -132,20 +152,112 @@ function LabWeeks({ labId, labs }) {
 
 export default function FacultyAcademicsPage() {
   const [params, setParams] = useSearchParams();
+  const [labQuery, setLabQuery] = useState('');
   const result = useAcademicResource(`${ACADEMIC_API}/faculty/labs`);
-  const selected = Number(params.get('lab'));
-  return <AcademicLayout title="My Labs" description="Publish weekly work and review student submissions.">
-    <Resource result={result}>{(labs) => <>
-      {labs.length === 0 ? <Panel><p className="academic-state">Your assigned labs will appear here.</p></Panel> :
-        <div className="academic-grid academic-spacing">
-          {labs.map((lab) => <Link key={lab.id} to={`?lab=${lab.id}`} aria-current={selected === lab.id ? 'true' : undefined}
-            className={`academic-option ${selected === lab.id ? 'selected' : ''}`}>
-            <strong>{lab.name}</strong><small>{labLabel(lab)}</small>
-          </Link>)}
-        </div>}
-      {labs.some((lab) => lab.id === selected) && <div className="academic-spacing"><LabWeeks key={selected} labs={labs} labId={selected} /></div>}
-      {selected !== 0 && !labs.some((lab) => lab.id === selected) && <button className="academic-link"
-        onClick={() => setParams({})}>Show assigned labs</button>}
-    </>}</Resource>
-  </AcademicLayout>;
+  const rawLabParam = params.get('lab');
+  const selected = Number(rawLabParam);
+
+  return (
+    <AcademicLayout
+      title="My Labs"
+      description="Publish weekly work and review student submissions."
+      navigation={(
+        <>
+          <Link to="/teacher">Teacher Dashboard</Link>
+          <span aria-hidden="true">›</span>
+          <span>My Labs</span>
+        </>
+      )}
+    >
+      <Resource result={result} loadingText="Loading assigned labs…">{(labs) => {
+        const filteredLabs = labs.filter((lab) =>
+          `${lab.name} ${labLabel(lab)}`.toLowerCase().includes(labQuery.trim().toLowerCase())
+        );
+        const hasValidSelection = labs.some((lab) => lab.id === selected);
+        const activeLabId = hasValidSelection ? selected : (!rawLabParam && labs.length === 1 ? labs[0].id : 0);
+
+        return (
+          <div className="academic-stack">
+            {labs.length === 0 ? (
+              <Panel>
+                <p className="academic-state">Your assigned labs will appear here.</p>
+              </Panel>
+            ) : (
+              <section className="academic-branches-section" aria-label="Assigned labs">
+                <div className="academic-section-bar">
+                  <h2>Assigned Labs</h2>
+                  <span className="academic-count-badge">{labs.length} {labs.length === 1 ? 'Lab' : 'Labs'}</span>
+                </div>
+
+                {labs.length > 1 && (
+                  <div className="admin-filters-bar academic-search-card">
+                    <div className="admin-search-wrapper">
+                      <span className="search-icon" aria-hidden="true">🔍</span>
+                      <input
+                        type="text"
+                        className="admin-search-input"
+                        placeholder="Filter assigned labs by course, branch, year, or section..."
+                        value={labQuery}
+                        onChange={(event) => setLabQuery(event.target.value)}
+                      />
+                      {labQuery && (
+                        <button
+                          type="button"
+                          className="btn-clear-search"
+                          onClick={() => setLabQuery('')}
+                          title="Clear search"
+                          aria-label="Clear search"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {filteredLabs.length === 0 ? (
+                  <Panel><p className="academic-state">No assigned labs match "{labQuery}".</p></Panel>
+                ) : (
+                  <div className="academic-grid">
+                    {filteredLabs.map((lab) => {
+                      const isActive = activeLabId === lab.id;
+                      return (
+                        <Link
+                          key={lab.id}
+                          to={`?lab=${lab.id}`}
+                          aria-current={isActive ? 'true' : undefined}
+                          className={`academic-branch-card ${isActive ? 'selected' : ''}`}
+                        >
+                          <span className="academic-branch-icon" aria-hidden="true">
+                            {(lab.name || 'L').slice(0, 2).toUpperCase()}
+                          </span>
+                          <div className="academic-branch-body">
+                            <strong>{lab.name}</strong>
+                            <small>{labLabel(lab)}</small>
+                          </div>
+                          <svg className="academic-branch-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {activeLabId > 0 && <LabWeeks key={activeLabId} labs={labs} labId={activeLabId} />}
+
+            {selected !== 0 && !hasValidSelection && (
+              <div className="academic-panel-actions">
+                <button type="button" className="btn-secondary" onClick={() => setParams({})}>
+                  Show all assigned labs
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      }}</Resource>
+    </AcademicLayout>
+  );
 }

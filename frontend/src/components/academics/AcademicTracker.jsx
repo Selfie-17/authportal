@@ -43,7 +43,10 @@ export function SubmissionHistory({ workId, studentId, canReview, revision = 0, 
     <Resource result={result}>{(items) => items.length ? items.map((item, index) => (
       <details key={item.id} open={index === 0} className="academic-panel academic-history">
         <summary className="academic-panel-head">
-          <strong>Revision {item.revision}{index === 0 ? ' · Latest' : ''}</strong>
+          <span className="academic-history-title">
+            <strong>Revision {item.revision}{index === 0 ? ' · Latest' : ''}</strong>
+            {(item.marks != null || Boolean(item.feedback)) && <Status tone="good">Evaluated</Status>}
+          </span>
           <span>{istTime(item.submitted)} IST {item.late ? '· Late' : ''}</span>
         </summary>
         <div className="academic-panel-body academic-detail">
@@ -54,7 +57,7 @@ export function SubmissionHistory({ workId, studentId, canReview, revision = 0, 
             setRefresh((value) => value + 1);
             onReviewed?.();
           }} /> : <>
-            {item.marks != null && <strong>Marks {item.marks}/100</strong>}
+            {item.marks != null && <div className="student-evaluated-score">Marks: <strong>{item.marks} / 100</strong></div>}
             {item.feedback && <p className="academic-instructions">{item.feedback}</p>}
           </>}
         </div>
@@ -64,8 +67,11 @@ export function SubmissionHistory({ workId, studentId, canReview, revision = 0, 
 }
 
 function submissionState(student, deadline) {
-  if (student.handinId) return student.late ? ['Late', 'warn'] : ['Submitted', 'good'];
-  return Date.now() > deadline ? ['Missing', 'bad'] : ['Pending', 'neutral'];
+  if (student.handinId) {
+    if (student.marks != null || student.feedback) return ['Evaluated', 'good'];
+    return student.late ? ['Late', 'warn'] : ['Submitted', 'good'];
+  }
+  return Date.now() > deadline ? ['Overdue', 'bad'] : ['Not Started', 'neutral'];
 }
 
 export default function AcademicTracker({ workId, canReview = false, onClose }) {
@@ -74,38 +80,76 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
   const result = useAcademicResource(`${ACADEMIC_API}/weeks/${workId}/tracker`, revision);
-  return <Panel title="Weekly submissions" actions={onClose && <button className="btn-secondary" onClick={onClose}>Close</button>}>
-    <Resource result={result}>{({ work, students }) => {
+  return <Panel
+    title="Weekly submissions"
+    actions={onClose && <button type="button" className="btn-secondary" onClick={onClose}>Close</button>}
+  >
+    <Resource result={result} loadingText="Loading weekly submissions…">{({ work, students }) => {
       const matches = students.filter((student) => {
         const [label] = submissionState(student, work.deadline);
         return (!status || status === label) && `${student.studentId} ${student.name}`.toLowerCase().includes(query.trim().toLowerCase());
       });
       return <>
         <div className="academic-panel-body academic-detail">
-          <strong>Week {work.week} · {work.title}</strong>
-          <p className="academic-muted">{work.deadline ? `Due ${istTime(work.deadline)} IST` : 'Draft'}
-            {work.published && ` · ${students.filter((student) => student.handinId).length}/${students.length} submitted`}</p>
-          {work.published && <div className="academic-row">
-            <Field label="Search students"><input className="form-input" value={query}
-              onChange={(event) => setQuery(event.target.value)} placeholder="Name or student ID" /></Field>
-            <Field label="Submission status"><select className="form-select" value={status}
-              onChange={(event) => setStatus(event.target.value)}>
-              {['', 'Pending', 'Missing', 'Submitted', 'Late'].map((value) => <option value={value} key={value}>{value || 'All statuses'}</option>)}
-            </select></Field>
-            {students.some((student) => student.handinId) && <DownloadButton path={`${ACADEMIC_API}/weeks/${workId}/zip`}
-              filename={`week-${work.week}-submissions.zip`}>Download ZIP</DownloadButton>}
-          </div>}
+          <div className="academic-tracker-summary">
+            <div>
+              <strong>Week {work.week} · {work.title}</strong>
+              <p className="academic-muted">{work.deadline ? `Due ${istTime(work.deadline)} IST` : 'Draft'}
+                {work.published && ` · ${students.filter((student) => student.handinId).length}/${students.length} submitted`}</p>
+            </div>
+            {work.published && students.some((student) => student.handinId) && (
+              <DownloadButton path={`${ACADEMIC_API}/weeks/${workId}/zip`} filename={`week-${work.week}-submissions.zip`}>
+                Download ZIP
+              </DownloadButton>
+            )}
+          </div>
         </div>
+        {work.published && (
+          <div className="admin-filters-bar academic-filters-bar">
+            <div className="admin-search-wrapper academic-search-flex">
+              <span className="search-icon" aria-hidden="true">🔍</span>
+              <input
+                type="text"
+                className="admin-search-input"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search students by name or ID..."
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="btn-clear-search"
+                  onClick={() => setQuery('')}
+                  title="Clear search"
+                  aria-label="Clear search"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            <div className="academic-inline-filters">
+              <Field label="Submission status"><select className="form-select" value={status}
+                onChange={(event) => setStatus(event.target.value)}>
+                {['', 'Not Started', 'Overdue', 'Submitted', 'Late', 'Evaluated'].map((value) => (
+                  <option value={value} key={value}>{value || 'All statuses'}</option>
+                ))}
+              </select></Field>
+            </div>
+          </div>
+        )}
         <AcademicTable rows={matches} empty={work.published ? 'No matching students.' : 'Publish this week to open it for submissions.'} columns={[
-          ['Student ID', 'studentId'], ['Student', (student) => <>{student.name}{!student.registered && <small>Account pending</small>}</>],
-          ['Status', (student) => { const [label, tone] = submissionState(student, work.deadline); return <Status tone={tone}>{label}</Status>; }],
+          ['Student ID', (student) => <span className="roster-student-id">{student.studentId}</span>],
+          ['Student', (student) => <><strong>{student.name}</strong>{!student.registered && <small>Account pending</small>}</>],
+          ['Status', (student) => { const [label, tone] = submissionState(student, work.deadline); return <Status dot tone={tone}>{label}</Status>; }],
           ['Submitted', (student) => istTime(student.submitted)],
-          ['Marks', (student) => student.marks == null ? '—' : `${student.marks}/100`],
-          ['Files', (student) => student.handinId && <button className="academic-link" onClick={() => setSelected(student)}>View submission</button>],
+          ['Marks', (student) => student.marks == null ? '—' : <strong>{student.marks}/100</strong>],
+          ['Files', (student) => student.handinId && <button type="button" className="btn-table-action" onClick={() => setSelected(student)}>View submission</button>],
         ]} />
-        {selected && <div className="academic-panel-body academic-detail">
-          <div className="academic-row"><strong>{selected.name} · {selected.studentId}</strong>
-            <button className="academic-link" onClick={() => setSelected(null)}>Close history</button></div>
+        {selected && <div className="academic-panel-body academic-detail academic-tracker-drawer">
+          <div className="academic-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <strong>{selected.name} · <span className="roster-student-id">{selected.studentId}</span></strong>
+            <button type="button" className="btn-secondary" onClick={() => setSelected(null)}>Close history</button>
+          </div>
           <SubmissionHistory key={selected.studentId} workId={workId} studentId={selected.studentId}
             canReview={canReview} onReviewed={() => setRevision((value) => value + 1)} />
         </div>}
