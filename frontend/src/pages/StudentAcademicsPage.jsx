@@ -5,73 +5,252 @@ import { authService } from '../services/authService';
 import { ACADEMIC_API, sendAcademic } from '../services/academicsService';
 import { SubmissionHistory } from '../components/academics/AcademicTracker';
 import {
-  AcademicLayout, DownloadButton, Field, Notice, Panel, Resource, Status, istTime, labLabel, useAcademicResource,
+  AcademicLayout, DownloadButton, Field, Notice, Panel, Resource, Status, istTime, labLabel, sessionLabel, useAcademicResource,
 } from '../components/academics/AcademicUI';
+
+function weekStatus(week) {
+  const pastDue = Date.now() > week.deadline;
+  if (week.submitted) {
+    return week.late
+      ? { label: 'Late', tone: 'warn', summary: 'Submitted late', pastDue }
+      : { label: 'Submitted', tone: 'good', summary: 'Submitted', pastDue };
+  }
+  return pastDue
+    ? { label: 'Missing', tone: 'bad', summary: `Was due ${istTime(week.deadline)} IST`, pastDue }
+    : { label: 'Not submitted', tone: 'neutral', summary: `Due ${istTime(week.deadline)} IST`, pastDue };
+}
+
+function FileRequirementSlot({ id, label, accept, file, onSelect }) {
+  return (
+    <label htmlFor={id} className={`student-file-slot ${file ? 'attached' : ''}`}>
+      <div className="student-file-slot-head">
+        <span className="student-file-slot-label">{label}</span>
+        <span className={`student-file-slot-state ${file ? 'attached' : ''}`}>
+          {file ? 'Attached' : 'Required'}
+        </span>
+      </div>
+      <div className="student-file-slot-control">
+        <input
+          id={id}
+          type="file"
+          accept={accept}
+          onChange={(event) => onSelect(event.target.files?.[0] || null)}
+        />
+        <span className="student-file-slot-btn">{file ? 'Change file' : 'Choose file'}</span>
+        <span className={`student-file-slot-name ${file ? 'selected' : ''}`}>
+          {file ? file.name : 'No file selected'}
+        </span>
+      </div>
+    </label>
+  );
+}
 
 function StudentWeek({ week, onSubmitted }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
-  const pastDue = Date.now() > week.deadline;
-  const required = [week.requireCode && 'C code (.c)', week.requirePdf && 'PDF report (.pdf)'].filter(Boolean).join(' and ');
-  const label = week.submitted ? (week.late ? 'Late' : 'Submitted') : pastDue ? 'Missing' : 'Pending';
+  const [codeFile, setCodeFile] = useState(null);
+  const [pdfFile, setPdfFile] = useState(null);
+  const [extraFiles, setExtraFiles] = useState([]);
+
+  const status = weekStatus(week);
+  const pastDue = status.pastDue;
+  const needsCode = Boolean(week.requireCode);
+  const needsPdf = Boolean(week.requirePdf);
+  const hasExplicitRequirements = needsCode || needsPdf;
+  const readyToSubmit = hasExplicitRequirements
+    ? (!needsCode || Boolean(codeFile)) && (!needsPdf || Boolean(pdfFile))
+    : extraFiles.length > 0;
+
   async function submit(event) {
     event.preventDefault();
+    if (!readyToSubmit) return;
     const form = event.currentTarget;
+    const data = new FormData();
+    if (hasExplicitRequirements) {
+      if (codeFile) data.append('files', codeFile);
+      if (pdfFile) data.append('files', pdfFile);
+    } else {
+      extraFiles.forEach((file) => data.append('files', file));
+    }
+
     setError('');
     setNotice('');
     setBusy(true);
     try {
-      await sendAcademic(`${ACADEMIC_API}/student/weeks/${week.id}/submission`, new FormData(form));
+      await sendAcademic(`${ACADEMIC_API}/student/weeks/${week.id}/submission`, data);
       form.reset();
+      setCodeFile(null);
+      setPdfFile(null);
+      setExtraFiles([]);
       setRevision((value) => value + 1);
       setNotice('Work submitted.');
       onSubmitted(week.id);
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
-  return <Panel title={`Week ${week.week} · ${week.title}`} actions={
-    <Status tone={label === 'Submitted' ? 'good' : label === 'Missing' ? 'bad' : label === 'Late' ? 'warn' : 'neutral'}>{label}</Status>}>
-    <div className="academic-panel-body academic-detail">
-      <p><strong>Due {istTime(week.deadline)} IST</strong></p>
-      <p className="academic-instructions">{week.instructions}</p>
-      {week.workbookName && <div><DownloadButton path={`${ACADEMIC_API}/weeks/${week.id}/workbook`}
-        filename={week.workbookName}>Download Excel workbook</DownloadButton></div>}
-      <p className="academic-muted">Required files: {required}</p>
-      <Notice>{notice}</Notice>
-      <Notice error>{error}</Notice>
-      {(!pastDue || week.allowLate) ? <form className="academic-row" onSubmit={submit}>
-        <Field label={pastDue ? 'Attach late work' : 'Attach submission files'}>
-          <input type="file" name="files" multiple accept=".c,.pdf" required />
-        </Field>
-        <button type="submit" className="btn-admin-add-user" disabled={busy}>
-          {busy ? 'Uploading…' : week.submitted ? 'Resubmit work' : 'Submit work'}
-        </button>
-      </form> : <p className="academic-muted">Submissions are closed for this week.</p>}
-      {(week.submitted || revision > 0) && <SubmissionHistory workId={week.id} revision={revision} />}
-    </div>
-  </Panel>;
+
+  return (
+    <Panel
+      className="student-week-detail-panel"
+      title={`Week ${week.week} · ${week.title}`}
+      actions={(
+        <div className="student-header-status-group">
+          <span className={`student-header-deadline ${pastDue && !week.submitted ? 'overdue' : ''}`}>
+            Due {istTime(week.deadline)} IST
+          </span>
+          <Status tone={status.tone}>{status.label}</Status>
+        </div>
+      )}
+    >
+      <div className="academic-panel-body academic-detail">
+        {week.instructions && (
+          <div className="student-section-block">
+            <h3 className="student-block-label">Instructions</h3>
+            <p className="academic-instructions">{week.instructions}</p>
+          </div>
+        )}
+
+        {week.workbookName && (
+          <div className="student-resource-box">
+            <div>
+              <span className="student-block-label">Reference Workbook</span>
+              <p className="academic-muted">{week.workbookName}</p>
+            </div>
+            <DownloadButton path={`${ACADEMIC_API}/weeks/${week.id}/workbook`} filename={week.workbookName}>
+              Download Excel workbook
+            </DownloadButton>
+          </div>
+        )}
+
+        <Notice>{notice}</Notice>
+        <Notice error>{error}</Notice>
+
+        {(!pastDue || week.allowLate) ? (
+          <form className="student-upload-box" onSubmit={submit}>
+            <div className="student-upload-box-head">
+              <div>
+                <h3 className="student-upload-title">
+                  {pastDue ? 'Upload Late Submission' : week.submitted ? 'Resubmit Lab Files' : 'Upload Lab Files'}
+                </h3>
+                <p className="student-upload-subtitle">
+                  {needsCode && needsPdf
+                    ? 'Attach both required files below to enable submission.'
+                    : needsCode
+                      ? 'Attach your C source file (.c) to submit.'
+                      : needsPdf
+                        ? 'Attach your PDF report (.pdf) to submit.'
+                        : 'Attach your assignment file(s) below.'}
+                </p>
+              </div>
+            </div>
+
+            {hasExplicitRequirements ? (
+              <div className={`student-file-slots ${needsCode && needsPdf ? 'two-col' : ''}`}>
+                {needsCode && (
+                  <FileRequirementSlot
+                    id={`week-${week.id}-code`}
+                    label="C source (.c)"
+                    accept=".c"
+                    file={codeFile}
+                    onSelect={setCodeFile}
+                  />
+                )}
+                {needsPdf && (
+                  <FileRequirementSlot
+                    id={`week-${week.id}-pdf`}
+                    label="PDF report (.pdf)"
+                    accept=".pdf"
+                    file={pdfFile}
+                    onSelect={setPdfFile}
+                  />
+                )}
+              </div>
+            ) : (
+              <Field label="Attach submission files">
+                <input
+                  type="file"
+                  name="files"
+                  multiple
+                  accept=".c,.pdf"
+                  required
+                  onChange={(event) => setExtraFiles(Array.from(event.target.files || []))}
+                />
+              </Field>
+            )}
+
+            <div className="student-upload-actions">
+              <button
+                type="submit"
+                className="btn-admin-add-user student-submit-cta"
+                disabled={busy || !readyToSubmit}
+              >
+                {busy ? 'Uploading…' : week.submitted ? 'Resubmit work' : 'Submit work'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="student-closed-banner">Submissions are closed for this week.</p>
+        )}
+
+        {(week.submitted || revision > 0) && <SubmissionHistory workId={week.id} revision={revision} />}
+      </div>
+    </Panel>
+  );
 }
 
-function StudentLab({ lab }) {
+function StudentLab({ lab, sidebarTitle }) {
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState(null);
   const result = useAcademicResource(`${ACADEMIC_API}/student/labs/${lab.id}/weeks`, revision);
-  return <Resource result={result}>{(weeks) => <>
-    {weeks.length ? <Panel title={lab.name}>
-      <div className="academic-panel-body academic-grid">
-        {weeks.map((week) => <button type="button" key={week.id} onClick={() => setSelected(week.id)}
-          aria-pressed={selected === week.id} className={`academic-option ${selected === week.id ? 'selected' : ''}`}>
-          <strong>Week {week.week} · {week.title}</strong>
-          <small>{week.submitted ? (week.late ? 'Submitted late' : 'Submitted') : `Due ${istTime(week.deadline)} IST`}</small>
-        </button>)}
+
+  return <Resource result={result}>{(weeks) => {
+    if (!weeks.length) {
+      return <Panel><p className="academic-state">No weekly work has been published for this lab yet.</p></Panel>;
+    }
+    const activeWeek = weeks.find((week) => week.id === selected) ?? weeks[0];
+    return (
+      <div className="student-lab-workspace">
+        <Panel
+          className="student-weeks-sidebar"
+          title={sidebarTitle}
+          actions={<span className="student-count-pill">{weeks.length} {weeks.length === 1 ? 'Week' : 'Weeks'}</span>}
+        >
+          <div className="student-week-list" role="list">
+            {weeks.map((week) => {
+              const isSelected = activeWeek.id === week.id;
+              const status = weekStatus(week);
+              return (
+                <button
+                  type="button"
+                  key={week.id}
+                  onClick={() => setSelected(week.id)}
+                  aria-pressed={isSelected}
+                  className={`student-week-item ${isSelected ? 'selected' : ''}`}
+                >
+                  <div className="student-week-item-top">
+                    <span className="student-week-badge">Week {week.week}</span>
+                    <Status tone={status.tone}>{status.label}</Status>
+                  </div>
+                  <strong className="student-week-item-title">{week.title}</strong>
+                  <small className="student-week-item-due">{status.summary}</small>
+                </button>
+              );
+            })}
+          </div>
+        </Panel>
+
+        <div className="student-week-pane">
+          <StudentWeek
+            key={activeWeek.id}
+            week={activeWeek}
+            onSubmitted={() => setRevision((value) => value + 1)}
+          />
+        </div>
       </div>
-    </Panel> : <Panel><p className="academic-state">No weekly work has been published for this lab.</p></Panel>}
-    {weeks.filter((week) => week.id === selected).map((week) => <StudentWeek key={week.id} week={week} onSubmitted={() => {
-      setRevision((value) => value + 1);
-    }} />)}
-  </>}</Resource>;
+    );
+  }}</Resource>;
 }
 
 function VerifyInstitutionalEmail({ onVerified }) {
@@ -124,24 +303,69 @@ export default function StudentAcademicsPage() {
   const [revision, setRevision] = useState(0);
   const result = useAcademicResource(`${ACADEMIC_API}/student/labs`, revision);
   const selected = Number(params.get('lab'));
-  return <AcademicLayout title="Assigned Lab Work" description="Download weekly work, submit your files, and read faculty feedback.">
-    {result.error?.status === 403 ? <VerifyInstitutionalEmail onVerified={() => setRevision((value) => value + 1)} /> :
-      <Resource result={result}>{(all) => {
-      const labs = all.filter((lab) => lab.id != null);
-      const latest = all[0];
-      const active = labs.find((lab) => lab.id === selected);
-      return <>
-        {latest && <Panel title={latest.studentName}><p className="academic-panel-body academic-muted">
-          {latest.studentId} · {labLabel(latest)}
-        </p></Panel>}
-        {labs.length ? <div className="academic-grid">
-          {labs.map((lab) => <Link key={lab.id} to={`?lab=${lab.id}`} aria-current={lab.id === selected ? 'true' : undefined}
-            className={`academic-option ${lab.id === selected ? 'selected' : ''}`}>
-            <strong>{lab.name}</strong><small>{labLabel(lab)}</small>
-          </Link>)}
-        </div> : <Panel><p className="academic-state">Your labs will appear here once your section and labs are assigned.</p></Panel>}
-        {active && <div className="academic-spacing"><StudentLab key={active.id} lab={active} /></div>}
-      </>;
-    }}</Resource>}
-  </AcademicLayout>;
+  const latest = Array.isArray(result.data) ? result.data[0] : null;
+  const classContext = latest
+    ? `${latest.branch} · ${latest.year} · Section ${latest.section} · Sem ${latest.semester}`
+    : null;
+
+  return (
+    <AcademicLayout
+      title="Assigned Lab Work"
+      metaLine={classContext}
+      description="Download weekly work, submit your files, and read faculty feedback."
+    >
+      {result.error?.status === 403 ? <VerifyInstitutionalEmail onVerified={() => setRevision((value) => value + 1)} /> :
+        <Resource result={result}>{(all) => {
+          const labs = all.filter((lab) => lab.id != null);
+          const active = labs.find((lab) => lab.id === selected) ?? labs[0];
+          if (!labs.length) {
+            return <Panel><p className="academic-state">Your labs will appear here once your section and labs are assigned.</p></Panel>;
+          }
+          return (
+            <div className="student-academics-stack">
+              {labs.length === 1 ? (
+                <div className="student-single-lab-header">
+                  <h2>{active.name}</h2>
+                  <span className="student-count-pill">{sessionLabel(active.sessionYear)}</span>
+                </div>
+              ) : (
+                <section className="student-labs-section" aria-label="Assigned labs">
+                  <div className="student-section-header">
+                    <span className="student-section-eyebrow">Assigned Labs</span>
+                    <span className="student-count-pill">{labs.length} Labs</span>
+                  </div>
+                  <div className="student-lab-rows" role="list">
+                    {labs.map((lab) => {
+                      const isSelected = active?.id === lab.id;
+                      return (
+                        <Link
+                          key={lab.id}
+                          to={`?lab=${lab.id}`}
+                          aria-current={isSelected ? 'true' : undefined}
+                          className={`student-lab-row ${isSelected ? 'selected' : ''}`}
+                        >
+                          <div className="student-lab-row-info">
+                            <strong>{lab.name}</strong>
+                            <small>{labLabel(lab)}</small>
+                          </div>
+                          {isSelected ? <span className="student-active-badge">Selected</span> : <span className="student-lab-row-arrow">Open →</span>}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {active && (
+                <StudentLab
+                  key={active.id}
+                  lab={active}
+                  sidebarTitle={labs.length === 1 ? 'Weekly Work' : active.name}
+                />
+              )}
+            </div>
+          );
+        }}</Resource>}
+    </AcademicLayout>
+  );
 }

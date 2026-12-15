@@ -60,7 +60,7 @@ export function useAcademicResource(path, revision = 0) {
   return result.path === path ? result : { loading: Boolean(path) };
 }
 
-export function AcademicLayout({ title, description, children, navigation }) {
+export function AcademicLayout({ title, description, metaLine, children, navigation }) {
   return (
     <div className="portal-layout">
       <Navbar />
@@ -68,6 +68,7 @@ export function AcademicLayout({ title, description, children, navigation }) {
         {navigation && <nav className="academic-breadcrumb" aria-label="Academic navigation">{navigation}</nav>}
         <header className="academic-heading">
           <h1 className="portal-title">{title}</h1>
+          {metaLine && <p className="academic-meta-line">{metaLine}</p>}
           {description && <p className="portal-subtitle">{description}</p>}
         </header>
         {children}

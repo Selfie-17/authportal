@@ -1,3 +1,8 @@
+/* ==============================================================================
+   AuthPortal — Admin Student Roster Styles
+   Aligned with Portal Design System (portal.css & academics.css)
+   ============================================================================== */
+
 .roster-page {
   width: 100%;
   max-width: 1200px;
@@ -13,23 +18,31 @@
 }
 
 .roster-back {
-  display: inline-block;
-  margin-bottom: 0.75rem;
-  color: var(--academic-accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.85rem;
+  color: #2563eb;
   font-size: 0.875rem;
   font-weight: 600;
 }
 
+.roster-back:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
 .roster-notice {
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
 }
 
 .roster-panel,
 .roster-dialog {
-  background: var(--color-card-bg);
-  border: 1px solid var(--color-card-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  overflow: hidden;
 }
 
 .roster-panel-header,
@@ -37,45 +50,53 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
-  padding: 1rem 1.25rem;
+  gap: 0.85rem 1rem;
+  padding: 1.15rem 1.5rem;
 }
 
 .roster-panel-header {
   justify-content: space-between;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
 }
 
 .roster-panel-header > span {
-  border-radius: var(--radius-full);
-  padding: 0.2rem 0.6rem;
-  background: var(--color-primary-light);
-  color: var(--academic-accent);
-  font-weight: 650;
+  border-radius: 9999px;
+  padding: 0.2rem 0.65rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .roster-panel-header h2,
 .roster-dialog-header h2 {
-  font-size: 1.125rem;
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .roster-dialog-header p,
 .roster-table small,
 .roster-state p {
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
+  color: #64748b;
+  font-size: 0.85rem;
 }
 
 .roster-filters {
-  align-items: end;
-  padding-top: 0;
-  border-bottom: 1px solid var(--color-card-border);
+  align-items: flex-end;
+  background: #fafafa;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .roster-filters label {
-  flex: 1 1 7rem;
+  flex: 1 1 7.5rem;
   min-width: 0;
   display: grid;
-  gap: 0.3rem;
+  gap: 0.35rem;
+  color: #334155;
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -87,77 +108,117 @@
 .roster-filters .form-input,
 .roster-filters .form-select {
   width: 100%;
-  min-height: 2.55rem;
+  min-height: 2.5rem;
+  background-color: #ffffff;
 }
 
 .roster-student-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-weight: 700;
-  color: var(--color-primary-hover);
+  color: #1d4ed8;
 }
 
 .roster-status {
   display: inline-flex;
-  padding: 0.2rem 0.58rem;
-  border-radius: var(--radius-full);
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
   font-size: 0.75rem;
   font-weight: 700;
 }
 
 .roster-status.registered {
   background: #dcfce7;
-  color: #166534;
+  color: #15803d;
+  border-color: #bbf7d0;
 }
 
 .roster-status.pending {
   background: #fef3c7;
-  color: #92400e;
+  color: #b45309;
+  border-color: #fde68a;
 }
 
 .roster-edit {
-  padding: 0.35rem 0.7rem;
+  height: 32px !important;
+  padding: 0 0.75rem !important;
+  font-size: 0.8rem !important;
 }
 
 .roster-state {
-  padding: 3rem 1rem;
+  padding: 3rem 1.25rem;
   text-align: center;
-  color: var(--color-text-muted);
+  color: #64748b;
 }
 
 .roster-state h3 {
   font-size: 1rem;
-  color: var(--color-text-main);
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 0.25rem;
 }
 
 .roster-state button {
-  margin-top: 0.75rem;
+  margin-top: 0.85rem;
 }
 
 .roster-dialog {
-  width: min(35rem, calc(100% - 2rem));
+  width: min(36rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   margin: auto;
-  color: var(--color-text-main);
-  box-shadow: var(--shadow-lg);
+  color: #0f172a;
+  box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.22);
 }
 
 .roster-dialog::backdrop {
-  background: rgb(15 23 42 / 55%);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
 }
 
 .roster-dialog-header,
 .roster-dialog-body,
 .roster-dialog-footer {
-  padding: 1.15rem 1.4rem;
+  padding: 1.25rem 1.5rem;
 }
 
-@media (max-width: 520px) {
-  .roster-heading > .academic-row {
-    width: 100%;
-  }
+.roster-dialog-header,
+.roster-dialog-footer {
+  background: #f8fafc;
+}
 
+.roster-dialog-header {
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.roster-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.85rem 1rem;
+}
+
+.roster-form-grid .form-group {
+  margin: 0;
+}
+
+.roster-form-grid input[readonly] {
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.roster-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+@media (max-width: 640px) {
   .roster-panel-header,
   .roster-filters {
-    padding-inline: 0.8rem;
+    padding-inline: 1rem;
   }
 
   .roster-filters label:first-child {
@@ -167,38 +228,12 @@
   .roster-dialog-header,
   .roster-dialog-body,
   .roster-dialog-footer {
-    padding-inline: 0.9rem;
+    padding-inline: 1rem;
   }
 }
 
-.roster-dialog-header,
-.roster-dialog-footer {
-  background: var(--color-input-bg);
-}
-
-.roster-dialog-header {
-  border-bottom: 1px solid var(--color-card-border);
-}
-
-.roster-form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: 0.75rem 1rem;
-}
-
-.roster-form-grid .form-group {
-  margin: 0;
-}
-
-.roster-form-grid input[readonly] {
-  background: var(--color-input-bg);
-  color: var(--color-text-muted);
-}
-
-.roster-dialog-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.65rem;
-  border-top: 1px solid var(--color-card-border);
+@media (max-width: 520px) {
+  .roster-heading > .academic-row {
+    width: 100%;
+  }
 }
