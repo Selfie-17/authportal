@@ -1,0 +1,482 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 6163 >>
+stream
+0.10 0.22 0.44 rg
+50 740 495 58 re f
+BT /F2 15 Tf 1 1 1 rg
+1 0 0 1 64 774 Tm (Week 1 Lab Manual - Object-Oriented Programming Systems \(OOPS\) Laboratory) Tj ET
+BT /F1 10 Tf 0.85 0.90 0.98 rg
+1 0 0 1 64 754 Tm (Experiment 1: Classes/Objects Modeling, Encapsulation & Validation | E1 CSE & CSE AI & ML \(6 Sections\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 720 Tm (1. Subject & Lab Identification) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 715 m 545 715 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 701 Tm (Subject / Lab Title: Object-Oriented Programming Systems \(OOPS\) Laboratory) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 687.5 Tm (Week Number: Week 1 | Experiment Number: Experiment 1) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 674.0 Tm (Experiment Title: Classes/Objects Modeling, Encapsulation & Validation) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 660.5 Tm (Target Cohort: E1 CSE & CSE AI & ML \(6 Sections\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 637.0 Tm (2. Aim) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 632.0 m 545 632.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 618.0 Tm (To demonstrate object modeling, encapsulation, controlled state mutation, and behavior) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 604.5 Tm (methods using C structs and accessor functions.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 581.0 Tm (3. Learning Objectives) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 576.0 m 545 576.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 562.0 Tm (- Model real-world entities \(StudentRecord\) with bundled state and behavior.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 547.0 Tm (- Enforce invariants via setter functions instead of direct field mutation.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 532.0 Tm (- Compute derived properties \(letter grade\) cleanly from encapsulated state.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 511.0 Tm (4. Required Software & Tools) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 506.0 m 545 506.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 492.0 Tm (- GCC C Compiler \(gcc 11+\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 477.0 Tm (- Standard C Library \(stdio.h, string.h\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 462.0 Tm (- Linux/Terminal) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 441.0 Tm (5. Theory & Concept Explanation) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 436.0 m 545 436.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 422.0 Tm (Object-Oriented Programming organizes software around objects combining state \(attributes\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 408.5 Tm (and behavior \(methods\). Encapsulation protects internal invariants by routing updates) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 395.0 Tm (through validated methods.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 371.5 Tm (6. Algorithm / Implementation Steps) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 366.5 m 545 366.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 352.5 Tm (- Define StudentRecord holding student_id, name, and marks.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 337.5 Tm (- Provide student_init\(\) constructor-style initializer using safe snprintf.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 322.5 Tm (- Provide student_set_marks\(\) to reject out-of-range marks \(<0 or >100\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 307.5 Tm (- Provide student_grade\(\) and student_print\(\) for read-only inspection.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 286.5 Tm (7. Source Code / Practical Implementation) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 281.5 m 545 281.5 l S
+0.96 0.97 0.98 rg
+50 265.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 267.5 Tm (#include <stdio.h>) Tj ET
+0.96 0.97 0.98 rg
+50 255.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 257.0 Tm (#include <string.h>) Tj ET
+0.96 0.97 0.98 rg
+50 244.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 246.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 234.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 236.0 Tm (typedef struct {) Tj ET
+0.96 0.97 0.98 rg
+50 223.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 225.5 Tm (    char student_id[16];) Tj ET
+0.96 0.97 0.98 rg
+50 213.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 215.0 Tm (    char name[64];) Tj ET
+0.96 0.97 0.98 rg
+50 202.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 204.5 Tm (    double marks;) Tj ET
+0.96 0.97 0.98 rg
+50 192.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 194.0 Tm (} StudentRecord;) Tj ET
+0.96 0.97 0.98 rg
+50 181.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 183.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 171.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 173.0 Tm (void student_init\(StudentRecord *s, const char *id, const char *name, double) Tj ET
+0.96 0.97 0.98 rg
+50 160.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 162.5 Tm (marks\) {) Tj ET
+0.96 0.97 0.98 rg
+50 150.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 152.0 Tm (    snprintf\(s->student_id, sizeof\(s->student_id\), "%s", id\);) Tj ET
+0.96 0.97 0.98 rg
+50 139.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 141.5 Tm (    snprintf\(s->name, sizeof\(s->name\), "%s", name\);) Tj ET
+0.96 0.97 0.98 rg
+50 129.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 131.0 Tm (    s->marks = \(marks >= 0.0 && marks <= 100.0\) ? marks : 0.0;) Tj ET
+0.96 0.97 0.98 rg
+50 118.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 120.5 Tm (}) Tj ET
+0.96 0.97 0.98 rg
+50 108.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 110.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 97.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 99.5 Tm (int student_set_marks\(StudentRecord *s, double new_marks\) {) Tj ET
+0.96 0.97 0.98 rg
+50 87.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 89.0 Tm (    if \(new_marks < 0.0 || new_marks > 100.0\) {) Tj ET
+0.96 0.97 0.98 rg
+50 76.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 78.5 Tm (        return 0;) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 1 of 3) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 7567 >>
+stream
+0.85 0.88 0.92 RG 0.7 w
+50 805 m 545 805 l S
+BT /F2 8.5 Tf 0.40 0.45 0.53 rg
+1 0 0 1 50 812 Tm (Week 1 Lab Manual - Object-Oriented Programming Systems \(OOPS\) Laboratory) Tj ET
+0.96 0.97 0.98 rg
+50 783 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 785 Tm (    }) Tj ET
+0.96 0.97 0.98 rg
+50 772.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 774.5 Tm (    s->marks = new_marks;) Tj ET
+0.96 0.97 0.98 rg
+50 762.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 764.0 Tm (    return 1;) Tj ET
+0.96 0.97 0.98 rg
+50 751.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 753.5 Tm (}) Tj ET
+0.96 0.97 0.98 rg
+50 741.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 743.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 730.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 732.5 Tm (char student_grade\(const StudentRecord *s\) {) Tj ET
+0.96 0.97 0.98 rg
+50 720.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 722.0 Tm (    if \(s->marks >= 90.0\) return 'A';) Tj ET
+0.96 0.97 0.98 rg
+50 709.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 711.5 Tm (    if \(s->marks >= 80.0\) return 'B';) Tj ET
+0.96 0.97 0.98 rg
+50 699.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 701.0 Tm (    if \(s->marks >= 70.0\) return 'C';) Tj ET
+0.96 0.97 0.98 rg
+50 688.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 690.5 Tm (    if \(s->marks >= 60.0\) return 'D';) Tj ET
+0.96 0.97 0.98 rg
+50 678.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 680.0 Tm (    return 'F';) Tj ET
+0.96 0.97 0.98 rg
+50 667.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 669.5 Tm (}) Tj ET
+0.96 0.97 0.98 rg
+50 657.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 659.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 646.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 648.5 Tm (void student_print\(const StudentRecord *s\) {) Tj ET
+0.96 0.97 0.98 rg
+50 636.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 638.0 Tm (    printf\("Student[ID=%s, Name=%s, Marks=%.2f, Grade=%c]\\n",) Tj ET
+0.96 0.97 0.98 rg
+50 625.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 627.5 Tm (           s->student_id, s->name, s->marks, student_grade\(s\)\);) Tj ET
+0.96 0.97 0.98 rg
+50 615.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 617.0 Tm (}) Tj ET
+0.96 0.97 0.98 rg
+50 604.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 606.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 594.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 596.0 Tm (int main\(void\) {) Tj ET
+0.96 0.97 0.98 rg
+50 583.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 585.5 Tm (    StudentRecord s1, s2;) Tj ET
+0.96 0.97 0.98 rg
+50 573.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 575.0 Tm (    student_init\(&s1, "N240001", "Ananya", 86.5\);) Tj ET
+0.96 0.97 0.98 rg
+50 562.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 564.5 Tm (    student_init\(&s2, "N240002", "Karthik", 72.0\);) Tj ET
+0.96 0.97 0.98 rg
+50 552.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 554.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 541.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 543.5 Tm (    student_print\(&s1\);) Tj ET
+0.96 0.97 0.98 rg
+50 531.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 533.0 Tm (    student_print\(&s2\);) Tj ET
+0.96 0.97 0.98 rg
+50 520.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 522.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 510.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 512.0 Tm (    if \(student_set_marks\(&s2, 91.5\)\) {) Tj ET
+0.96 0.97 0.98 rg
+50 499.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 501.5 Tm (        printf\("Updated %s marks successfully:\\n", s2.student_id\);) Tj ET
+0.96 0.97 0.98 rg
+50 489.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 491.0 Tm (        student_print\(&s2\);) Tj ET
+0.96 0.97 0.98 rg
+50 478.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 480.5 Tm (    }) Tj ET
+0.96 0.97 0.98 rg
+50 468.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 470.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 457.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 459.5 Tm (    if \(!student_set_marks\(&s1, 145.0\)\) {) Tj ET
+0.96 0.97 0.98 rg
+50 447.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 449.0 Tm (        printf\("Encapsulation guard passed: invalid marks 145.00 rejected.\\n"\);) Tj ET
+0.96 0.97 0.98 rg
+50 436.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 438.5 Tm (    }) Tj ET
+0.96 0.97 0.98 rg
+50 426.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 428.0 Tm (    return 0;) Tj ET
+0.96 0.97 0.98 rg
+50 415.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 417.5 Tm (}) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 395.0 Tm (8. Explanation of Important Code Sections) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 390.0 m 545 390.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 376.0 Tm (- student_init\(\): Uses snprintf to prevent buffer overflow on string fields.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 361.0 Tm (- student_set_marks\(\): Enforces domain invariant [0.0, 100.0].) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 346.0 Tm (- student_grade\(\): Pure const-pointer method computing grade from marks.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 325.0 Tm (9. Sample Input & Expected Output) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 320.0 m 545 320.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 306.0 Tm (Sample Input:) Tj ET
+0.96 0.97 0.98 rg
+50 286.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 288.5 Tm (Initialize N240001 \(86.5\) and N240002 \(72.0\); update N240002 to 91.5; attempt) Tj ET
+0.96 0.97 0.98 rg
+50 276.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 278.0 Tm (invalid 145.0.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 261.5 Tm (Expected Output:) Tj ET
+0.96 0.97 0.98 rg
+50 242.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 244.0 Tm (Student[ID=N240001, Name=Ananya, Marks=86.50, Grade=B]) Tj ET
+0.96 0.97 0.98 rg
+50 231.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 233.5 Tm (Student[ID=N240002, Name=Karthik, Marks=72.00, Grade=C]) Tj ET
+0.96 0.97 0.98 rg
+50 221.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 223.0 Tm (Updated N240002 marks successfully:) Tj ET
+0.96 0.97 0.98 rg
+50 210.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 212.5 Tm (Student[ID=N240002, Name=Karthik, Marks=91.50, Grade=A]) Tj ET
+0.96 0.97 0.98 rg
+50 200.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 202.0 Tm (Encapsulation guard passed: invalid marks 145.00 rejected.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 179.5 Tm (10. Step-by-Step Execution Instructions) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 174.5 m 545 174.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 160.5 Tm (- Open terminal in week-1-materials/OOPS/source/) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 145.5 Tm (- Compile: gcc -Wall -Wextra -std=c11 week1_oops_encapsulation.c -o) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 132.5 Tm (  week1_oops_encapsulation) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 117.5 Tm (- Execute: ./week1_oops_encapsulation) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 96.5 Tm (11. Test Cases & Expected Observations) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 91.5 m 545 91.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 77.5 Tm (- TC1: Valid marks 86.5 -> Grade B.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 2 of 3) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 3106 >>
+stream
+0.85 0.88 0.92 RG 0.7 w
+50 805 m 545 805 l S
+BT /F2 8.5 Tf 0.40 0.45 0.53 rg
+1 0 0 1 50 812 Tm (Week 1 Lab Manual - Object-Oriented Programming Systems \(OOPS\) Laboratory) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 785 Tm (- TC2: Update marks to 91.5 -> Grade transitions to A.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 770 Tm (- TC3: Invalid marks 145.0 -> Rejected, original marks preserved.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 755 Tm (Expected Observations: Controlled mutator functions keep object state consistent across all) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 741.5 Tm (operations.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 718.0 Tm (12. Common Errors & Troubleshooting) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 713.0 m 545 713.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 699.0 Tm (- Using strcpy without length bounds: always use snprintf with sizeof\(dest\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 684.0 Tm (- Mutating struct fields directly and bypassing validation.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 663.0 Tm (13. Conclusion) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 658.0 m 545 658.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 644.0 Tm (Object modeling and encapsulation principles were implemented and verified with valid and) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 630.5 Tm (invalid state transitions.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 607.0 Tm (14. Viva-Voce Questions) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 602.0 m 545 602.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 588.0 Tm (- What is encapsulation and why is it important?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 573.0 Tm (- How does data hiding reduce bugs in large systems?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 558.0 Tm (- What is the difference between a class/struct definition and an instance?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 543.0 Tm (- Why should mutator methods validate inputs before updating state?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 528.0 Tm (- How does const correctness protect object state in C/C++?) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 507.0 Tm (15. Practice Exercises) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 502.0 m 545 502.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 488.0 Tm (- Add a BankAccount struct with deposit\(\) and withdraw\(\) preventing negative balance.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 473.0 Tm (- Store an array of 5 StudentRecord objects and compute class average marks.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 458.0 Tm (- Add a method to compare two StudentRecord objects by marks.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 437.0 Tm (16. References) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 432.0 m 545 432.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 418.0 Tm (- Object-Oriented Design Principles ? Encapsulation & Abstraction.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 403.0 Tm (- RGUKT OOPS Lab Curriculum ? Week 1.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 3 of 3) Tj ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000198 00000 n 
+0000000273 00000 n 
+0000000341 00000 n 
+0000000487 00000 n 
+0000006702 00000 n 
+0000006848 00000 n 
+0000014467 00000 n 
+0000014615 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+17774
+%%EOF

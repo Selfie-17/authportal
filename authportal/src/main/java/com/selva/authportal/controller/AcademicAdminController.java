@@ -47,8 +47,10 @@ public class AcademicAdminController {
     public AcademicAdminService.Preview importStudents(@PathVariable int session, @PathVariable int semester,
             @PathVariable String branch, @RequestParam MultipartFile workbook,
             @RequestParam(defaultValue = "") String year, @RequestParam(defaultValue = "") String section,
+            @RequestParam(defaultValue = "false") boolean useWorkbookBranch,
             @RequestParam(required = false) String fingerprint) {
-        return runImport(new AcademicAdminService.ImportTarget(session, semester, branch), workbook, year, section, fingerprint);
+        return runImport(new AcademicAdminService.ImportTarget(session, semester, branch, !useWorkbookBranch),
+                workbook, year, section, fingerprint);
     }
 
     @PostMapping("/student-import/{session}/{semester}")

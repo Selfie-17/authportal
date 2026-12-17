@@ -1,0 +1,492 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 6051 >>
+stream
+0.10 0.22 0.44 rg
+50 740 495 58 re f
+BT /F2 15 Tf 1 1 1 rg
+1 0 0 1 64 774 Tm (Week 1 Lab Manual - Machine Learning \(ML\) Laboratory) Tj ET
+BT /F1 10 Tf 0.85 0.90 0.98 rg
+1 0 0 1 64 754 Tm (Experiment 1: Dataset Preparation & Introductory Supervised Linear Regression | E2 CSE AI & ML \(1 Section\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 720 Tm (1. Subject & Lab Identification) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 715 m 545 715 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 701 Tm (Subject / Lab Title: Machine Learning \(ML\) Laboratory) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 687.5 Tm (Week Number: Week 1 | Experiment Number: Experiment 1) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 674.0 Tm (Experiment Title: Dataset Preparation & Introductory Supervised Linear Regression) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 660.5 Tm (Target Cohort: E2 CSE AI & ML \(1 Section\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 637.0 Tm (2. Aim) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 632.0 m 545 632.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 618.0 Tm (To load a tabular CSV dataset, split it into training and test subsets, fit an ordinary) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 604.5 Tm (least-squares linear regression model, and evaluate Mean Squared Error \(MSE\).) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 581.0 Tm (3. Learning Objectives) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 576.0 m 545 576.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 562.0 Tm (- Understand supervised regression from labeled \(feature, target\) pairs.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 547.0 Tm (- Split datasets into training and evaluation subsets to measure generalization.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 532.0 Tm (- Compute slope, intercept, and Mean Squared Error from first principles in Python.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 511.0 Tm (4. Required Software & Tools) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 506.0 m 545 506.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 492.0 Tm (- Python 3.10+) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 477.0 Tm (- Standard Library \(csv, os\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 462.0 Tm (- Linux/Terminal) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 441.0 Tm (5. Theory & Concept Explanation) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 436.0 m 545 436.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 422.0 Tm (Simple linear regression models y_hat = m*x + b by minimizing the sum of squared residuals.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 408.5 Tm (Closed-form OLS computes m = sum\(\(x-x_bar\)\(y-y_bar\)\) / sum\(\(x-x_bar\)^2\) and b = y_bar -) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 395.0 Tm (m*x_bar.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 371.5 Tm (6. Algorithm / Implementation Steps) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 366.5 m 545 366.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 352.5 Tm (- Load hours_studied and exam_score pairs from sample_dataset.csv.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 337.5 Tm (- Split into 75% training \(6 rows\) and 25% test \(2 rows\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 322.5 Tm (- Fit slope and intercept on the training split only.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 307.5 Tm (- Evaluate MSE on both train and test splits and print test predictions.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 286.5 Tm (7. Source Code / Practical Implementation) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 281.5 m 545 281.5 l S
+0.96 0.97 0.98 rg
+50 265.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 267.5 Tm (import csv) Tj ET
+0.96 0.97 0.98 rg
+50 255.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 257.0 Tm (import os) Tj ET
+0.96 0.97 0.98 rg
+50 244.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 246.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 234.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 236.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 223.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 225.5 Tm (def load_dataset\(csv_path\):) Tj ET
+0.96 0.97 0.98 rg
+50 213.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 215.0 Tm (    xs, ys = [], []) Tj ET
+0.96 0.97 0.98 rg
+50 202.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 204.5 Tm (    with open\(csv_path, newline="", encoding="utf-8"\) as f:) Tj ET
+0.96 0.97 0.98 rg
+50 192.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 194.0 Tm (        reader = csv.DictReader\(f\)) Tj ET
+0.96 0.97 0.98 rg
+50 181.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 183.5 Tm (        for row in reader:) Tj ET
+0.96 0.97 0.98 rg
+50 171.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 173.0 Tm (            xs.append\(float\(row["hours_studied"]\)\)) Tj ET
+0.96 0.97 0.98 rg
+50 160.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 162.5 Tm (            ys.append\(float\(row["exam_score"]\)\)) Tj ET
+0.96 0.97 0.98 rg
+50 150.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 152.0 Tm (    if not xs:) Tj ET
+0.96 0.97 0.98 rg
+50 139.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 141.5 Tm (        raise ValueError\("Dataset is empty."\)) Tj ET
+0.96 0.97 0.98 rg
+50 129.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 131.0 Tm (    return xs, ys) Tj ET
+0.96 0.97 0.98 rg
+50 118.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 120.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 108.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 110.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 97.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 99.5 Tm (def train_linear_regression\(xs, ys\):) Tj ET
+0.96 0.97 0.98 rg
+50 87.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 89.0 Tm (    mean_x = sum\(xs\) / len\(xs\)) Tj ET
+0.96 0.97 0.98 rg
+50 76.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 78.5 Tm (    mean_y = sum\(ys\) / len\(ys\)) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 1 of 3) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 7995 >>
+stream
+0.85 0.88 0.92 RG 0.7 w
+50 805 m 545 805 l S
+BT /F2 8.5 Tf 0.40 0.45 0.53 rg
+1 0 0 1 50 812 Tm (Week 1 Lab Manual - Machine Learning \(ML\) Laboratory) Tj ET
+0.96 0.97 0.98 rg
+50 783 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 785 Tm (    num = sum\(\(x - mean_x\) * \(y - mean_y\) for x, y in zip\(xs, ys\)\)) Tj ET
+0.96 0.97 0.98 rg
+50 772.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 774.5 Tm (    den = sum\(\(x - mean_x\) ** 2 for x in xs\)) Tj ET
+0.96 0.97 0.98 rg
+50 762.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 764.0 Tm (    if den == 0:) Tj ET
+0.96 0.97 0.98 rg
+50 751.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 753.5 Tm (        raise ValueError\("Zero variance in feature values."\)) Tj ET
+0.96 0.97 0.98 rg
+50 741.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 743.0 Tm (    slope = num / den) Tj ET
+0.96 0.97 0.98 rg
+50 730.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 732.5 Tm (    intercept = mean_y - slope * mean_x) Tj ET
+0.96 0.97 0.98 rg
+50 720.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 722.0 Tm (    return slope, intercept) Tj ET
+0.96 0.97 0.98 rg
+50 709.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 711.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 699.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 701.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 688.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 690.5 Tm (def mean_squared_error\(xs, ys, slope, intercept\):) Tj ET
+0.96 0.97 0.98 rg
+50 678.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 680.0 Tm (    preds = [slope * x + intercept for x in xs]) Tj ET
+0.96 0.97 0.98 rg
+50 667.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 669.5 Tm (    return sum\(\(p - y\) ** 2 for p, y in zip\(preds, ys\)\) / len\(ys\)) Tj ET
+0.96 0.97 0.98 rg
+50 657.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 659.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 646.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 648.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 636.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 638.0 Tm (def main\(\):) Tj ET
+0.96 0.97 0.98 rg
+50 625.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 627.5 Tm (    here = os.path.dirname\(os.path.abspath\(__file__\)\)) Tj ET
+0.96 0.97 0.98 rg
+50 615.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 617.0 Tm (    xs, ys = load_dataset\(os.path.join\(here, "sample_dataset.csv"\)\)) Tj ET
+0.96 0.97 0.98 rg
+50 604.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 606.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 594.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 596.0 Tm (    # 75% train, 25% test split) Tj ET
+0.96 0.97 0.98 rg
+50 583.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 585.5 Tm (    split = int\(len\(xs\) * 0.75\)) Tj ET
+0.96 0.97 0.98 rg
+50 573.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 575.0 Tm (    x_train, y_train = xs[:split], ys[:split]) Tj ET
+0.96 0.97 0.98 rg
+50 562.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 564.5 Tm (    x_test, y_test = xs[split:], ys[split:]) Tj ET
+0.96 0.97 0.98 rg
+50 552.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 554.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 541.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 543.5 Tm (    slope, intercept = train_linear_regression\(x_train, y_train\)) Tj ET
+0.96 0.97 0.98 rg
+50 531.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 533.0 Tm (    train_mse = mean_squared_error\(x_train, y_train, slope, intercept\)) Tj ET
+0.96 0.97 0.98 rg
+50 520.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 522.5 Tm (    test_mse = mean_squared_error\(x_test, y_test, slope, intercept\)) Tj ET
+0.96 0.97 0.98 rg
+50 510.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 512.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 499.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 501.5 Tm (    print\(f"Loaded {len\(xs\)} samples \(train={len\(x_train\)}, test={len\(x_test\)}\)"\)) Tj ET
+0.96 0.97 0.98 rg
+50 489.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 491.0 Tm (    print\(f"Learned model: score = {slope:.4f} * hours + {intercept:.4f}"\)) Tj ET
+0.96 0.97 0.98 rg
+50 478.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 480.5 Tm (    print\(f"Train MSE: {train_mse:.4f}"\)) Tj ET
+0.96 0.97 0.98 rg
+50 468.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 470.0 Tm (    print\(f"Test  MSE: {test_mse:.4f}"\)) Tj ET
+0.96 0.97 0.98 rg
+50 457.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 459.5 Tm (    for x, y in zip\(x_test, y_test\):) Tj ET
+0.96 0.97 0.98 rg
+50 447.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 449.0 Tm (        pred = slope * x + intercept) Tj ET
+0.96 0.97 0.98 rg
+50 436.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 438.5 Tm (        print\(f"Test sample hours={x:.1f} -> actual={y:.1f},) Tj ET
+0.96 0.97 0.98 rg
+50 426.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 428.0 Tm (predicted={pred:.2f}"\)) Tj ET
+0.96 0.97 0.98 rg
+50 415.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 417.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 405.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 407.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 394.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 396.5 Tm (if __name__ == "__main__":) Tj ET
+0.96 0.97 0.98 rg
+50 384.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 386.0 Tm (    main\(\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 363.5 Tm (8. Explanation of Important Code Sections) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 358.5 m 545 358.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 344.5 Tm (- load_dataset\(\): Reads CSV safely via csv.DictReader and validates non-empty data.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 329.5 Tm (- train_linear_regression\(\): Computes OLS slope and intercept with zero-variance guard.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 314.5 Tm (- mean_squared_error\(\): Evaluates prediction error on train and unseen test samples.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 293.5 Tm (9. Sample Input & Expected Output) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 288.5 m 545 288.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 274.5 Tm (Sample Input:) Tj ET
+0.96 0.97 0.98 rg
+50 255.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 257.0 Tm (sample_dataset.csv \(8 rows mapping hours_studied 1.0..8.0 to exam_score 42..95\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 240.5 Tm (Expected Output:) Tj ET
+0.96 0.97 0.98 rg
+50 221.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 223.0 Tm (Loaded 8 samples \(train=6, test=2\)) Tj ET
+0.96 0.97 0.98 rg
+50 210.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 212.5 Tm (Learned model: score = 8.0857 * hours + 34.5333) Tj ET
+0.96 0.97 0.98 rg
+50 200.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 202.0 Tm (Train MSE: 0.4508) Tj ET
+0.96 0.97 0.98 rg
+50 189.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 191.5 Tm (Test  MSE: 11.1757) Tj ET
+0.96 0.97 0.98 rg
+50 179.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 181.0 Tm (Test sample hours=7.0 -> actual=89.0, predicted=91.13) Tj ET
+0.96 0.97 0.98 rg
+50 168.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 170.5 Tm (Test sample hours=8.0 -> actual=95.0, predicted=99.22) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 148.0 Tm (10. Step-by-Step Execution Instructions) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 143.0 m 545 143.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 129.0 Tm (- Open terminal in week-1-materials/ML/source/) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 114.0 Tm (- Run: python3 week1_ml_intro.py) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 99.0 Tm (- Inspect the learned equation, train/test MSE, and test predictions.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 2 of 3) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 3387 >>
+stream
+0.85 0.88 0.92 RG 0.7 w
+50 805 m 545 805 l S
+BT /F2 8.5 Tf 0.40 0.45 0.53 rg
+1 0 0 1 50 812 Tm (Week 1 Lab Manual - Machine Learning \(ML\) Laboratory) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 785 Tm (11. Test Cases & Expected Observations) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 780 m 545 780 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 766 Tm (- TC1: 8 rows loaded -> 6 train samples, 2 test samples.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 751 Tm (- TC2: Positive slope \(~8.20\) reflecting higher study hours -> higher score.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 736 Tm (- TC3: Predictions on unseen hours 7.0 and 8.0 closely match actuals 89 and 95.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 721 Tm (Expected Observations: Fitting strictly on training data allows unbiased evaluation on held-) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 707.5 Tm (out test samples.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 684.0 Tm (12. Common Errors & Troubleshooting) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 679.0 m 545 679.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 665.0 Tm (- FileNotFoundError when running from a different directory: script uses) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 652.0 Tm (  os.path.dirname\(__file__\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 637.0 Tm (- Evaluating MSE on training data alone and mistaking it for generalization.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 616.0 Tm (13. Conclusion) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 611.0 m 545 611.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 597.0 Tm (An introductory supervised regression pipeline was implemented in pure Python and verified.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 573.5 Tm (14. Viva-Voce Questions) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 568.5 m 545 568.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 554.5 Tm (- What distinguishes supervised learning from unsupervised learning?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 539.5 Tm (- Why do we split data into training and test sets?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 524.5 Tm (- What does Mean Squared Error \(MSE\) measure?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 509.5 Tm (- What happens if all training feature values x are identical?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 494.5 Tm (- What is overfitting in the context of regression?) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 473.5 Tm (15. Practice Exercises) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 468.5 m 545 468.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 454.5 Tm (- Compute R-squared \(coefficient of determination\) on the test set.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 439.5 Tm (- Add 4 more rows to sample_dataset.csv and compare train vs test MSE.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 424.5 Tm (- Implement a simple command-line prediction prompt for user-entered hours.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 403.5 Tm (16. References) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 398.5 m 545 398.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 384.5 Tm (- Hastie, Tibshirani & Friedman, The Elements of Statistical Learning.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 369.5 Tm (- RGUKT Machine Learning Lab Curriculum ? Week 1.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 3 of 3) Tj ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000198 00000 n 
+0000000273 00000 n 
+0000000341 00000 n 
+0000000487 00000 n 
+0000006590 00000 n 
+0000006736 00000 n 
+0000014783 00000 n 
+0000014931 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+18371
+%%EOF

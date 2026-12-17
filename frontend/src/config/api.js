@@ -2,9 +2,15 @@
  * API Configuration
  * Reads the backend base URL from Vite environment variables.
  * In development, defaults to http://localhost:8080.
- * In production, configured via VITE_API_BASE_URL.
+ * In production, uses VITE_API_BASE_URL if set, otherwise defaults to the current public origin.
  */
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const configuredBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
+export const API_BASE_URL =
+  configuredBaseUrl && configuredBaseUrl !== '/'
+    ? configuredBaseUrl.replace(/\/+$/, '')
+    : (import.meta.env.PROD && typeof window !== 'undefined'
+        ? window.location.origin
+        : 'http://localhost:8080');
 
 export const API_ENDPOINTS = {
   REGISTER: `${API_BASE_URL}/api/auth/register`,

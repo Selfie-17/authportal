@@ -7,6 +7,216 @@ import {
   istInput, istTime, labLabel, useAcademicResource,
 } from '../components/academics/AcademicUI';
 
+const RESOURCE_TYPES = [
+  ['LAB_MANUAL', 'Lab Manual (PDF)'],
+  ['SOURCE_CODE', 'Source Code'],
+  ['README', 'README / Guide'],
+  ['SAMPLE_OUTPUT', 'Sample Output'],
+  ['OTHER', 'Other Resource'],
+];
+
+function formatBytes(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function StudentPreviewPanel({ lab, week, onClose }) {
+  const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`);
+  const needsCode = Boolean(week.requireCode);
+  const needsPdf = Boolean(week.requirePdf);
+
+  return (
+    <Panel
+      className="student-week-detail-panel"
+      title={`View Lab · Week ${week.week} · ${week.title}`}
+      subtitle={`Previewing how students in ${labLabel(lab)} see this week`}
+      actions={(
+        <div className="student-header-status-group">
+          {week.deadline && (
+            <span className="student-header-deadline">
+              Due {istTime(week.deadline)} IST
+            </span>
+          )}
+          <Status dot tone={week.published ? 'good' : 'warn'}>
+            {week.published ? 'Published (Visible to students)' : 'Draft (Hidden from students)'}
+          </Status>
+          <button type="button" className="btn-secondary" onClick={onClose}>Close Preview</button>
+        </div>
+      )}
+    >
+      <div className="academic-panel-body academic-detail">
+        {week.instructions && (
+          <div className="student-section-block">
+            <h3 className="student-block-label">Instructions</h3>
+            <p className="academic-instructions">{week.instructions}</p>
+          </div>
+        )}
+
+        {week.workbookName && (
+          <div className="student-resource-box">
+            <div>
+              <span className="student-block-label">Reference Workbook</span>
+              <p className="academic-muted">{week.workbookName}</p>
+            </div>
+            <DownloadButton path={`${ACADEMIC_API}/weeks/${week.id}/workbook`} filename={week.workbookName}>
+              Download Excel workbook
+            </DownloadButton>
+          </div>
+        )}
+
+        <Resource result={resourcesResult} loadingText="Loading lab resources…">{(items) => (
+          items.length > 0 ? (
+            <div className="student-section-block">
+              <h3 className="student-block-label">Lab Resources / Download Materials</h3>
+              <div className="academic-stack" style={{ gap: '0.5rem' }}>
+                {items.map((res) => (
+                  <div key={res.id} className="student-resource-box">
+                    <div>
+                      <strong>{res.displayName}</strong>
+                      <p className="academic-muted" style={{ margin: '0.15rem 0 0' }}>
+                        {res.originalFilename} · {res.resourceType} · {formatBytes(res.fileSize)}
+                      </p>
+                    </div>
+                    <DownloadButton path={`${ACADEMIC_API}/resources/${res.id}/download`} filename={res.originalFilename}>
+                      Download
+                    </DownloadButton>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null
+        )}</Resource>
+
+        <div className="student-upload-box" style={{ opacity: 0.85 }}>
+          <div className="student-upload-box-head">
+            <div>
+              <h3 className="student-upload-title">Upload Lab Files (Student Submission Preview)</h3>
+              <p className="student-upload-subtitle">
+                {needsCode && needsPdf
+                  ? 'Students must attach both C source (.c) and PDF report (.pdf) to submit.'
+                  : needsCode
+                    ? 'Students must attach a C source file (.c) to submit.'
+                    : needsPdf
+                      ? 'Students must attach a PDF report (.pdf) to submit.'
+                      : 'Students can attach assignment files.'}
+                {week.allowLate ? ' Late submissions are allowed.' : ' Late submissions are disabled.'}
+              </p>
+            </div>
+          </div>
+          <div className="student-upload-actions">
+            <button type="button" className="btn-admin-add-user student-submit-cta" disabled>
+              Submit work (Preview)
+            </button>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function WeekResourcesPanel({ week, onClose }) {
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const result = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`, revision);
+
+  async function upload(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const files = form.elements.files?.files;
+    if (!files || files.length === 0) return;
+    const data = new FormData();
+    Array.from(files).forEach((f) => data.append('files', f));
+    const type = form.elements.resourceType?.value;
+    if (type) data.append('resourceType', type);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await sendAcademic(`${ACADEMIC_API}/faculty/weeks/${week.id}/resources`, data, 'POST');
+      form.reset();
+      setNotice('Resources uploaded.');
+      setRevision((v) => v + 1);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(resource) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await sendAcademic(`${ACADEMIC_API}/faculty/resources/${resource.id}`, {}, 'DELETE');
+      setNotice(`Removed "${resource.originalFilename}".`);
+      setRevision((v) => v + 1);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel
+      title={`Week ${week.week} Resources`}
+      subtitle="Upload PDF lab manuals, source files, READMEs, and sample outputs for students."
+      actions={<button type="button" className="btn-secondary" onClick={onClose}>Close</button>}
+    >
+      <form className="academic-panel-body academic-form" onSubmit={upload}>
+        <div className="academic-row">
+          <Field label="Resource files (.pdf, .c, .h, .html, .css, .js, .py, .txt, .md, .zip)">
+            <input
+              type="file"
+              name="files"
+              multiple
+              accept=".pdf,.c,.h,.html,.css,.js,.py,.txt,.md,.zip"
+              required
+              disabled={busy}
+            />
+          </Field>
+          <Field label="Category">
+            <select name="resourceType" className="form-select" defaultValue="">
+              <option value="">Auto-detect by file</option>
+              {RESOURCE_TYPES.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+            </select>
+          </Field>
+          <button type="submit" className="btn-admin-add-user" disabled={busy}>
+            {busy ? 'Uploading…' : 'Upload Resources'}
+          </button>
+        </div>
+        <Notice>{notice}</Notice>
+        <Notice error>{error}</Notice>
+      </form>
+      <Resource result={result} loadingText="Loading week resources…">{(items) => (
+        <AcademicTable
+          rows={items}
+          empty="No resources attached to this week yet."
+          columns={[
+            ['File', (r) => <><strong>{r.displayName}</strong><small>{r.originalFilename}</small></>],
+            ['Type', (r) => <Status tone="neutral">{r.resourceType}</Status>],
+            ['Size', (r) => formatBytes(r.fileSize)],
+            ['Actions', (r) => (
+              <div className="academic-row">
+                <DownloadButton path={`${ACADEMIC_API}/resources/${r.id}/download`} filename={r.originalFilename}>
+                  Download
+                </DownloadButton>
+                <button type="button" className="btn-secondary" disabled={busy} onClick={() => remove(r)}>
+                  Delete
+                </button>
+              </div>
+            )],
+          ]}
+        />
+      )}</Resource>
+    </Panel>
+  );
+}
+
 function WeekEditor({ lab, week, onFinish }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,6 +281,8 @@ function LabWeeks({ labId, labs }) {
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState(null);
   const [tracking, setTracking] = useState(null);
+  const [resourcesWeek, setResourcesWeek] = useState(null);
+  const [previewWeek, setPreviewWeek] = useState(null);
   const [copying, setCopying] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -118,9 +330,11 @@ function LabWeeks({ labId, labs }) {
               ['Status', (week) => <Status dot tone={week.published ? 'good' : 'neutral'}>{week.published ? 'Published' : 'Draft'}</Status>],
               ['Deadline (IST)', (week) => istTime(week.deadline)],
               ['Actions', (week) => <div className="academic-row">
-                <button type="button" className="btn-table-action" onClick={() => { setEditor({ week }); setCopying(null); setTracking(null); }}>Edit</button>
-                {week.published && <button type="button" className="btn-table-action" onClick={() => { setTracking(week.id); setEditor(null); setCopying(null); }}>Submissions</button>}
-                {targets.length > 0 && <button type="button" className="btn-table-action" onClick={() => { setCopying(week); setEditor(null); setTracking(null); }}>Copy</button>}
+                <button type="button" className="btn-table-action" onClick={() => { setPreviewWeek({ lab, week }); setEditor(null); setCopying(null); setTracking(null); setResourcesWeek(null); }}>View Lab</button>
+                <button type="button" className="btn-table-action" onClick={() => { setEditor({ week }); setCopying(null); setTracking(null); setResourcesWeek(null); setPreviewWeek(null); }}>Edit</button>
+                <button type="button" className="btn-table-action" onClick={() => { setResourcesWeek(week); setEditor(null); setCopying(null); setTracking(null); setPreviewWeek(null); }}>Resources</button>
+                {week.published && <button type="button" className="btn-table-action" onClick={() => { setTracking(week.id); setEditor(null); setCopying(null); setResourcesWeek(null); setPreviewWeek(null); }}>Submissions</button>}
+                {targets.length > 0 && <button type="button" className="btn-table-action" onClick={() => { setCopying(week); setEditor(null); setTracking(null); setResourcesWeek(null); setPreviewWeek(null); }}>Copy</button>}
               </div>],
             ]}
           />
@@ -146,6 +360,8 @@ function LabWeeks({ labId, labs }) {
         </div>}
       </>;
     }}</Resource>
+    {previewWeek && <StudentPreviewPanel key={previewWeek.week.id} lab={previewWeek.lab} week={previewWeek.week} onClose={() => setPreviewWeek(null)} />}
+    {resourcesWeek && <WeekResourcesPanel key={resourcesWeek.id} week={resourcesWeek} onClose={() => setResourcesWeek(null)} />}
     {tracking && <AcademicTracker key={tracking} workId={tracking} canReview onClose={() => setTracking(null)} />}
   </>;
 }

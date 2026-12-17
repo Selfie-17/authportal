@@ -115,6 +115,37 @@ public class AcademicWorkController {
         return download(work.workbook(actor(principal, auth), id));
     }
 
+    @GetMapping("/weeks/{id}/resources")
+    @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
+    public List<Map<String, Object>> resources(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id) {
+        return work.listResources(actor(principal, auth), id);
+    }
+
+    @PostMapping("/faculty/weeks/{id}/resources")
+    @PreAuthorize("hasRole('TEACHER')")
+    public List<Map<String, Object>> uploadResources(@AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable long id,
+            @RequestParam("files") List<MultipartFile> files,
+            @RequestParam(required = false) String resourceType,
+            @RequestParam(required = false) String displayName) throws IOException {
+        return work.uploadResources(principal.getUser(), id, files, resourceType, displayName);
+    }
+
+    @GetMapping("/resources/{resourceId}/download")
+    @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
+    public ResponseEntity<StreamingResponseBody> downloadResource(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long resourceId) {
+        return download(work.downloadResource(actor(principal, auth), resourceId));
+    }
+
+    @DeleteMapping("/faculty/resources/{resourceId}")
+    @PreAuthorize("hasRole('TEACHER')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteResource(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long resourceId) throws IOException {
+        work.deleteResource(principal.getUser(), resourceId);
+    }
+
     @GetMapping("/files/{id}")
     @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
     public ResponseEntity<StreamingResponseBody> file(@AuthenticationPrincipal CustomUserDetails principal,

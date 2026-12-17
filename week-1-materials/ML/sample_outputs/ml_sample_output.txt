@@ -1,0 +1,6 @@
+Loaded 8 samples (train=6, test=2)
+Learned model: score = 8.0857 * hours + 34.5333
+Train MSE: 0.4508
+Test  MSE: 11.1757
+Test sample hours=7.0 -> actual=89.0, predicted=91.13
+Test sample hours=8.0 -> actual=95.0, predicted=99.22

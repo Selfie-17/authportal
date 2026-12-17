@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
+import java.util.List;
 
 /**
  * OAuth2 success handler that initiates a secure one-time code exchange.
@@ -23,7 +24,7 @@ import java.io.IOException;
 @Component
 public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
-    private final String frontendUrl;
+    private final List<String> configuredOrigins;
     private final OAuth2ExchangeCodeStore exchangeCodeStore;
     private final CustomOAuth2UserService customOAuth2UserService;
 
@@ -32,7 +33,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             OAuth2ExchangeCodeStore exchangeCodeStore,
             CustomOAuth2UserService customOAuth2UserService
     ) {
-        this.frontendUrl = frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
+        this.configuredOrigins = OAuth2FrontendUrlResolver.parseOrigins(frontendUrl);
         this.exchangeCodeStore = exchangeCodeStore;
         this.customOAuth2UserService = customOAuth2UserService;
     }
@@ -43,6 +44,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             HttpServletResponse response,
             Authentication authentication
     ) throws IOException {
+        String frontendUrl = OAuth2FrontendUrlResolver.resolveFrontendUrl(request, configuredOrigins);
         String email;
         Object principal = authentication.getPrincipal();
 

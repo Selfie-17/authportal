@@ -52,6 +52,23 @@ public class AcademicWorkService {
     private final StorageService storage;
     private final SubmissionService legacySubmissions;
 
+    private static final long MAX_RESOURCE_BYTES = 25L * 1024 * 1024;
+    private static final Map<String, String> RESOURCE_MIME_TYPES = Map.ofEntries(
+            Map.entry(".pdf", "application/pdf"),
+            Map.entry(".c", "text/x-c"),
+            Map.entry(".h", "text/x-c-header"),
+            Map.entry(".html", "text/html"),
+            Map.entry(".css", "text/css"),
+            Map.entry(".js", "application/javascript"),
+            Map.entry(".py", "text/x-python"),
+            Map.entry(".txt", "text/plain"),
+            Map.entry(".md", "text/markdown"),
+            Map.entry(".zip", "application/zip")
+    );
+    private static final List<String> RESOURCE_TYPES = List.of(
+            "LAB_MANUAL", "SOURCE_CODE", "README", "SAMPLE_OUTPUT", "OTHER"
+    );
+
     public record WorkInput(int week, String title, String instructions, boolean requireCode, boolean requirePdf,
                             boolean allowLate, Long deadline, Integer version, boolean publish) {}
     public record ReviewInput(String feedback, BigDecimal marks) {}
@@ -303,6 +320,114 @@ public class AcademicWorkService {
         return new Download((String) row.get("storageKey"), (String) row.get("filename"));
     }
 
+    public List<Map<String, Object>> listResources(User actor, long workId) {
+        if (actor.getRole() == Role.STUDENT) studentWork(actor, workId);
+        else staffWork(actor, workId);
+        return jdbc.queryForList("""
+                SELECT id, work_id AS workId, display_name AS displayName, original_filename AS originalFilename,
+                       resource_type AS resourceType, mime_type AS mimeType, file_size AS fileSize,
+                       display_order AS displayOrder, created_at AS createdAt
+                FROM academic_work_resources
+                WHERE work_id = :work
+                ORDER BY display_order, id
+                """, Map.of("work", workId));
+    }
+
+    @Transactional(rollbackFor = IOException.class)
+    public List<Map<String, Object>> uploadResources(
+            User actor,
+            long workId,
+            List<MultipartFile> files,
+            String resourceType,
+            String displayName
+    ) throws IOException {
+        staffWork(actor, workId, true);
+        if (files == null || files.isEmpty()) {
+            throw new IllegalArgumentException("Choose at least one resource file to upload.");
+        }
+        String normalizedType = normalizeResourceType(resourceType);
+        Integer maxOrder = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(display_order), 0) FROM academic_work_resources WHERE work_id = :work",
+                Map.of("work", workId), Integer.class);
+        int order = maxOrder != null ? maxOrder : 0;
+
+        for (MultipartFile file : files) {
+            if (file == null || file.isEmpty() || file.getSize() > MAX_RESOURCE_BYTES) {
+                throw new IllegalArgumentException("Each resource file must be non-empty and up to 25 MB.");
+            }
+            String safeName = filename(file.getOriginalFilename());
+            String ext = extension(safeName);
+            String mimeType = RESOURCE_MIME_TYPES.get(ext);
+            if (mimeType == null) {
+                throw new IllegalArgumentException("Unsupported resource type: " + ext);
+            }
+            validateResourceBytes(file, ext);
+            String effectiveType = (resourceType == null || resourceType.isBlank())
+                    ? inferResourceType(safeName, ext)
+                    : normalizedType;
+            String effectiveDisplay = (files.size() == 1 && displayName != null && !displayName.isBlank())
+                    ? AcademicScope.required(displayName, 200)
+                    : safeName;
+            String storageKey = store(file, "resources");
+            order++;
+            try {
+                jdbc.update("""
+                        INSERT INTO academic_work_resources(
+                            work_id, display_name, original_filename, resource_type,
+                            storage_key, mime_type, file_size, display_order, created_by
+                        ) VALUES (
+                            :work, :displayName, :originalFilename, :resourceType,
+                            :storageKey, :mimeType, :fileSize, :displayOrder, :createdBy
+                        )
+                        """, Map.of(
+                        "work", workId,
+                        "displayName", effectiveDisplay,
+                        "originalFilename", safeName,
+                        "resourceType", effectiveType,
+                        "storageKey", storageKey,
+                        "mimeType", mimeType,
+                        "fileSize", file.getSize(),
+                        "displayOrder", order,
+                        "createdBy", actor.getId()
+                ));
+            } catch (DuplicateKeyException e) {
+                throw new UserAlreadyExistsException("A resource named '" + safeName + "' is already attached to this week.");
+            }
+        }
+        return listResources(actor, workId);
+    }
+
+    public Download downloadResource(User actor, long resourceId) {
+        var row = one("""
+                SELECT work_id AS workId, storage_key AS storageKey, original_filename AS filename
+                FROM academic_work_resources
+                WHERE id = :id
+                """, Map.of("id", resourceId));
+        long workId = number(row, "workId");
+        if (actor.getRole() == Role.STUDENT) studentWork(actor, workId);
+        else staffWork(actor, workId);
+        return new Download((String) row.get("storageKey"), (String) row.get("filename"));
+    }
+
+    @Transactional
+    public void deleteResource(User actor, long resourceId) throws IOException {
+        var row = one("""
+                SELECT work_id AS workId, storage_key AS storageKey
+                FROM academic_work_resources
+                WHERE id = :id
+                """, Map.of("id", resourceId));
+        long workId = number(row, "workId");
+        staffWork(actor, workId, true);
+        String storageKey = (String) row.get("storageKey");
+        jdbc.update("DELETE FROM academic_work_resources WHERE id = :id", Map.of("id", resourceId));
+        Integer remaining = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM academic_work_resources WHERE storage_key = :key",
+                Map.of("key", storageKey), Integer.class);
+        if (remaining != null && remaining == 0) {
+            storage.deleteFile(storageKey);
+        }
+    }
+
     public List<ZipFile> zip(User actor, long workId) {
         staffWork(actor, workId);
         return jdbc.query(LATEST_WEEK_HANDINS + """
@@ -397,6 +522,50 @@ public class AcademicWorkService {
     private static String filename(String original) {
         String value = AcademicScope.required(original, 200).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         return value.equals(".") || value.equals("..") ? "file" : value;
+    }
+
+    private static String extension(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot == name.length() - 1) {
+            throw new IllegalArgumentException("Resource filename must include a valid extension.");
+        }
+        return name.substring(dot).toLowerCase(Locale.ROOT);
+    }
+
+    private static String normalizeResourceType(String resourceType) {
+        if (resourceType == null || resourceType.isBlank()) {
+            return "OTHER";
+        }
+        String normalized = AcademicScope.code(resourceType, 30);
+        if (!RESOURCE_TYPES.contains(normalized)) {
+            throw new IllegalArgumentException("Invalid resource type: " + normalized);
+        }
+        return normalized;
+    }
+
+    private static String inferResourceType(String name, String ext) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (".pdf".equals(ext)) return "LAB_MANUAL";
+        if ("readme.md".equals(lower) || lower.startsWith("readme")) return "README";
+        if (lower.contains("sample") || lower.contains("output")) return "SAMPLE_OUTPUT";
+        if (List.of(".c", ".h", ".html", ".css", ".js", ".py").contains(ext)) return "SOURCE_CODE";
+        return "OTHER";
+    }
+
+    private static void validateResourceBytes(MultipartFile file, String ext) throws IOException {
+        byte[] head = file.getInputStream().readNBytes(16);
+        if (head.length >= 2 && head[0] == 'M' && head[1] == 'Z') {
+            throw new IllegalArgumentException("Executable files are not allowed.");
+        }
+        if (head.length >= 4 && head[0] == 0x7F && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') {
+            throw new IllegalArgumentException("Executable files are not allowed.");
+        }
+        if (".pdf".equals(ext) && (head.length < 5 || head[0] != '%' || head[1] != 'P' || head[2] != 'D' || head[3] != 'F' || head[4] != '-')) {
+            throw new IllegalArgumentException("Uploaded PDF resource must have a valid PDF signature.");
+        }
+        if (".zip".equals(ext) && (head.length < 2 || head[0] != 'P' || head[1] != 'K')) {
+            throw new IllegalArgumentException("Uploaded ZIP resource must be a valid ZIP archive.");
+        }
     }
 
     private static long number(Map<String, Object> row, String key) { return ((Number) row.get(key)).longValue(); }

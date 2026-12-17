@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Week 1 - Student Lab Registration</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="card">
+    <h1>RGUKT Web Technology Lab</h1>
+    <p class="subtitle">Week 1: Semantic HTML, CSS Layout &amp; Form Validation</p>
+    <form id="studentForm" novalidate>
+      <label for="studentId">Student ID</label>
+      <input id="studentId" name="studentId" type="text" placeholder="e.g. N230001" required />
+
+      <label for="fullName">Full Name</label>
+      <input id="fullName" name="fullName" type="text" placeholder="Enter your name" required />
+
+      <label for="email">Institutional Email</label>
+      <input id="email" name="email" type="email" placeholder="n230001@rguktn.ac.in" required />
+
+      <button type="submit">Validate &amp; Preview</button>
+    </form>
+    <div id="output" class="output" aria-live="polite"></div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

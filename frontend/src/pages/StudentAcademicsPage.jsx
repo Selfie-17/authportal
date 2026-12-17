@@ -45,6 +45,12 @@ function FileRequirementSlot({ id, label, accept, file, onSelect }) {
   );
 }
 
+function formatResourceSize(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function StudentWeek({ week, onSubmitted }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,6 +59,7 @@ function StudentWeek({ week, onSubmitted }) {
   const [codeFile, setCodeFile] = useState(null);
   const [pdfFile, setPdfFile] = useState(null);
   const [extraFiles, setExtraFiles] = useState([]);
+  const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`);
 
   const status = weekStatus(week);
   const pastDue = Date.now() > week.deadline;
@@ -122,6 +129,27 @@ function StudentWeek({ week, onSubmitted }) {
             <DownloadButton path={`${ACADEMIC_API}/weeks/${week.id}/workbook`} filename={week.workbookName}>
               Download Excel workbook
             </DownloadButton>
+          </div>
+        )}
+
+        {Array.isArray(resourcesResult.data) && resourcesResult.data.length > 0 && (
+          <div className="student-section-block" aria-label="Lab Resources / Download Materials">
+            <h3 className="student-block-label">Lab Resources / Download Materials</h3>
+            <div className="academic-stack" style={{ gap: '0.5rem' }}>
+              {resourcesResult.data.map((res) => (
+                <div key={res.id} className="student-resource-box">
+                  <div>
+                    <strong>{res.displayName}</strong>
+                    <p className="academic-muted" style={{ margin: '0.15rem 0 0' }}>
+                      {res.originalFilename} · {res.resourceType} · {formatResourceSize(res.fileSize)}
+                    </p>
+                  </div>
+                  <DownloadButton path={`${ACADEMIC_API}/resources/${res.id}/download`} filename={res.originalFilename}>
+                    Download
+                  </DownloadButton>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

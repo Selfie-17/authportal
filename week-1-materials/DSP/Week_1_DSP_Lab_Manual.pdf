@@ -1,0 +1,436 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 5945 >>
+stream
+0.10 0.22 0.44 rg
+50 740 495 58 re f
+BT /F2 15 Tf 1 1 1 rg
+1 0 0 1 64 774 Tm (Week 1 Lab Manual - Digital Signal Processing \(DSP\) Laboratory) Tj ET
+BT /F1 10 Tf 0.85 0.90 0.98 rg
+1 0 0 1 64 754 Tm (Experiment 1: Discrete-Time Signals, Sampling & Energy Analysis | E2 CSE & CSE AI & ML \(6 Sections\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 720 Tm (1. Subject & Lab Identification) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 715 m 545 715 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 701 Tm (Subject / Lab Title: Digital Signal Processing \(DSP\) Laboratory) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 687.5 Tm (Week Number: Week 1 | Experiment Number: Experiment 1) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 674.0 Tm (Experiment Title: Discrete-Time Signals, Sampling & Energy Analysis) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 660.5 Tm (Target Cohort: E2 CSE & CSE AI & ML \(6 Sections\)) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 637.0 Tm (2. Aim) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 632.0 m 545 632.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 618.0 Tm (To generate a discrete-time sinusoidal signal at a given sampling frequency, verify the) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 604.5 Tm (Nyquist criterion, and compute signal energy and mean.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 581.0 Tm (3. Learning Objectives) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 576.0 m 545 576.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 562.0 Tm (- Understand continuous-to-discrete sampling: x[n] = sin\(2 * pi * f * n / fs\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 547.0 Tm (- Apply the Nyquist sampling theorem \(fs > 2 * f_max\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 532.0 Tm (- Compute discrete signal energy E = sum\(x[n]^2\) and DC mean.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 511.0 Tm (4. Required Software & Tools) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 506.0 m 545 506.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 492.0 Tm (- GCC C Compiler \(gcc 11+\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 477.0 Tm (- Math Library \(-lm\)) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 462.0 Tm (- Linux/Terminal) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 441.0 Tm (5. Theory & Concept Explanation) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 436.0 m 545 436.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 422.0 Tm (A continuous sinusoid x\(t\) = sin\(2*pi*f*t\) sampled at rate fs yields x[n] =) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 408.5 Tm (sin\(2*pi*f*n/fs\). To avoid aliasing, fs must exceed 2*f \(Nyquist rate\). Total energy over N) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 395.0 Tm (samples is sum\(x[n]^2\).) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 371.5 Tm (6. Algorithm / Implementation Steps) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 366.5 m 545 366.5 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 352.5 Tm (- Set signal frequency f = 100 Hz and sampling frequency fs = 800 Hz.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 337.5 Tm (- Check Nyquist condition fs > 2 * f.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 322.5 Tm (- Generate 16 samples x[n], accumulating energy and sum.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 307.5 Tm (- Print sample table, total energy, and mean value.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 286.5 Tm (7. Source Code / Practical Implementation) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 281.5 m 545 281.5 l S
+0.96 0.97 0.98 rg
+50 265.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 267.5 Tm (#include <math.h>) Tj ET
+0.96 0.97 0.98 rg
+50 255.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 257.0 Tm (#include <stdio.h>) Tj ET
+0.96 0.97 0.98 rg
+50 244.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 246.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 234.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 236.0 Tm (#define PI 3.14159265358979323846) Tj ET
+0.96 0.97 0.98 rg
+50 223.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 225.5 Tm (#define SAMPLES 16) Tj ET
+0.96 0.97 0.98 rg
+50 213.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 215.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 202.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 204.5 Tm (int main\(void\) {) Tj ET
+0.96 0.97 0.98 rg
+50 192.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 194.0 Tm (    double freq_hz = 100.0;) Tj ET
+0.96 0.97 0.98 rg
+50 181.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 183.5 Tm (    double fs_hz = 800.0; /* Nyquist rate for 100 Hz is 200 Hz */) Tj ET
+0.96 0.97 0.98 rg
+50 171.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 173.0 Tm (    double x[SAMPLES];) Tj ET
+0.96 0.97 0.98 rg
+50 160.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 162.5 Tm (    double energy = 0.0;) Tj ET
+0.96 0.97 0.98 rg
+50 150.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 152.0 Tm (    double sum = 0.0;) Tj ET
+0.96 0.97 0.98 rg
+50 139.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 141.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 129.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 131.0 Tm (    if \(fs_hz <= 2.0 * freq_hz\) {) Tj ET
+0.96 0.97 0.98 rg
+50 118.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 120.5 Tm (        fprintf\(stderr, "Warning: Sampling rate %.1f Hz violates Nyquist) Tj ET
+0.96 0.97 0.98 rg
+50 108.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 110.0 Tm (criterion.\\n", fs_hz\);) Tj ET
+0.96 0.97 0.98 rg
+50 97.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 99.5 Tm (    }) Tj ET
+0.96 0.97 0.98 rg
+50 87.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 89.0 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 76.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 78.5 Tm (    printf\("n\\tt \(ms\)\\tx[n] = sin\(2*pi*f*n/fs\)\\n"\);) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 1 of 3) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 6909 >>
+stream
+0.85 0.88 0.92 RG 0.7 w
+50 805 m 545 805 l S
+BT /F2 8.5 Tf 0.40 0.45 0.53 rg
+1 0 0 1 50 812 Tm (Week 1 Lab Manual - Digital Signal Processing \(DSP\) Laboratory) Tj ET
+0.96 0.97 0.98 rg
+50 783 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 785 Tm (    for \(int n = 0; n < SAMPLES; n++\) {) Tj ET
+0.96 0.97 0.98 rg
+50 772.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 774.5 Tm (        double t = \(double\)n / fs_hz;) Tj ET
+0.96 0.97 0.98 rg
+50 762.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 764.0 Tm (        x[n] = sin\(2.0 * PI * freq_hz * t\);) Tj ET
+0.96 0.97 0.98 rg
+50 751.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 753.5 Tm (        energy += x[n] * x[n];) Tj ET
+0.96 0.97 0.98 rg
+50 741.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 743.0 Tm (        sum += x[n];) Tj ET
+0.96 0.97 0.98 rg
+50 730.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 732.5 Tm (        printf\("%2d\\t%.3f\\t% .6f\\n", n, t * 1000.0, x[n]\);) Tj ET
+0.96 0.97 0.98 rg
+50 720.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 722.0 Tm (    }) Tj ET
+0.96 0.97 0.98 rg
+50 709.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 711.5 Tm () Tj ET
+0.96 0.97 0.98 rg
+50 699.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 701.0 Tm (    printf\("Total signal energy E = %.6f\\n", energy\);) Tj ET
+0.96 0.97 0.98 rg
+50 688.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 690.5 Tm (    printf\("Signal mean = %.6f\\n", sum / SAMPLES\);) Tj ET
+0.96 0.97 0.98 rg
+50 678.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 680.0 Tm (    return 0;) Tj ET
+0.96 0.97 0.98 rg
+50 667.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 669.5 Tm (}) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 647.0 Tm (8. Explanation of Important Code Sections) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 642.0 m 545 642.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 628.0 Tm (- Nyquist check warns if fs_hz <= 2.0 * freq_hz.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 613.0 Tm (- Loop computes t = n / fs_hz and x[n] = sin\(2 * PI * freq_hz * t\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 598.0 Tm (- Accumulates energy and mean across exactly SAMPLES=16 points.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 577.0 Tm (9. Sample Input & Expected Output) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 572.0 m 545 572.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 558.0 Tm (Sample Input:) Tj ET
+0.96 0.97 0.98 rg
+50 538.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 540.5 Tm (f = 100.0 Hz, fs = 800.0 Hz, N = 16 samples \(2 complete cycles\).) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 524.0 Tm (Expected Output:) Tj ET
+0.96 0.97 0.98 rg
+50 504.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 506.5 Tm (n       t \(ms\)  x[n] = sin\(2*pi*f*n/fs\)) Tj ET
+0.96 0.97 0.98 rg
+50 494.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 496.0 Tm ( 0      0.000    0.000000) Tj ET
+0.96 0.97 0.98 rg
+50 483.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 485.5 Tm ( 1      1.250    0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 473.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 475.0 Tm ( 2      2.500    1.000000) Tj ET
+0.96 0.97 0.98 rg
+50 462.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 464.5 Tm ( 3      3.750    0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 452.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 454.0 Tm ( 4      5.000    0.000000) Tj ET
+0.96 0.97 0.98 rg
+50 441.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 443.5 Tm ( 5      6.250   -0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 431.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 433.0 Tm ( 6      7.500   -1.000000) Tj ET
+0.96 0.97 0.98 rg
+50 420.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 422.5 Tm ( 7      8.750   -0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 410.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 412.0 Tm ( 8      10.000  -0.000000) Tj ET
+0.96 0.97 0.98 rg
+50 399.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 401.5 Tm ( 9      11.250   0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 389.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 391.0 Tm (10      12.500   1.000000) Tj ET
+0.96 0.97 0.98 rg
+50 378.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 380.5 Tm (11      13.750   0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 368.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 370.0 Tm (12      15.000   0.000000) Tj ET
+0.96 0.97 0.98 rg
+50 357.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 359.5 Tm (13      16.250  -0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 347.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 349.0 Tm (14      17.500  -1.000000) Tj ET
+0.96 0.97 0.98 rg
+50 336.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 338.5 Tm (15      18.750  -0.707107) Tj ET
+0.96 0.97 0.98 rg
+50 326.0 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 328.0 Tm (Total signal energy E = 8.000000) Tj ET
+0.96 0.97 0.98 rg
+50 315.5 495 11.5 re f
+BT /F3 8.2 Tf 0.12 0.16 0.22 rg
+1 0 0 1 56 317.5 Tm (Signal mean = -0.000000) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 295.0 Tm (10. Step-by-Step Execution Instructions) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 290.0 m 545 290.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 276.0 Tm (- Open terminal in week-1-materials/DSP/source/) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 261.0 Tm (- Compile: gcc -Wall -Wextra -std=c11 week1_dsp_signals.c -lm -o week1_dsp_signals) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 246.0 Tm (- Execute: ./week1_dsp_signals) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 225.0 Tm (11. Test Cases & Expected Observations) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 220.0 m 545 220.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 206.0 Tm (- TC1: f=100 Hz, fs=800 Hz -> 8 samples/cycle, 2 full cycles in 16 samples, mean ~ 0.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 191.0 Tm (- TC2: Energy over 2 full cycles of unit sine = N/2 = 8.000000.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 176.0 Tm (- TC3: Setting fs=150 Hz triggers Nyquist aliasing warning.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 161.0 Tm (Expected Observations: Over an integer number of periods, the sine mean approaches 0.0 and) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 147.5 Tm (total energy equals N/2 = 8.0.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 124.0 Tm (12. Common Errors & Troubleshooting) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 119.0 m 545 119.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 105.0 Tm (- Forgetting -lm when linking gcc: sin\(\) requires the math library.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 90.0 Tm (- Integer division n / fs_hz: cast n to double before dividing.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 2 of 3) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 2121 >>
+stream
+0.85 0.88 0.92 RG 0.7 w
+50 805 m 545 805 l S
+BT /F2 8.5 Tf 0.40 0.45 0.53 rg
+1 0 0 1 50 812 Tm (Week 1 Lab Manual - Digital Signal Processing \(DSP\) Laboratory) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 785 Tm (13. Conclusion) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 780 m 545 780 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 766 Tm (Discrete sinusoidal generation, Nyquist validation, and energy computation were executed and) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 50 752.5 Tm (verified.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 729.0 Tm (14. Viva-Voce Questions) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 724.0 m 545 724.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 710.0 Tm (- State the Nyquist-Shannon sampling theorem.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 695.0 Tm (- What is aliasing and how can it be prevented?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 680.0 Tm (- Define discrete-time signal energy.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 665.0 Tm (- Why is the mean of a pure sinusoid over integer periods zero?) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 650.0 Tm (- What happens to normalized frequency when fs doubles?) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 629.0 Tm (15. Practice Exercises) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 624.0 m 545 624.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 610.0 Tm (- Generate a cosine wave and verify its energy matches N/2.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 595.0 Tm (- Add a second frequency component \(200 Hz\) and observe the composite waveform.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 580.0 Tm (- Test aliasing by setting freq_hz = 700 Hz with fs_hz = 800 Hz.) Tj ET
+BT /F2 11.5 Tf 0.09 0.20 0.40 rg
+1 0 0 1 50 559.0 Tm (16. References) Tj ET
+0.80 0.84 0.90 RG 0.6 w
+50 554.0 m 545 554.0 l S
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 540.0 Tm (- Oppenheim & Schafer, Discrete-Time Signal Processing.) Tj ET
+BT /F1 9.5 Tf 0.15 0.18 0.24 rg
+1 0 0 1 58 525.0 Tm (- RGUKT DSP Lab Curriculum ? Week 1.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 277 30 Tm (Page 3 of 3) Tj ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000198 00000 n 
+0000000273 00000 n 
+0000000341 00000 n 
+0000000487 00000 n 
+0000006484 00000 n 
+0000006630 00000 n 
+0000013591 00000 n 
+0000013739 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+15913
+%%EOF

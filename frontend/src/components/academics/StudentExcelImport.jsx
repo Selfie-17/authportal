@@ -21,6 +21,11 @@ export default function StudentExcelImport({ base, years = [], onImported }) {
     setMessage('');
     setSkipped([]);
     const form = new FormData(event.currentTarget);
+    const branchMode = form.get('branchMode');
+    if (base && branchMode === 'workbook') {
+      form.append('useWorkbookBranch', 'true');
+    }
+    form.delete('branchMode');
     const confirming = event.nativeEvent.submitter?.value === 'confirm';
     if (confirming && preview) form.append('fingerprint', preview.fingerprint);
     try {
@@ -52,6 +57,10 @@ export default function StudentExcelImport({ base, years = [], onImported }) {
       <div className="academic-row">
         <Field label="Excel workbook"><input type="file" name="workbook" accept=".xlsx" required disabled={busy} /></Field>
         {base ? <>
+          <Field label="Default branch"><select className="form-select" name="branchMode" defaultValue="workbook">
+            <option value="workbook">Use workbook branch</option>
+            <option value="selected">Selected branch only</option>
+          </select></Field>
           <Field label="Default year"><select className="form-select" name="year" defaultValue="">
             <option value="">Use workbook year</option>
             {years.map((year) => <option key={year} value={year}>{year}</option>)}

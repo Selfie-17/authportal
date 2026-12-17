@@ -1,0 +1,5 @@
+Student[ID=N240001, Name=Ananya, Marks=86.50, Grade=B]
+Student[ID=N240002, Name=Karthik, Marks=72.00, Grade=C]
+Updated N240002 marks successfully:
+Student[ID=N240002, Name=Karthik, Marks=91.50, Grade=A]
+Encapsulation guard passed: invalid marks 145.00 rejected.

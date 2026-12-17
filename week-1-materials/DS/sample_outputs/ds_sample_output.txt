@@ -1,0 +1,4 @@
+Initial array (size=5): [10, 20, 30, 40, 50]
+After inserting 25 at index 2 (size=6): [10, 20, 25, 30, 40, 50]
+Deleted 40 from index 4 (size=5): [10, 20, 25, 30, 50]
+Boundary check passed: invalid index 99 rejected.

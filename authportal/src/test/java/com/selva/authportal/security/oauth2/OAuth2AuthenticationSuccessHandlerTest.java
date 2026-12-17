@@ -39,4 +39,32 @@ class OAuth2AuthenticationSuccessHandlerTest {
         assertThat(codeStore.consumeCode(code)).isEmpty();
         verifyNoInteractions(userService);
     }
+
+    @Test
+    void shouldResolveMatchingOriginFromMultipleConfiguredFrontendUrls() throws Exception {
+        var userService = mock(CustomOAuth2UserService.class);
+        var codeStore = new OAuth2ExchangeCodeStore();
+        var handler = new OAuth2AuthenticationSuccessHandler(
+                "https://arrive-zen-ethanol.ngrok-free.dev,http://localhost:5173,http://localhost",
+                codeStore,
+                userService
+        );
+        var oidcUser = mock(OidcUser.class);
+        var authentication = mock(Authentication.class);
+        when(authentication.getPrincipal()).thenReturn(oidcUser);
+        when(oidcUser.getEmail()).thenReturn("n210001@rguktn.ac.in");
+        when(oidcUser.getAttribute("email_verified")).thenReturn(true);
+
+        var request = new MockHttpServletRequest();
+        request.setScheme("https");
+        request.setServerName("arrive-zen-ethanol.ngrok-free.dev");
+        request.setServerPort(443);
+
+        var response = new MockHttpServletResponse();
+        handler.onAuthenticationSuccess(request, response, authentication);
+
+        assertThat(response.getStatus()).isEqualTo(302);
+        assertThat(response.getRedirectedUrl())
+                .startsWith("https://arrive-zen-ethanol.ngrok-free.dev/oauth2/callback?code=");
+    }
 }

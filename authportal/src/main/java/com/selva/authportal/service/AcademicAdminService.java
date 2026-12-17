@@ -44,7 +44,11 @@ public class AcademicAdminService {
     private record ImportPlan(Preview preview, Map<String, RosterState> previous) {}
     private record ImportSection(AcademicScope scope, String year, String section) {}
 
-    public record ImportTarget(int sessionYear, int semester, String branch) {
+    public record ImportTarget(int sessionYear, int semester, String branch, boolean strictBranch) {
+        public ImportTarget(int sessionYear, int semester, String branch) {
+            this(sessionYear, semester, branch, true);
+        }
+
         public ImportTarget {
             if (sessionYear < 2000 || sessionYear > 2100 || semester < 1 || semester > 2) {
                 throw new IllegalArgumentException("Choose a valid academic session and semester.");
@@ -359,7 +363,7 @@ public class AcademicAdminService {
                 }
                 if (branch.isBlank()) throw new IllegalArgumentException("Enter a Branch for this row.");
                 var scope = new AcademicScope(target.sessionYear(), target.semester(), branch);
-                if (!target.branch().isBlank() && !target.branch().equals(scope.branch())) {
+                if (target.strictBranch() && !target.branch().isBlank() && !target.branch().equals(scope.branch())) {
                     throw new IllegalArgumentException("The row branch must match the selected branch.");
                 }
                 branch = scope.branch();
