@@ -3,7 +3,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
 <style>
 /* Layout: Medium-style three columns. Left nav (home + 4 tracks), centre reading column/feed, quiet right rail. */
 :root{
@@ -270,6 +270,89 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   .form .row{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+/* ---------- Theme Toggle Button ---------- */
+.style-toggle-btn{
+  display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;
+  border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--fg);
+  font:600 13px/1 var(--sans);cursor:pointer;white-space:nowrap;
+  transition:border-color 150ms ease,background-color 150ms ease,transform 150ms ease;
+}
+.style-toggle-btn:hover{border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}
+
+/* ---------- AuthPortal Website Design System Theme ---------- */
+:root[data-style="portal"]{
+  --bg:#FFFFFF;
+  --fg:#0F172A;
+  --muted:#64748B;
+  --rule:#E2E8F0;
+  --soft:#F8FAFC;
+  --accent:#2563EB;
+  --day:#16A34A;
+  --cram:#D97706;
+  --empty:#E2E8F0;
+  --soft2:#EFF6FF;
+  --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --serif:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  color-scheme:light;
+}
+:root[data-style="portal"] body{
+  background-color:#F8FAFC;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(59,130,246,0.06) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(99,102,241,0.06) 0px, transparent 50%);
+  background-attachment:fixed;
+  color:#0F172A;
+  font-family:var(--sans);
+}
+:root[data-style="portal"] header.top{
+  background:rgba(255,255,255,0.92);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid #E2E8F0;
+}
+:root[data-style="portal"] .brand{
+  color:#0F172A;
+  font-weight:700;
+  letter-spacing:-0.02em;
+}
+:root[data-style="portal"] .brand::before{
+  content:"";
+  display:inline-block;
+  width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:middle;
+  background:linear-gradient(135deg,#3B82F6 0%,#6366F1 100%);
+}
+:root[data-style="portal"] .search{
+  background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;
+}
+:root[data-style="portal"] .search:focus-within{
+  background:#FFFFFF;border-color:#3B82F6;box-shadow:0 0 0 3px rgba(59,130,246,0.15);
+}
+:root[data-style="portal"] .style-toggle-btn{
+  background:#FFFFFF;border:1px solid #CBD5E1;color:#334155;
+}
+:root[data-style="portal"] .style-toggle-btn:hover{
+  background:#EFF6FF;border-color:#3B82F6;color:#1D4ED8;
+}
+:root[data-style="portal"] .side-in a.on,
+:root[data-style="portal"] .nav-item.on{
+  background:#EFF6FF;color:#1D4ED8;font-weight:600;border-radius:10px;
+}
+:root[data-style="portal"] .card,
+:root[data-style="portal"] .post,
+:root[data-style="portal"] .cal,
+:root[data-style="portal"] .stat,
+:root[data-style="portal"] .box{
+  background:#FFFFFF;
+  border:1px solid #E2E8F0;
+  border-radius:14px;
+  box-shadow:0 4px 6px -1px rgba(15,23,42,0.04),0 2px 4px -2px rgba(15,23,42,0.03);
+}
+:root[data-style="portal"] button.primary,
+:root[data-style="portal"] .btn-primary,
+:root[data-style="portal"] .pill.on{
+  background:linear-gradient(135deg,#3B82F6 0%,#2563EB 100%);
+  color:#FFFFFF;border-color:#2563EB;border-radius:8px;
+}
 </style>
 
 <header class="top">
@@ -280,6 +363,10 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
       <input id="q" type="search" placeholder="Search roles and posts" autocomplete="off">
     </label>
     <div class="top-right">
+      <button type="button" class="style-toggle-btn" id="style-toggle" aria-label="Switch Career Compass theme">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <span id="style-toggle-label">Original Theme</span>
+      </button>
       <a class="write" id="write-link" href="#write" hidden>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>Write
       </a>
@@ -1254,6 +1341,35 @@ window.addEventListener("hashchange",function(){ shown=10; render(); window.scro
 document.getElementById("q").addEventListener("input",function(e){ query=e.target.value.trim().toLowerCase(); shown=10; if(route()!=="home"&&route()!=="ads"&&!TRACKS[route()]) location.hash="#home"; else render(); });
 
 render();
+
+/* ---------- Theme Toggle (AuthPortal vs Original) ---------- */
+(function initStyleToggle(){
+  var key = "cc_style_mode";
+  var btn = document.getElementById("style-toggle");
+  var lbl = document.getElementById("style-toggle-label");
+  function apply(mode){
+    var m = (mode === "original") ? "original" : "portal";
+    if(m === "portal"){
+      document.documentElement.setAttribute("data-style", "portal");
+      if(lbl) lbl.textContent = "Original Theme";
+      if(btn) btn.title = "Switch to Original Theme";
+    } else {
+      document.documentElement.removeAttribute("data-style");
+      if(lbl) lbl.textContent = "Portal Theme";
+      if(btn) btn.title = "Switch to AuthPortal Website Theme";
+    }
+    try{ localStorage.setItem(key, m); }catch(e){}
+  }
+  var saved = "portal";
+  try{ saved = localStorage.getItem(key) || "portal"; }catch(e){}
+  apply(saved);
+  if(btn){
+    btn.addEventListener("click", function(){
+      var cur = document.documentElement.getAttribute("data-style") === "portal" ? "portal" : "original";
+      apply(cur === "portal" ? "original" : "portal");
+    });
+  }
+})();
 
 /* ---------- Capabilities ---------- */
 (async function(){
