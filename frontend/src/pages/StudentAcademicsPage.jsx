@@ -167,7 +167,7 @@ function StudentWeek({ week, onSubmitted }) {
                   {needsCode && needsPdf
                     ? 'Attach both required files below to enable submission.'
                     : needsCode
-                      ? 'Attach your C source file (.c) to submit.'
+                      ? 'Attach your code file to submit.'
                       : needsPdf
                         ? 'Attach your PDF report (.pdf) to submit.'
                         : 'Attach your assignment file(s) below.'}
@@ -180,8 +180,8 @@ function StudentWeek({ week, onSubmitted }) {
                 {needsCode && (
                   <FileRequirementSlot
                     id={`week-${week.id}-code`}
-                    label="C source (.c)"
-                    accept=".c"
+                    label="Code file"
+                    accept=".c,.h,.cpp,.py,.java,.js,.html,.css,.sql,.zip"
                     file={codeFile}
                     onSelect={setCodeFile}
                   />
@@ -202,7 +202,7 @@ function StudentWeek({ week, onSubmitted }) {
                   type="file"
                   name="files"
                   multiple
-                  accept=".c,.pdf"
+                  accept=".c,.h,.cpp,.py,.java,.js,.html,.css,.sql,.zip,.pdf"
                   required
                   onChange={(event) => setExtraFiles(Array.from(event.target.files || []))}
                 />

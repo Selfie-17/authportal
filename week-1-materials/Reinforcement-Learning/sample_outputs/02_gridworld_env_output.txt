@@ -1,0 +1,20 @@
+Initial Gridworld Layout (A=Agent, G=Goal, X=Hazard, #=Wall):
+| A | . | . | . |
+| . | # | . | X |
+| . | . | . | . |
+| . | . | . | G |
+
+Executing sample trajectory:
+Step 1: Action=RIGHT -> State=(0, 1), Reward= -0.1, Done=False
+Step 2: Action=RIGHT -> State=(0, 2), Reward= -0.1, Done=False
+Step 3: Action=DOWN  -> State=(1, 2), Reward= -0.1, Done=False
+Step 4: Action=DOWN  -> State=(2, 2), Reward= -0.1, Done=False
+Step 5: Action=DOWN  -> State=(3, 2), Reward= -0.1, Done=False
+Step 6: Action=RIGHT -> State=(3, 3), Reward=+10.0, Done=True
+
+Final Gridworld State:
+| . | . | . | . |
+| . | # | . | X |
+| . | . | . | . |
+| . | . | . | A |
+Total Trajectory Reward: +9.50

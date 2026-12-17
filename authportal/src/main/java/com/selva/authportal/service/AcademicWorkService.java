@@ -69,6 +69,12 @@ public class AcademicWorkService {
             "LAB_MANUAL", "SOURCE_CODE", "README", "SAMPLE_OUTPUT", "OTHER"
     );
 
+    private static final List<String> CODE_HANDIN_EXTENSIONS = List.of(
+            ".c", ".h", ".cpp", ".cc", ".py", ".java", ".js", ".jsx", ".ts", ".tsx", ".html", ".css", ".sql", ".zip"
+    );
+    private static final long MAX_HANDIN_BYTES = 20L * 1024 * 1024;
+    private static final int MAX_HANDIN_FILES = 20;
+
     public record WorkInput(int week, String title, String instructions, boolean requireCode, boolean requirePdf,
                             boolean allowLate, Long deadline, Integer version, boolean publish) {}
     public record ReviewInput(String feedback, BigDecimal marks) {}
@@ -228,7 +234,7 @@ public class AcademicWorkService {
     @Transactional(rollbackFor = IOException.class)
     public long submit(User actor, long workId, List<MultipartFile> files) throws IOException {
         studentWork(actor, workId);
-        legacySubmissions.validateFiles(files);
+        validateHandinFiles(files);
         var names = files.stream().map(file -> filename(file.getOriginalFilename())).toList();
         var keys = new java.util.ArrayList<String>();
         for (MultipartFile file : files) keys.add(store(file, "handins"));
@@ -241,7 +247,7 @@ public class AcademicWorkService {
         long now = System.currentTimeMillis();
         boolean late = now > number(work, "deadline");
         if (late && !enabled(work, "allowLate")) throw new IllegalArgumentException("The deadline has passed.");
-        if ((enabled(work, "requireCode") && !hasExtension(names, ".c"))
+        if ((enabled(work, "requireCode") && !hasCodeExtension(names))
                 || (enabled(work, "requirePdf") && !hasExtension(names, ".pdf"))) {
             throw new IllegalArgumentException("Upload all required file types for this week.");
         }
@@ -566,6 +572,32 @@ public class AcademicWorkService {
         if (".zip".equals(ext) && (head.length < 2 || head[0] != 'P' || head[1] != 'K')) {
             throw new IllegalArgumentException("Uploaded ZIP resource must be a valid ZIP archive.");
         }
+    }
+
+    private static void validateHandinFiles(List<MultipartFile> files) throws IOException {
+        if (files == null || files.isEmpty()) {
+            throw new IllegalArgumentException("Attach at least one file to submit.");
+        }
+        if (files.size() > MAX_HANDIN_FILES) {
+            throw new IllegalArgumentException("Upload up to " + MAX_HANDIN_FILES + " files per submission.");
+        }
+        for (MultipartFile file : files) {
+            if (file == null || file.isEmpty() || file.getSize() > MAX_HANDIN_BYTES) {
+                throw new IllegalArgumentException("Each submitted file must be non-empty and up to 20 MB.");
+            }
+            String ext = extension(filename(file.getOriginalFilename()));
+            if (!".pdf".equals(ext) && !CODE_HANDIN_EXTENSIONS.contains(ext)) {
+                throw new IllegalArgumentException("Unsupported submission file type: " + ext);
+            }
+            validateResourceBytes(file, ext);
+        }
+    }
+
+    private static boolean hasCodeExtension(List<String> names) {
+        return names.stream().anyMatch(name -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            return CODE_HANDIN_EXTENSIONS.stream().anyMatch(lower::endsWith);
+        });
     }
 
     private static long number(Map<String, Object> row, String key) { return ((Number) row.get(key)).longValue(); }

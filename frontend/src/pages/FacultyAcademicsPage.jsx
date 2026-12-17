@@ -94,9 +94,9 @@ function StudentPreviewPanel({ lab, week, onClose }) {
               <h3 className="student-upload-title">Upload Lab Files (Student Submission Preview)</h3>
               <p className="student-upload-subtitle">
                 {needsCode && needsPdf
-                  ? 'Students must attach both C source (.c) and PDF report (.pdf) to submit.'
+                  ? 'Students must attach both code file(s) and PDF report (.pdf) to submit.'
                   : needsCode
-                    ? 'Students must attach a C source file (.c) to submit.'
+                    ? 'Students must attach code file(s) to submit.'
                     : needsPdf
                       ? 'Students must attach a PDF report (.pdf) to submit.'
                       : 'Students can attach assignment files.'}
@@ -262,7 +262,7 @@ function WeekEditor({ lab, week, onFinish }) {
         <input name="workbook" type="file" accept=".xlsx" />
       </Field>
       <div className="academic-checks">
-        <label><input name="code" type="checkbox" defaultChecked={week ? Boolean(week.requireCode) : true} />Require C code</label>
+        <label><input name="code" type="checkbox" defaultChecked={week ? Boolean(week.requireCode) : true} />Require code files</label>
         <label><input name="pdf" type="checkbox" defaultChecked={week ? Boolean(week.requirePdf) : true} />Require PDF</label>
         <label><input name="late" type="checkbox" defaultChecked={Boolean(week?.allowLate)} />Accept late work</label>
       </div>
