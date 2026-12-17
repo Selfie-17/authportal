@@ -23,6 +23,8 @@ const EmailReportsPage = lazy(() => import('./pages/EmailReportsPage'));
 const EmailTestsPage = lazy(() => import('./pages/EmailTestsPage'));
 const OAuthCallbackPage = lazy(() => import('./pages/OAuthCallbackPage'));
 const GmailOAuthCallbackPage = lazy(() => import('./pages/GmailOAuthCallbackPage'));
+const OnlineCompilerPage = lazy(() => import('./pages/OnlineCompilerPage'));
+const AdminCodingAnalyticsPage = lazy(() => import('./pages/AdminCodingAnalyticsPage'));
 
 /**
  * Lightweight accessible page fallback during route transitions.
@@ -193,6 +195,8 @@ export default function App() {
 
           {/* Catch-all fallback */}
           <Route path="/admin/academics" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAcademicsPage /></ProtectedRoute>} />
+          <Route path="/admin/coding-analytics" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminCodingAnalyticsPage /></ProtectedRoute>} />
+          <Route path="/compiler" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}><OnlineCompilerPage /></ProtectedRoute>} />
           <Route path="/teacher/labs" element={<ProtectedRoute allowedRoles={['TEACHER']}><FacultyAcademicsPage /></ProtectedRoute>} />
           <Route path="/student/labs" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,0 +1,487 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import Navbar from '../components/Navbar';
+import { adminCodingAnalyticsService } from '../services/codingAnalyticsService';
+import '../styles/portal.css';
+import '../styles/compiler.css';
+
+function formatDuration(ms) {
+  if (ms == null) return '—';
+  const totalSec = Math.floor(ms / 1000);
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return min > 0 ? `${min}m ${sec}s` : `${sec}s`;
+}
+
+function formatTs(ts) {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleString();
+}
+
+function formatTimeOnly(ts) {
+  if (!ts) return '--:--:--';
+  return new Date(ts).toLocaleTimeString();
+}
+
+function computeLineDiff(beforeText, afterText) {
+  const a = (beforeText || '').split('\n');
+  const b = (afterText || '').split('\n');
+  const aSet = new Set(a);
+  const bSet = new Set(b);
+  return {
+    beforeLines: a.map((line) => ({ line, removed: !bSet.has(line) })),
+    afterLines: b.map((line) => ({ line, added: !aSet.has(line) })),
+  };
+}
+
+export default function AdminCodingAnalyticsPage() {
+  const [filters, setFilters] = useState({
+    studentId: '',
+    studentName: '',
+    language: 'ALL',
+    status: 'ALL',
+  });
+  const [overview, setOverview] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const [snapIndex, setSnapIndex] = useState(0);
+  const [beforeSnap, setBeforeSnap] = useState(null);
+  const [afterSnap, setAfterSnap] = useState(null);
+  const [diffFile, setDiffFile] = useState('');
+  const [playing, setPlaying] = useState(false);
+
+  const loadOverview = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await adminCodingAnalyticsService.getOverview(filters);
+      setOverview(data);
+    } catch (err) {
+      setError(err.message || 'Failed to load coding analytics.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadOverview();
+  }, []);
+
+  const openSession = async (sessionId) => {
+    setSelectedSessionId(sessionId);
+    setDetailLoading(true);
+    setPlaying(false);
+    try {
+      const data = await adminCodingAnalyticsService.getSessionDetail(sessionId);
+      setDetail(data);
+      setSnapIndex(Math.max(0, (data.snapshots?.length || 1) - 1));
+    } catch (err) {
+      setError(err.message || 'Failed to load session details.');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  // Load before/after snapshots for the Code Evolution Viewer
+  useEffect(() => {
+    const snaps = detail?.snapshots || [];
+    if (!selectedSessionId || snaps.length === 0) {
+      setBeforeSnap(null);
+      setAfterSnap(null);
+      return;
+    }
+    const idx = Math.min(snapIndex, snaps.length - 1);
+    const afterMeta = snaps[idx];
+    const beforeMeta = idx > 0 ? snaps[idx - 1] : null;
+
+    let cancelled = false;
+    Promise.all([
+      beforeMeta ? adminCodingAnalyticsService.getSnapshot(selectedSessionId, beforeMeta.snapshotSeq) : Promise.resolve(null),
+      adminCodingAnalyticsService.getSnapshot(selectedSessionId, afterMeta.snapshotSeq),
+    ])
+      .then(([b, a]) => {
+        if (cancelled) return;
+        setBeforeSnap(b);
+        setAfterSnap(a);
+        const firstPath = a?.activeFile || a?.files?.[0]?.path || '';
+        setDiffFile((prev) => (a?.files?.some((f) => f.path === prev) ? prev : firstPath));
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSessionId, detail, snapIndex]);
+
+  // Snapshot playback timer
+  useEffect(() => {
+    const snaps = detail?.snapshots || [];
+    if (!playing || snaps.length <= 1) return undefined;
+    const t = setInterval(() => {
+      setSnapIndex((prev) => {
+        if (prev + 1 >= snaps.length) {
+          setPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 1200);
+    return () => clearInterval(t);
+  }, [playing, detail]);
+
+  const diffData = useMemo(() => {
+    const beforeContent = beforeSnap?.files?.find((f) => f.path === diffFile)?.content || '';
+    const afterContent = afterSnap?.files?.find((f) => f.path === diffFile)?.content || '';
+    return computeLineDiff(beforeContent, afterContent);
+  }, [beforeSnap, afterSnap, diffFile]);
+
+  return (
+    <div className="portal-layout">
+      <Navbar />
+
+      <main className="portal-container" style={{ maxWidth: 1400, margin: '0 auto', padding: '24px 20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+          <div>
+            <h1 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800, color: '#0F172A' }}>
+              Coding Behaviour Analytics
+            </h1>
+            <p style={{ margin: '4px 0 0', color: '#64748B', fontSize: '0.9rem' }}>
+              ADMIN-only educational coding process, compilation diagnostics, and code evolution viewer.
+            </p>
+          </div>
+          <button type="button" className="ide-btn" onClick={loadOverview}>
+            Refresh
+          </button>
+        </div>
+
+        {error && (
+          <div className="alert-error" style={{ marginBottom: 16 }}>
+            {error}
+          </div>
+        )}
+
+        {/* Overview KPIs */}
+        {overview && (
+          <section className="ca-grid-kpi" aria-label="Analytics Overview">
+            <div className="ca-kpi">
+              <span>Total Sessions</span>
+              <strong>{overview.totalSessions}</strong>
+            </div>
+            <div className="ca-kpi">
+              <span>Active Students</span>
+              <strong>{overview.totalStudents}</strong>
+            </div>
+            <div className="ca-kpi">
+              <span>Total Tracked Time</span>
+              <strong>{formatDuration(overview.totalTrackedMs)}</strong>
+            </div>
+            <div className="ca-kpi">
+              <span>Compile Attempts</span>
+              <strong>{overview.totalCompileAttempts}</strong>
+            </div>
+            <div className="ca-kpi">
+              <span>Compile Success / Fail</span>
+              <strong>
+                <span style={{ color: '#16A34A' }}>{overview.totalCompileSuccesses}</span>
+                {' / '}
+                <span style={{ color: '#DC2626' }}>{overview.totalCompileFailures}</span>
+              </strong>
+            </div>
+            <div className="ca-kpi">
+              <span>Runtime Errors</span>
+              <strong style={{ color: '#D97706' }}>{overview.totalRuntimeErrors}</strong>
+            </div>
+          </section>
+        )}
+
+        {/* Filters */}
+        <section className="portal-card" style={{ marginBottom: 18, padding: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'end' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                Student ID / Email
+              </label>
+              <input
+                type="text"
+                value={filters.studentId}
+                onChange={(e) => setFilters((f) => ({ ...f, studentId: e.target.value }))}
+                placeholder="e.g. N210001"
+                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                Student Name
+              </label>
+              <input
+                type="text"
+                value={filters.studentName}
+                onChange={(e) => setFilters((f) => ({ ...f, studentName: e.target.value }))}
+                placeholder="Search name..."
+                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                Language
+              </label>
+              <select
+                value={filters.language}
+                onChange={(e) => setFilters((f) => ({ ...f, language: e.target.value }))}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
+              >
+                <option value="ALL">All Languages</option>
+                <option value="c">C</option>
+                <option value="java">Java</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
+                Session Status
+              </label>
+              <select
+                value={filters.status}
+                onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
+                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="ENDED">Ended</option>
+              </select>
+            </div>
+            <button type="button" className="btn-primary" onClick={loadOverview} style={{ height: 36 }}>
+              Apply Filters
+            </button>
+          </div>
+        </section>
+
+        {/* Sessions Table */}
+        <section className="portal-card" style={{ marginBottom: 20, padding: 16 }}>
+          <h2 style={{ margin: '0 0 12px', fontSize: '1.05rem' }}>Recorded Coding Sessions</h2>
+          {loading ? (
+            <p style={{ color: '#64748B' }}>Loading sessions...</p>
+          ) : !overview?.sessions?.length ? (
+            <p style={{ color: '#64748B' }}>No coding sessions recorded yet.</p>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="modern-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Language</th>
+                    <th>Status</th>
+                    <th>Started</th>
+                    <th>Active Time</th>
+                    <th>Compiles (OK/Fail)</th>
+                    <th>Events / Snaps</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {overview.sessions.map((s) => (
+                    <tr key={s.sessionId}>
+                      <td>
+                        <strong>{s.userName}</strong>
+                        <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{s.userEmail}</div>
+                      </td>
+                      <td>{s.language?.toUpperCase()}</td>
+                      <td>{s.status}</td>
+                      <td>{formatTs(s.startedAt)}</td>
+                      <td>{formatDuration(s.activeDurationMs)}</td>
+                      <td>
+                        {s.compileAttempts} ({s.compileSuccesses}/{s.compileFailures})
+                      </td>
+                      <td>
+                        {s.totalEvents} / {s.snapshotCount}
+                      </td>
+                      <td>
+                        <button type="button" className="ide-btn" onClick={() => openSession(s.sessionId)}>
+                          Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Session Detail, Journey Timeline, Code Evolution & Exports */}
+        {selectedSessionId && (
+          <section className="portal-card" style={{ padding: 20 }}>
+            {detailLoading ? (
+              <p style={{ color: '#64748B' }}>Loading session analytics...</p>
+            ) : detail ? (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+                      Session: {detail.session.userName} ({detail.session.language?.toUpperCase()})
+                    </h2>
+                    <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#64748B' }}>
+                      ID: {detail.session.sessionId} • Started: {formatTs(detail.session.startedAt)}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {['session', 'events', 'snapshots', 'analytics', 'evolution'].map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        className="ide-btn"
+                        onClick={() => adminCodingAnalyticsService.downloadExport(selectedSessionId, type)}
+                      >
+                        Export {type.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Measured vs Derived Metrics */}
+                <div className="ca-grid-kpi" style={{ marginBottom: 18 }}>
+                  <div className="ca-kpi">
+                    <span>Active Editing (Measured)</span>
+                    <strong>{formatDuration(detail.analytics.activeEditingMs)}</strong>
+                  </div>
+                  <div className="ca-kpi">
+                    <span>Inactivity Gaps (Derived &gt;60s)</span>
+                    <strong>{formatDuration(detail.analytics.inactivityMs)}</strong>
+                  </div>
+                  <div className="ca-kpi">
+                    <span>Avg Error-to-Fix (Derived)</span>
+                    <strong>{formatDuration(detail.analytics.avgErrorToFixMs)}</strong>
+                  </div>
+                  <div className="ca-kpi">
+                    <span>Corrections / Revisions (Derived)</span>
+                    <strong>
+                      {detail.analytics.successfulCorrections} / {detail.analytics.majorRevisions}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Code Evolution & Diff Viewer */}
+                <div style={{ marginBottom: 22 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+                    <h3 style={{ margin: 0, fontSize: '1rem' }}>
+                      Code Evolution Viewer ({detail.snapshots.length} snapshots)
+                    </h3>
+                    {detail.snapshots.length > 0 && (
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <select
+                          value={diffFile}
+                          onChange={(e) => setDiffFile(e.target.value)}
+                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid #CBD5E1' }}
+                        >
+                          {(afterSnap?.files || []).map((f) => (
+                            <option key={f.path} value={f.path}>
+                              {f.path}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="ide-btn"
+                          disabled={snapIndex <= 0}
+                          onClick={() => setSnapIndex((i) => Math.max(0, i - 1))}
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          className="ide-btn"
+                          onClick={() => {
+                            if (!playing && snapIndex >= detail.snapshots.length - 1) setSnapIndex(0);
+                            setPlaying((p) => !p);
+                          }}
+                        >
+                          {playing ? 'Pause' : 'Play'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ide-btn"
+                          disabled={snapIndex >= detail.snapshots.length - 1}
+                          onClick={() => setSnapIndex((i) => Math.min(detail.snapshots.length - 1, i + 1))}
+                        >
+                          Next
+                        </button>
+                        <span style={{ fontSize: '0.8rem', color: '#475569' }}>
+                          #{snapIndex + 1} / {detail.snapshots.length} ({detail.snapshots[snapIndex]?.snapshotType})
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {afterSnap ? (
+                    <div className="ca-diff-view">
+                      <div className="ca-code-box">
+                        <header>
+                          {beforeSnap
+                            ? `Before — Snapshot #${beforeSnap.snapshotSeq} (${formatTimeOnly(beforeSnap.timestamp)})`
+                            : 'Initial State (Empty)'}
+                        </header>
+                        <pre>
+                          {diffData.beforeLines.map((row, idx) => (
+                            <span key={idx} className={row.removed ? 'ca-diff-rem' : ''}>
+                              {row.line}
+                              {'\n'}
+                            </span>
+                          ))}
+                        </pre>
+                      </div>
+                      <div className="ca-code-box">
+                        <header>
+                          After — Snapshot #{afterSnap.snapshotSeq} ({formatTimeOnly(afterSnap.timestamp)})
+                        </header>
+                        <pre>
+                          {diffData.afterLines.map((row, idx) => (
+                            <span key={idx} className={row.added ? 'ca-diff-add' : ''}>
+                              {row.line}
+                              {'\n'}
+                            </span>
+                          ))}
+                        </pre>
+                      </div>
+                    </div>
+                  ) : (
+                    <p style={{ color: '#64748B', fontSize: '0.86rem' }}>No snapshots captured for this session yet.</p>
+                  )}
+                </div>
+
+                {/* Coding Journey Timeline */}
+                <div>
+                  <h3 style={{ margin: '0 0 10px', fontSize: '1rem' }}>
+                    Coding Journey Timeline ({detail.events.length} events)
+                  </h3>
+                  <div style={{ maxHeight: 280, overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: 10, padding: 10, background: '#F8FAFC' }}>
+                    {detail.events.length === 0 ? (
+                      <p style={{ margin: 0, color: '#64748B', fontSize: '0.84rem' }}>No events recorded.</p>
+                    ) : (
+                      detail.events.map((ev) => (
+                        <div
+                          key={ev.eventId}
+                          style={{ fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem', padding: '4px 0', borderBottom: '1px solid #E2E8F0' }}
+                        >
+                          <span style={{ color: '#64748B' }}>{formatTimeOnly(ev.timestamp)}</span>
+                          {' — '}
+                          <strong style={{ color: ev.type.includes('FAILURE') || ev.type.includes('ERROR') ? '#DC2626' : '#1E40AF' }}>
+                            {ev.type}
+                          </strong>
+                          {ev.filePath ? ` (${ev.filePath})` : ''}
+                          {ev.metadata ? ` ${JSON.stringify(ev.metadata)}` : ''}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

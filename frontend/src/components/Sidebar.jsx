@@ -166,6 +166,18 @@ export default function Sidebar() {
             <span>{isAdmin ? 'Academics' : isTeacher ? 'My Labs' : 'Assigned Lab Work'}</span>
           </Link>
 
+          <Link
+            to="/compiler"
+            className={`sidebar-nav-item ${location.pathname === '/compiler' ? 'active' : ''}`}
+            onClick={() => setIsOpen(false)}
+          >
+            <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+            <span>Online Compiler</span>
+          </Link>
+
           {(isStudent || isAdmin) && (
             <>
               <Link
@@ -255,16 +267,30 @@ export default function Sidebar() {
           )}
 
           {isAdmin && (
-            <Link
-              to="/admin"
-              className={`sidebar-nav-item ${location.pathname === '/admin' ? 'active' : ''}`}
-              onClick={() => setIsOpen(false)}
-            >
-              <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-              </svg>
-              <span>Admin Console</span>
-            </Link>
+            <>
+              <Link
+                to="/admin"
+                className={`sidebar-nav-item ${location.pathname === '/admin' ? 'active' : ''}`}
+                onClick={() => setIsOpen(false)}
+              >
+                <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                <span>Admin Console</span>
+              </Link>
+              <Link
+                to="/admin/coding-analytics"
+                className={`sidebar-nav-item ${location.pathname === '/admin/coding-analytics' ? 'active' : ''}`}
+                onClick={() => setIsOpen(false)}
+              >
+                <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="20" x2="18" y2="10"></line>
+                  <line x1="12" y1="20" x2="12" y2="4"></line>
+                  <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+                <span>Coding Analytics</span>
+              </Link>
+            </>
           )}
 
           <Link
