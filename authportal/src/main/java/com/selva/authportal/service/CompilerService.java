@@ -43,8 +43,9 @@ public class CompilerService {
     private static final long C_RUN_TIMEOUT_MS = 3000L;
     private static final long JAVA_COMPILE_TIMEOUT_MS = 5000L;
     private static final long JAVA_RUN_TIMEOUT_MS = 5000L;
+    private static final long PYTHON_RUN_TIMEOUT_MS = 4000L;
 
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".c", ".h", ".java", ".txt", ".md");
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".c", ".h", ".java", ".py", ".txt", ".md");
     private static final Pattern SAFE_PATH_PATTERN = Pattern.compile("^[A-Za-z0-9._/-]+$");
     private static final Pattern GCC_DIAG_PATTERN = Pattern.compile(
             "^(?:\\./)?([^:\\n]+):(\\d+):(\\d+):\\s*(fatal error|error|warning|note):\\s*(.+)$"
@@ -68,8 +69,11 @@ public class CompilerService {
     public CompilerRunResponse run(CompilerRunRequest request) {
         String executionId = UUID.randomUUID().toString();
         String lang = request.getLanguage() == null ? "" : request.getLanguage().trim().toLowerCase(Locale.ROOT);
-        if (!lang.equals("c") && !lang.equals("java")) {
-            return validationFailure(executionId, "Unsupported language. Only 'c' and 'java' are supported.");
+        if (lang.equals("py") || lang.equals("python3")) {
+            lang = "python";
+        }
+        if (!lang.equals("c") && !lang.equals("java") && !lang.equals("python")) {
+            return validationFailure(executionId, "Unsupported language. Only 'c', 'java', and 'python' are supported.");
         }
 
         String entryFile;
@@ -89,6 +93,9 @@ public class CompilerService {
         }
         if (lang.equals("java") && !entryFile.endsWith(".java")) {
             return validationFailure(executionId, "Java entry file must have a .java extension.");
+        }
+        if (lang.equals("python") && !entryFile.endsWith(".py")) {
+            return validationFailure(executionId, "Python entry file must have a .py extension.");
         }
 
         String stdin = request.getStdin() == null ? "" : request.getStdin();
@@ -120,8 +127,10 @@ public class CompilerService {
 
             if (lang.equals("c")) {
                 return runC(executionId, sandboxDir, normalizedFiles, stdin);
-            } else {
+            } else if (lang.equals("java")) {
                 return runJava(executionId, sandboxDir, normalizedFiles, entryFile, stdin);
+            } else {
+                return runPython(executionId, sandboxDir, entryFile, stdin);
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -283,6 +292,66 @@ public class CompilerService {
 
         ProcessOutcome run = executeProcess(runCmd, sandboxDir, stdin, JAVA_RUN_TIMEOUT_MS);
         return buildRuntimeResponse(executionId, compileLog, problems, run, JAVA_RUN_TIMEOUT_MS);
+    }
+
+    private CompilerRunResponse runPython(String executionId, Path sandboxDir, String entryFile, String stdin)
+            throws IOException, InterruptedException {
+        ProcessOutcome syntaxCheck = executeProcess(
+                List.of("python3", "-I", "-B", "-m", "py_compile", entryFile),
+                sandboxDir,
+                "",
+                PYTHON_RUN_TIMEOUT_MS
+        );
+        String compileLog = combineOutput(syntaxCheck.stdout, syntaxCheck.stderr);
+        if (syntaxCheck.exitCode != 0) {
+            return CompilerRunResponse.builder()
+                    .executionId(executionId)
+                    .status("COMPILATION_ERROR")
+                    .errorCategory("SYNTAX_ERROR")
+                    .compilerOutput(compileLog)
+                    .stdout("")
+                    .stderr("")
+                    .exitCode(syntaxCheck.exitCode)
+                    .executionTimeMs(syntaxCheck.elapsedMs)
+                    .timedOut(syntaxCheck.timedOut)
+                    .outputTruncated(syntaxCheck.truncated)
+                    .problems(parsePythonDiagnostics(compileLog, entryFile))
+                    .build();
+        }
+
+        List<String> runCmd = new ArrayList<>();
+        if (hasUsrBinTime) {
+            runCmd.add("/usr/bin/time");
+            runCmd.add("-f");
+            runCmd.add("__AP_MEM_KB__:%M");
+        }
+        runCmd.add("python3");
+        runCmd.add("-I");
+        runCmd.add("-B");
+        runCmd.add(entryFile);
+
+        ProcessOutcome run = executeProcess(runCmd, sandboxDir, stdin, PYTHON_RUN_TIMEOUT_MS);
+        return buildRuntimeResponse(executionId, "", List.of(), run, PYTHON_RUN_TIMEOUT_MS);
+    }
+
+    private List<DiagnosticProblem> parsePythonDiagnostics(String output, String entryFile) {
+        List<DiagnosticProblem> problems = new ArrayList<>();
+        if (output == null || output.isBlank()) return problems;
+        Matcher m = Pattern.compile("File \"([^\"]+)\", line (\\d+)(?:[\\s\\S]*?\\n([A-Za-z]+Error: .+))?")
+                .matcher(output);
+        if (m.find()) {
+            int line = 1;
+            try { line = Integer.parseInt(m.group(2)); } catch (NumberFormatException ignored) {}
+            String msg = m.group(3) != null ? m.group(3).trim() : "Python syntax error";
+            problems.add(DiagnosticProblem.builder()
+                    .file(entryFile)
+                    .line(line)
+                    .column(1)
+                    .severity("error")
+                    .message(msg)
+                    .build());
+        }
+        return problems;
     }
 
     private CompilerRunResponse buildRuntimeResponse(String executionId, String compileLog,

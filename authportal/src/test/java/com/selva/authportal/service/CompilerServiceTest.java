@@ -142,4 +142,30 @@ class CompilerServiceTest {
         CompilerRunResponse res = service.run(req);
         assertEquals("VALIDATION_ERROR", res.getStatus());
     }
+
+    @Test
+    void pythonHelloAndStdin() {
+        var req = new CompilerRunRequest(
+                "python",
+                "main.py",
+                List.of(new SourceFile("main.py", "n = int(input())\nprint(n * 2)")),
+                "21\n"
+        );
+        CompilerRunResponse res = service.run(req);
+        assertEquals("SUCCESS", res.getStatus());
+        assertTrue(res.getStdout().contains("42"));
+    }
+
+    @Test
+    void pythonSyntaxErrorProducesCompilationError() {
+        var req = new CompilerRunRequest(
+                "python",
+                "main.py",
+                List.of(new SourceFile("main.py", "def broken(:\n    pass")),
+                ""
+        );
+        CompilerRunResponse res = service.run(req);
+        assertEquals("COMPILATION_ERROR", res.getStatus());
+        assertFalse(res.getProblems().isEmpty());
+    }
 }

@@ -18,7 +18,7 @@ import java.util.List;
 @AllArgsConstructor
 public class CompilerRunRequest {
 
-    @NotBlank(message = "Language is required (c or java).")
+    @NotBlank(message = "Language is required (c, java, or python).")
     private String language;
 
     @NotBlank(message = "Entry file path is required.")
