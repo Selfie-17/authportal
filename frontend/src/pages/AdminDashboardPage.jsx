@@ -503,9 +503,6 @@ export default function AdminDashboardPage() {
             <h1 className="portal-title" style={{ fontSize: '1.65rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
               Administrator Console
             </h1>
-            <p className="portal-subtitle" style={{ fontSize: '0.9rem', color: '#64748b', margin: '0.35rem 0 0' }}>
-              Manage institutional users, roles, account statuses, and oversee laboratory submissions.
-            </p>
           </div>
 
           <div className="admin-header-toolbar">
@@ -598,42 +595,36 @@ export default function AdminDashboardPage() {
             icon="👥"
             label="Total Users"
             value={stats.totalUsers}
-            subtitle="All registered accounts"
             accentColor="#2563eb"
           />
           <AdminStatCard
             icon="🎓"
             label="Students"
             value={stats.studentCount}
-            subtitle="Active lab learners"
             accentColor="#3b82f6"
           />
           <AdminStatCard
             icon="👨‍🏫"
             label="Teachers"
             value={stats.teacherCount}
-            subtitle="Faculty & evaluators"
             accentColor="#10b981"
           />
           <AdminStatCard
             icon="🛡️"
             label="Administrators"
             value={stats.adminCount}
-            subtitle="System controllers"
             accentColor="#8b5cf6"
           />
           <AdminStatCard
             icon="📦"
             label="Submissions"
             value={stats.totalSubmissions}
-            subtitle="C-program submissions"
             accentColor="#f59e0b"
           />
           <AdminStatCard
             icon="📝"
             label="Feedbacks Given"
             value={stats.totalFeedbacks || 0}
-            subtitle="Teacher reviews & remarks"
             accentColor="#06b6d4"
           />
         </div>
@@ -682,9 +673,6 @@ export default function AdminDashboardPage() {
             {/* Header Description */}
             <div className="admin-card-header-bar">
               <h2 className="admin-card-header-title">User Management</h2>
-              <p className="admin-card-header-desc">
-                View, filter, provision, update roles, and manage active status for all institutional users.
-              </p>
             </div>
 
             {/* Filter and Search Bar */}
@@ -858,9 +846,6 @@ export default function AdminDashboardPage() {
             <div className="admin-card-header-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
                 <h2 className="admin-card-header-title">Student File Submissions & Batch ZIP</h2>
-                <p className="admin-card-header-desc">
-                  Filter and oversee student laboratory C-program uploads, download individual files, or batch download structured ZIP archives for any week and section.
-                </p>
               </div>
 
               <div className="zip-download-box" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -1072,9 +1057,6 @@ export default function AdminDashboardPage() {
             <div className="admin-card-header-bar">
               <div>
                 <h2 className="admin-card-header-title">Teacher Feedback Logs</h2>
-                <p className="admin-card-header-desc">
-                  Inspect, search, review, and manage all evaluation feedback comments and review statuses submitted by teachers.
-                </p>
               </div>
               <button
                 type="button"
@@ -1377,10 +1359,7 @@ export default function AdminDashboardPage() {
               }}
             >
               <div>
-                <h2 className="admin-card-header-title">✉️ Send Test Email (Single Recipient)</h2>
-                <p className="admin-card-header-desc">
-                  Compose and dispatch custom HTML or plain-text test emails via Gmail SMTP. Test deliverability, custom HTML layout, and formatting.
-                </p>
+                <h2 className="admin-card-header-title">✉️ Send Test Email</h2>
               </div>
               <div>
                 <span className={`smtp-status-pill ${smtpStatus?.configured ? 'connected' : 'not-configured'}`}>
@@ -1467,7 +1446,7 @@ export default function AdminDashboardPage() {
                       type="email"
                       value={testEmailTo}
                       onChange={(e) => setTestEmailTo(e.target.value)}
-                      placeholder="Type recipient email (e.g. student@rguktn.ac.in or personal@gmail.com)"
+                      placeholder="Enter recipient email"
                       required
                       className="admin-search-input"
                       style={{ width: '100%', padding: '0.65rem 0.85rem', fontSize: '0.9rem' }}
@@ -1513,17 +1492,14 @@ export default function AdminDashboardPage() {
 
                   {/* Subject (Optional) */}
                   <div className="admin-email-field-group" style={{ marginBottom: '1.25rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.4rem' }}>
-                      <label style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1e293b' }}>
-                        Subject <span style={{ fontWeight: 400, color: '#64748b', fontSize: '0.78rem' }}>(Optional)</span>
-                      </label>
-                      <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>Defaults to "(No Subject)" if empty</span>
-                    </div>
+                    <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.4rem' }}>
+                      Subject <span style={{ fontWeight: 400, color: '#64748b', fontSize: '0.78rem' }}>(Optional)</span>
+                    </label>
                     <input
                       type="text"
                       value={testEmailSubject}
                       onChange={(e) => setTestEmailSubject(e.target.value)}
-                      placeholder="e.g. RGUKT Academic Portal - Test Email (leave blank for default)"
+                      placeholder="Enter email subject"
                       className="admin-search-input"
                       style={{ width: '100%', padding: '0.65rem 0.85rem', fontSize: '0.9rem' }}
                     />
@@ -1575,7 +1551,7 @@ export default function AdminDashboardPage() {
                       rows={14}
                       value={testEmailHtml}
                       onChange={(e) => setTestEmailHtml(e.target.value)}
-                      placeholder="Type or paste custom HTML code here... (optional)"
+                      placeholder="Enter HTML or plain text..."
                       spellCheck="false"
                       style={{
                         width: '100%',
@@ -1590,9 +1566,6 @@ export default function AdminDashboardPage() {
                         resize: 'vertical',
                       }}
                     />
-                    <span style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.35rem', display: 'block' }}>
-                      Supports standard HTML tags (&lt;div&gt;, &lt;p&gt;, &lt;h1&gt;, &lt;table&gt;, &lt;a&gt;) and inline CSS styling. If left empty, an empty body will be sent.
-                    </span>
                   </div>
 
                   {/* Form Submission Actions */}
@@ -1917,7 +1890,6 @@ export default function AdminDashboardPage() {
                   </div>
                   <div>
                     <h2 className="admin-modal-title">Provision New User</h2>
-                    <p className="admin-modal-subtitle">Register a new student, faculty evaluator, or system administrator.</p>
                   </div>
                 </div>
                 <button
@@ -1949,14 +1921,14 @@ export default function AdminDashboardPage() {
                       className="admin-modal-input"
                       value={newName}
                       onChange={(e) => setNewName(e.target.value)}
-                      placeholder="e.g. Jane Doe"
+                      placeholder="Enter full name"
                       required
                     />
                   </div>
 
                   <div className="admin-modal-field">
                     <label className="admin-modal-label" htmlFor="new-user-email">
-                      Institutional Email <span className="required-star">*</span>
+                      Email <span className="required-star">*</span>
                     </label>
                     <input
                       id="new-user-email"
@@ -1964,7 +1936,7 @@ export default function AdminDashboardPage() {
                       className="admin-modal-input"
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
-                      placeholder="e.g. user@rguktn.ac.in, faculty@rguktrkv.ac.in"
+                      placeholder="Enter email"
                       required
                     />
                   </div>
@@ -1979,11 +1951,10 @@ export default function AdminDashboardPage() {
                       className="admin-modal-input"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="••••••••"
+                      placeholder="Minimum 8 characters"
                       minLength={8}
                       required
                     />
-                    <div className="admin-modal-helper">Minimum 8 characters. Users can change this in their Profile settings.</div>
                   </div>
 
                   <div className="admin-modal-field" style={{ marginBottom: 0 }}>

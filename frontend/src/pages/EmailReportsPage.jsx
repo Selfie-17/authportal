@@ -548,9 +548,6 @@ export default function EmailReportsPage() {
         <header className="email-page-header">
           <div className="header-text-block">
             <h1 className="email-page-title">Email Reports</h1>
-            <p className="email-page-subtitle">
-              Send evaluation reports and feedback to students.
-            </p>
           </div>
 
           <div className="header-status-indicator">

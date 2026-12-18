@@ -11,7 +11,7 @@ const EMPTY_FILTERS = { query: '', branch: '', academicYear: '', section: '', st
 const ROSTER_FIELDS = [
   { key: 'studentId', label: 'Student ID', placeholder: 'N240001', maxLength: 32 },
   { key: 'name', label: 'Full name', maxLength: 255 },
-  { key: 'email', label: 'Institutional email', type: 'email', maxLength: 255 },
+  { key: 'email', label: 'Email', type: 'email', maxLength: 255 },
   { key: 'branch', label: 'Branch', placeholder: 'CSE', maxLength: 50 },
   { key: 'academicYear', label: 'Class / year', placeholder: 'E1', maxLength: 50 },
   { key: 'section', label: 'Section', placeholder: '1', maxLength: 50 },
@@ -137,7 +137,6 @@ export default function StudentRosterPage() {
         <header className="academic-heading roster-heading">
           <div className="admin-header-info">
             <h1 className="portal-title">Student Roster</h1>
-            <p className="portal-subtitle">Manage student records and track account registration.</p>
           </div>
           <div className="academic-row">
             <button type="button" className="btn-secondary" aria-expanded={showImport} aria-controls="roster-excel-import"

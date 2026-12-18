@@ -277,9 +277,6 @@ export default function TeacherFeedbackPage() {
                 {isAdmin ? '🛡️ Administrator Access' : '👨‍🏫 Teacher Access'}
               </span>
             </div>
-            <p className="portal-subtitle" style={{ fontSize: '0.925rem', color: '#64748b', margin: '0.35rem 0 0' }}>
-              Inspect student lab submissions, view original uploaded PDFs in a new tab, and provide academic evaluation feedback.
-            </p>
           </div>
 
           <div className="admin-header-toolbar">

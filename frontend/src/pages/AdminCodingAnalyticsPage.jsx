@@ -149,9 +149,6 @@ export default function AdminCodingAnalyticsPage() {
             <h1 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800, color: '#0F172A' }}>
               Coding Behaviour Analytics
             </h1>
-            <p style={{ margin: '4px 0 0', color: '#64748B', fontSize: '0.9rem' }}>
-              ADMIN-only educational coding process, compilation diagnostics, and code evolution viewer.
-            </p>
           </div>
           <button type="button" className="ide-btn" onClick={loadOverview}>
             Refresh

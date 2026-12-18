@@ -141,7 +141,6 @@ function Analytics({ data }) {
   return <>
     <Panel
       title="Filters"
-      subtitle="Narrow section enrollment, submission metrics, and published weekly labs."
       actions={hasFilters && (
         <button
           type="button"
@@ -168,35 +167,30 @@ function Analytics({ data }) {
         icon={<StatIcon type="enrolled" />}
         label="Enrolled Students"
         value={enrolledCount.toLocaleString()}
-        subtitle="Rostered in active cohorts"
         accentColor="#2563eb"
       />
       <AdminStatCard
         icon={<StatIcon type="registered" />}
         label="Registered Accounts"
         value={registeredCount.toLocaleString()}
-        subtitle="Verified portal accounts"
         accentColor="#10b981"
       />
       <AdminStatCard
         icon={<StatIcon type="submitted" />}
         label="Submitted Work"
         value={submittedCount.toLocaleString()}
-        subtitle="Total student hand-ins"
         accentColor="#6366f1"
       />
       <AdminStatCard
         icon={<StatIcon type="missing" />}
         label="Missing Work"
         value={missingCount.toLocaleString()}
-        subtitle="Pending or overdue items"
         accentColor={missingCount > 0 ? '#ef4444' : '#f59e0b'}
       />
     </div>
 
     <Panel
       title="Sections"
-      subtitle="Cohort enrollment and account registration summary"
       badge={`${cohorts.length} ${cohorts.length === 1 ? 'section' : 'sections'}`}
     >
       <AcademicTable
@@ -213,7 +207,6 @@ function Analytics({ data }) {
 
     <Panel
       title="Published work"
-      subtitle="Select a week title to inspect student submission status and marks."
       badge={`${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`}
     >
       <AcademicTable
@@ -267,7 +260,6 @@ function StudentDirectory({ base, data, onChanged }) {
   return <>
     <Panel
       title="Enroll a roster student"
-      subtitle="Add a single rostered student into a year and section for this semester."
       actions={<Link className="btn-secondary" to="/admin/students">Manage student records</Link>}
     >
       <form className="academic-panel-body academic-form" onSubmit={enroll}>
@@ -285,7 +277,6 @@ function StudentDirectory({ base, data, onChanged }) {
 
     <Panel
       title="Semester roster"
-      subtitle="Search enrolled students and filter by year, section, or account registration status."
       badge={Array.isArray(result.data) ? `${result.data.length.toLocaleString()} students` : null}
       actions={hasFilters && (
         <button
@@ -374,7 +365,7 @@ export default function AdminAcademicsPage() {
       title={title}
       headerCard={Boolean(branch)}
       description={!branch
-        ? 'Manage academic branches, sessions, semesters, student records, and laboratory assignments.'
+        ? null
         : hasSemester
           ? `Academic session ${sessionLabel(session)} · Semester ${semester}`
           : BRANCH_SUBTITLES[branch[0]] ?? branch[1]}
@@ -420,7 +411,7 @@ export default function AdminAcademicsPage() {
         </section>
       ) : !hasSemester ? (
         <div className="academic-stack">
-          <Panel title="Academic session" subtitle="Select a starting academic year to manage semester rosters and labs.">
+          <Panel title="Academic session">
             <form className="academic-panel-body academic-row" key={session} onSubmit={(event) => {
               event.preventDefault();
               setParams({ branch: branch[0], session: new FormData(event.currentTarget).get('session') });

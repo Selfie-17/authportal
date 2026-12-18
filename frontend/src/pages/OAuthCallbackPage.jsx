@@ -65,15 +65,14 @@ export default function OAuthCallbackPage() {
   return (
     <div className="auth-card" style={{ maxWidth: '500px', margin: '4rem auto', textAlign: 'center' }}>
       <div className="card-header">
-        <h2 className="portal-title">Institutional Authentication</h2>
-        <p className="portal-subtitle">Google OAuth2 Authorization Exchange</p>
+        <h2 className="portal-title">Signing in</h2>
       </div>
 
       {loading && (
         <div style={{ padding: '2.5rem 1rem' }}>
           <div className="spinner" style={{ margin: '0 auto 1.5rem', width: '40px', height: '40px' }} />
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.95rem' }}>
-            Verifying institutional credentials and issuing session token...
+            Completing Google sign-in...
           </p>
         </div>
       )}

@@ -164,7 +164,6 @@ function WeekResourcesPanel({ week, onClose }) {
   return (
     <Panel
       title={`Week ${week.week} Resources`}
-      subtitle="Upload PDF lab manuals, source files, READMEs, and sample outputs for students."
       actions={<button type="button" className="btn-secondary" onClick={onClose}>Close</button>}
     >
       <form className="academic-panel-body academic-form" onSubmit={upload}>
@@ -343,7 +342,7 @@ function LabWeeks({ labId, labs }) {
           setEditor(null);
           if (message) { setNotice(message); setRevision((value) => value + 1); }
         }} />}
-        {copying && <Panel title={`Copy week ${copying.week} as a draft`} subtitle="Copy instructions and attachments to another section in the same term.">
+        {copying && <Panel title={`Copy week ${copying.week} as a draft`}>
           <form className="academic-panel-body academic-row" onSubmit={copyWeek}>
             <Field label="Target lab or section"><select name="lab" className="form-select" required defaultValue="">
               <option value="" disabled>Choose a lab</option>
@@ -376,7 +375,6 @@ export default function FacultyAcademicsPage() {
   return (
     <AcademicLayout
       title="My Labs"
-      description="Publish weekly work and review student submissions."
       navigation={(
         <>
           <Link to="/teacher">Teacher Dashboard</Link>

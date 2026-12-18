@@ -170,7 +170,6 @@ export default function StudentSubmissionPage() {
       <main className="portal-container">
         <div className="page-intro">
           <h2>Academic C-Program Submission</h2>
-          <p>Submit your weekly laboratory C source programs and report PDFs securely.</p>
           {authService.getAuthUser()?.role === 'STUDENT' && <Link to="/student/labs" className="btn-secondary">Assigned Lab Work</Link>}
         </div>
 
@@ -192,9 +191,6 @@ export default function StudentSubmissionPage() {
           <div className="portal-card-header">
             <div>
               <h3 className="portal-card-title">New Lab Submission</h3>
-              <p className="portal-card-subtitle">
-                Fill in your academic details and select files for submission
-              </p>
             </div>
           </div>
 
@@ -333,9 +329,6 @@ export default function StudentSubmissionPage() {
           <div className="portal-card-header">
             <div>
               <h3 className="portal-card-title">My Submission History</h3>
-              <p className="portal-card-subtitle">
-                Review your uploaded assignments and download individual files
-              </p>
             </div>
             <button
               type="button"

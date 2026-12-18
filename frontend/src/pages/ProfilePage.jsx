@@ -213,7 +213,6 @@ export default function ProfilePage() {
             </button>
             <div className="profile-title-block">
               <h1 className="profile-title">Profile</h1>
-              <p className="profile-subtitle">Account settings & academic information</p>
             </div>
           </div>
 
@@ -274,7 +273,6 @@ export default function ProfilePage() {
           <div className="profile-dash-card">
             <div className="profile-card-header">
               <h3 className="profile-card-title">Personal & Academic Details</h3>
-              <p className="profile-card-desc">Update your academic information</p>
             </div>
 
             {profileMsg && (
@@ -308,7 +306,7 @@ export default function ProfilePage() {
 
               <div className="profile-form-group">
                 <label className="profile-form-label" htmlFor="profile-email">
-                  Institutional Email
+                  Email
                 </label>
                 <div className="profile-input-wrapper">
                   <input
@@ -425,7 +423,6 @@ export default function ProfilePage() {
           <div className="profile-dash-card">
             <div className="profile-card-header">
               <h3 className="profile-card-title">ACCOUNT SECURITY</h3>
-              <p className="profile-card-desc">Authentication</p>
             </div>
 
             {isGoogleUser ? (

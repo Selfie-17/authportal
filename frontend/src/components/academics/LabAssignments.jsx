@@ -78,7 +78,7 @@ export default function LabAssignments({ base, data, onChanged }) {
     </div>
     <Notice>{message}</Notice><Notice error>{error}</Notice>
 
-    {mode === 'add' && <Panel title="Add a lab course" subtitle="Create a new course before assigning it to semester sections.">
+    {mode === 'add' && <Panel title="Add a lab course">
       <form className="academic-panel-body academic-row" onSubmit={(event) =>
         submit(event, `${base}/lab-courses`, (form) => ({ name: form.get('name') }), 'Lab course added.')}>
         <Field label="Lab name"><input className="form-input" name="name" required maxLength={120} placeholder="e.g. Data Structures Lab" /></Field>
@@ -86,7 +86,7 @@ export default function LabAssignments({ base, data, onChanged }) {
       </form>
     </Panel>}
 
-    {mode === 'assign' && <Panel title="Assign a lab to sections" subtitle="Link a lab course to enrolled sections and optionally assign faculty.">
+    {mode === 'assign' && <Panel title="Assign a lab to sections">
       {!data.courses.length || !liveSections.length ? <div className="academic-panel-body academic-detail">
         <p>{!data.courses.length ? 'Add a lab course first.' : 'Upload or enroll students in this semester to make sections available.'}</p>
         {!data.courses.length && <div><button type="button" className="btn-secondary" onClick={() => changeMode('add')}>Add lab</button></div>}
@@ -114,7 +114,6 @@ export default function LabAssignments({ base, data, onChanged }) {
 
     {mode === 'view' && <Panel
       title="Lab courses"
-      subtitle="Select a lab course to review section rosters, assigned faculty, and published weeks."
       badge={data.courses.length ? `${labs.length} ${labs.length === 1 ? 'section' : 'sections'}` : null}
     >
       {data.courses.length ? <>

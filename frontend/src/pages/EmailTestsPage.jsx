@@ -194,9 +194,6 @@ export default function EmailTestsPage() {
               <span>🧪</span>
               <span>Email Testing Center</span>
             </h1>
-            <p>
-              Safely test and verify HTML lab notebook report distribution via Gmail SMTP before sending to actual students.
-            </p>
           </div>
 
           <div className="email-header-actions">
@@ -253,11 +250,8 @@ export default function EmailTestsPage() {
           <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1.25rem' }}>
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span>📦</span>
-              <span>Step 1: Upload ZIP Archive & Select Academic Context</span>
+              <span>Step 1: Upload ZIP Archive & Context</span>
             </h3>
-            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-              Upload any evaluation report ZIP containing HTML files (e.g. <code>N240035_lab_notebook.html</code>) or load the verified sample archive.
-            </p>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
@@ -289,9 +283,6 @@ export default function EmailTestsPage() {
                 <div style={{ fontWeight: 600, fontSize: '0.88rem', color: '#334155' }}>
                   {zipFile ? zipFile.name : (usingSample ? 'Sample ZIP Loaded' : 'Click to Browse ZIP Archive')}
                 </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.2rem' }}>
-                  Supports archives with student HTML reports & companion JSON files
-                </div>
               </div>
 
               {/* Sample loader shortcut */}
@@ -311,7 +302,7 @@ export default function EmailTestsPage() {
                     cursor: 'pointer',
                   }}
                 >
-                  ⚡ Load Sample Archive (lab_notebook_reports (2).zip)
+                  ⚡ Load Sample Archive
                 </button>
               </div>
             </div>
@@ -380,7 +371,7 @@ export default function EmailTestsPage() {
                   type="text"
                   value={facultyMessage}
                   onChange={(e) => setFacultyMessage(e.target.value)}
-                  placeholder="Enter a message to prepend to the students' report emails..."
+                  placeholder="Optional message..."
                   className="email-input-text"
                 />
               </div>
@@ -393,11 +384,8 @@ export default function EmailTestsPage() {
           <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1.25rem' }}>
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span>🎯</span>
-              <span>Step 2: Choose Delivery Destination Mode</span>
+              <span>Step 2: Delivery Destination</span>
             </h3>
-            <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-              Choose whether to redirect all reports to your personal test email or dispatch to detected student addresses.
-            </p>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
@@ -423,23 +411,23 @@ export default function EmailTestsPage() {
                   style={{ cursor: 'pointer', width: '17px', height: '17px' }}
                 />
                 <label htmlFor="mode_test_override" style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b', cursor: 'pointer' }}>
-                  🛡️ Safe Testing Mode: Send ALL Reports to a Specific Test Email
+                  🛡️ Safe Testing Mode
                 </label>
               </div>
               <p style={{ fontSize: '0.8rem', color: '#475569', margin: '0 0 0.85rem 1.7rem', lineHeight: 1.45 }}>
-                Every single report in the archive will be routed to <strong>this test address</strong>. Subjects are tagged with <code>[TEST - N240035]</code> so you can review each student's rendered email in your inbox without emailing real students.
+                Send all reports to a test email address.
               </p>
 
               {dispatchMode === 'test_override' && (
                 <div style={{ marginLeft: '1.7rem' }}>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.3rem' }}>
-                    Destination Test Email Address:
+                    Test Email
                   </label>
                   <input
                     type="email"
                     value={targetOverrideEmail}
                     onChange={(e) => setTargetOverrideEmail(e.target.value)}
-                    placeholder="Enter your email (e.g. personal@gmail.com)"
+                    placeholder="Enter email"
                     className="email-input-text"
                     style={{ background: '#ffffff' }}
                   />
@@ -487,11 +475,11 @@ export default function EmailTestsPage() {
                   style={{ cursor: 'pointer', width: '17px', height: '17px' }}
                 />
                 <label htmlFor="mode_detected_students" style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b', cursor: 'pointer' }}>
-                  🚀 Live Mode: Send to Each Student's Detected Email Address
+                  🚀 Live Student Delivery
                 </label>
               </div>
               <p style={{ fontSize: '0.8rem', color: '#475569', margin: '0 0 0 1.7rem', lineHeight: 1.45 }}>
-                Dispatches each evaluated report directly to the corresponding student's detected institutional email address (e.g., <code>n240035@rguktn.ac.in</code>).
+                Send directly to each student's detected email address.
               </p>
             </div>
           </div>
@@ -505,9 +493,6 @@ export default function EmailTestsPage() {
                 <span>📋</span>
                 <span>Step 3: Detected Reports ({parsedData?.reports?.length || 0})</span>
               </h3>
-              <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                Select the reports you wish to dispatch. Click "Preview HTML" to inspect the exact report rendering.
-              </p>
             </div>
 
             {parsedData?.reports && parsedData.reports.length > 0 && (
@@ -547,10 +532,7 @@ export default function EmailTestsPage() {
           ) : !parsedData?.reports || parsedData.reports.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '3.5rem 1rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '2.2rem', marginBottom: '0.5rem' }}>📦</div>
-              <h4 style={{ color: '#1e293b', marginBottom: '0.25rem' }}>No Reports Loaded Yet</h4>
-              <p style={{ fontSize: '0.85rem', color: '#64748b', maxWidth: '440px', margin: '0 auto 1rem auto' }}>
-                Upload an evaluation report ZIP file or click "Load Sample Archive" above to analyze reports.
-              </p>
+              <h4 style={{ color: '#1e293b', marginBottom: '0.75rem' }}>No Reports Loaded</h4>
               <button
                 type="button"
                 onClick={handleLoadSample}
@@ -565,7 +547,7 @@ export default function EmailTestsPage() {
                   cursor: 'pointer',
                 }}
               >
-                Load Sample ZIP (lab_notebook_reports (2).zip)
+                Load Sample ZIP
               </button>
             </div>
           ) : (
@@ -812,10 +794,10 @@ export default function EmailTestsPage() {
             <div className="email-modal-content" style={{ maxWidth: '440px', textAlign: 'center', padding: '2rem 1.5rem' }}>
               <div className="spinner" style={{ margin: '0 auto 1rem' }} />
               <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.15rem', color: '#0f172a' }}>
-                Transmitting Evaluation Reports...
+                Sending Evaluation Reports...
               </h3>
               <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
-                Dispatching reports via Gmail SMTP (smtp.gmail.com:587). Please do not close this window.
+                Please wait...
               </p>
             </div>
           </div>

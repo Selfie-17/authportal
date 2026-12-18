@@ -306,12 +306,12 @@ function VerifyInstitutionalEmail({ onVerified }) {
     } catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
-  return <Panel title="Verify your institutional account">
+  return <Panel title="Verify your email">
     <div className="academic-panel-body academic-detail">
-      <p>Verify your email to open the roster and work assigned to your section.</p>
+      <p>Verify your email to access assigned labs.</p>
       <Notice error>{error}</Notice>
       {sent && <>
-        <p className="academic-muted">Check your institutional inbox for the verification code. The code expires in 10 minutes.</p>
+        <p className="academic-muted">Enter the 8-digit verification code sent to your inbox (expires in 10 minutes).</p>
         <form className="academic-row" onSubmit={confirm}>
           <Field label="Eight-digit code"><input className="form-input" name="code" inputMode="numeric"
             autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required /></Field>
@@ -341,7 +341,6 @@ export default function StudentAcademicsPage() {
     <AcademicLayout
       title="Assigned Lab Work"
       metaLine={classContext}
-      description="Download weekly work, submit your files, and read faculty feedback."
       navigation={(
         <>
           <Link to="/student">Lab Submission</Link>
