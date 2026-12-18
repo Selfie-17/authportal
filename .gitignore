@@ -12,6 +12,8 @@ frontend/.env
 frontend/.env.*
 /storage/
 /authportal/storage/
+/coding-analytics/
+/authportal/coding-analytics/
 !**/src/**/storage/
 
 # Google Cloud Service Account Keys (NEVER commit secrets to source control)
