@@ -10,8 +10,7 @@ import GoogleButton from '../components/GoogleButton';
 export default function RegisterPage() {
   return (
     <AuthLayout
-      title="Create your account"
-      description="Register using your institutional RGUKT address (@rguktn.ac.in, @rguktrkv.ac.in, @rguktong.ac.in, @rguktsklm.ac.in, @rgukt.in)"
+      title="Create account"
       footerText="Already have an account?"
       footerLinkText="Sign in"
       footerLinkTo="/login"

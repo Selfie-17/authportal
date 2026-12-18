@@ -153,7 +153,7 @@ export default function RegisterForm() {
         type="text"
         value={formData.name}
         onChange={handleChange}
-        placeholder="e.g., John"
+        placeholder="Enter your full name"
         error={errors.name}
         required
         disabled={isLoading}
@@ -161,14 +161,13 @@ export default function RegisterForm() {
       />
 
       <InputField
-        label="Institutional Email"
+        label="Email"
         id="register-email"
         name="email"
         type="email"
         value={formData.email}
         onChange={handleChange}
-        placeholder="e.g., n260001@rguktn.ac.in or r260001@rguktrkv.ac.in"
-        helperText="Students use campus prefix + 6 digits (e.g., N210001, R210001, O210001, S210001)"
+        placeholder="Enter your email"
         error={errors.email}
         required
         disabled={isLoading}

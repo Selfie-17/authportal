@@ -127,6 +127,47 @@
   color: #94a3b8;
 }
 
+.input-password-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.form-input.has-password-toggle {
+  padding-right: 2.75rem;
+}
+
+.btn-password-toggle {
+  position: absolute;
+  right: 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.btn-password-toggle:hover:not(:disabled) {
+  color: var(--color-text-main);
+  background-color: #f1f5f9;
+}
+
+.btn-password-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.btn-password-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .form-input.has-error {
   border-color: var(--color-error);
   background-color: #fffafb;
