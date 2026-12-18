@@ -62,6 +62,44 @@ public class AcademicAdminService {
     }
 
     @Transactional(readOnly = true)
+    public List<Map<String, Object>> activeBranches() {
+        var rows = jdbc.queryForList("""
+                SELECT branch, COUNT(*) AS students FROM (
+                    SELECT s.branch AS branch, e.student_id AS student_id
+                    FROM academic_sections s
+                    JOIN academic_enrollments e ON e.section_id = s.id
+                    WHERE s.branch IS NOT NULL AND TRIM(s.branch) <> ''
+                    UNION
+                    SELECT r.branch AS branch, r.student_id AS student_id
+                    FROM student_roster r
+                    WHERE r.branch IS NOT NULL AND TRIM(r.branch) <> ''
+                    UNION
+                    SELECT u.branch AS branch, UPPER(TRIM(SUBSTRING(u.email, 1, LOCATE('@', u.email) - 1))) AS student_id
+                    FROM users u
+                    WHERE u.role = 'STUDENT' AND u.branch IS NOT NULL AND TRIM(u.email) <> '' AND LOCATE('@', u.email) > 1
+                ) active_students
+                GROUP BY branch
+                """, Map.of());
+        var counts = new java.util.TreeMap<String, Long>();
+        for (var row : rows) {
+            String raw = String.valueOf(row.get("branch")).trim();
+            String normalized;
+            try {
+                normalized = new AcademicScope(AcademicScope.currentSessionYear(), AcademicScope.currentSemester(), raw).branch();
+            } catch (IllegalArgumentException ignored) {
+                normalized = raw.toUpperCase(Locale.ROOT);
+            }
+            long count = ((Number) row.get("students")).longValue();
+            if (count > 0) {
+                counts.merge(normalized, count, Long::sum);
+            }
+        }
+        return counts.entrySet().stream()
+                .<Map<String, Object>>map(e -> Map.of("branch", e.getKey(), "students", e.getValue()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> overview(AcademicScope scope, boolean includeWeeks) {
         var cohort = jdbc.queryForList("""
                 SELECT s.id, s.year_level AS year, s.section_name AS section,
@@ -120,7 +158,12 @@ public class AcademicAdminService {
                 GROUP BY w.id,w.labId,w.lab,w.year,w.section,w.week,w.title,w.deadline
                 ORDER BY w.year,w.section,w.lab,w.week
                 """.formatted(SCOPE), params) : List.of();
-        return Map.of("years", scope.years(), "sections", cohort, "courses", courses, "labs", labs, "weeks", weeks);
+        var activeYears = cohort.stream()
+                .filter(c -> ((Number) c.getOrDefault("students", 0)).longValue() > 0)
+                .map(c -> String.valueOf(c.get("year")))
+                .distinct()
+                .toList();
+        return Map.of("years", scope.years(), "activeYears", activeYears, "sections", cohort, "courses", courses, "labs", labs, "weeks", weeks);
     }
 
     public List<Map<String, Object>> students(AcademicScope scope, Long sectionId) {
@@ -214,6 +257,20 @@ public class AcademicAdminService {
                     ORDER BY l.id,u.id
                     ON DUPLICATE KEY UPDATE faculty_id=academic_lab_faculty.faculty_id
                     """, params);
+            jdbc.update("""
+                    INSERT IGNORE INTO academic_work(
+                        lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
+                    )
+                    SELECT l.id,seq.w,'','',TRUE,TRUE,TRUE,NULL,NULL
+                    FROM academic_labs l
+                    CROSS JOIN (
+                        SELECT 1 AS w UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
+                        UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
+                    ) seq
+                    WHERE l.course_id=:course AND l.section_id IN (:sections)
+                      AND NOT EXISTS (SELECT 1 FROM academic_work w WHERE w.lab_id=l.id)
+                    """, params);
         }
     }
 
@@ -240,6 +297,19 @@ public class AcademicAdminService {
             jdbc.update("""
                     INSERT INTO academic_lab_faculty(lab_id,faculty_id) SELECT :lab,id FROM users WHERE id IN (:faculty)
                     """, Map.of("lab", labId, "faculty", added));
+            jdbc.update("""
+                    INSERT IGNORE INTO academic_work(
+                        lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
+                    )
+                    SELECT l.id,seq.w,'','',TRUE,TRUE,TRUE,NULL,NULL
+                    FROM academic_labs l
+                    CROSS JOIN (
+                        SELECT 1 AS w UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
+                        UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
+                    ) seq
+                    WHERE l.id=:lab AND NOT EXISTS (SELECT 1 FROM academic_work w WHERE w.lab_id=l.id)
+                    """, lab);
         }
     }
 

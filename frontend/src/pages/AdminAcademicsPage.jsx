@@ -128,7 +128,11 @@ function Analytics({ data }) {
   const filter = useCohortFilter();
   const [lab, setLab] = useState('');
   const [tracking, setTracking] = useState(null);
-  const cohorts = data.sections.filter(filter.matches);
+  const liveSections = data.sections.filter((section) => Number(section.students ?? 0) > 0);
+  const activeYears = Array.isArray(data.activeYears) && data.activeYears.length > 0
+    ? data.activeYears
+    : [...new Set(liveSections.map((section) => section.year))];
+  const cohorts = liveSections.filter(filter.matches);
   const weeks = data.weeks.filter((week) => filter.matches(week) && (!lab || week.labId === Number(lab)));
   const total = (items, key) => items.reduce((sum, item) => sum + Number(item[key] ?? 0), 0);
   const hasFilters = Boolean(filter.year || filter.section || lab);
@@ -152,7 +156,7 @@ function Analytics({ data }) {
       )}
     >
       <div className="academic-panel-body academic-filters-grid">
-        <CohortFilters filter={filter} years={data.years} sections={data.sections} onChange={() => { setLab(''); setTracking(null); }} />
+        <CohortFilters filter={filter} years={activeYears} sections={liveSections} onChange={() => { setLab(''); setTracking(null); }} />
         <Field label="Lab"><select className="form-select" value={lab} onChange={(event) => { setLab(event.target.value); setTracking(null); }}>
           <option value="">All labs</option>
           {data.labs.filter(filter.matches).map((item) => <option key={item.id} value={item.id}>
@@ -240,6 +244,10 @@ function StudentDirectory({ base, data, onChanged }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const liveSections = data.sections.filter((section) => Number(section.students ?? 0) > 0);
+  const activeYears = Array.isArray(data.activeYears) && data.activeYears.length > 0
+    ? data.activeYears
+    : [...new Set(liveSections.map((section) => section.year))];
   const result = useAcademicResource(`${base}/students`, revision);
   const hasFilters = Boolean(query.trim() || filter.year || filter.section || account);
 
@@ -311,7 +319,7 @@ function StudentDirectory({ base, data, onChanged }) {
           )}
         </div>
         <div className="academic-inline-filters">
-          <CohortFilters filter={filter} years={data.years} sections={data.sections} onChange={() => setPage(1)} />
+          <CohortFilters filter={filter} years={activeYears} sections={liveSections} onChange={() => setPage(1)} />
           <Field label="Account"><select className="form-select" value={account} onChange={(event) => { setAccount(event.target.value); setPage(1); }}>
             <option value="">All accounts</option><option value="registered">Registered</option><option value="pending">Pending</option>
           </select></Field>
@@ -345,7 +353,12 @@ export default function AdminAcademicsPage() {
   const [params, setParams] = useSearchParams();
   const [revision, setRevision] = useState(0);
   const term = currentTerm();
-  const branch = BRANCHES.find(([id]) => id === params.get('branch'));
+  const branchNameMap = new Map(BRANCHES);
+  const requestedBranch = params.get('branch');
+  const branch = requestedBranch
+    ? (BRANCHES.find(([id]) => id === requestedBranch) ?? [requestedBranch, requestedBranch])
+    : null;
+  const activeBranchesResult = useAcademicResource(!branch ? `${ADMIN_ACADEMIC_API}/branches` : null, revision);
   const requestedSession = Number(params.get('session'));
   const session = requestedSession >= 2000 && requestedSession <= 2100 ? requestedSession : term.year;
   const semester = Number(params.get('semester'));
@@ -389,26 +402,46 @@ export default function AdminAcademicsPage() {
       )}
     >
       {!branch ? (
-        <section className="academic-branches-section" aria-labelledby="academic-branches-title">
-          <div className="academic-section-bar">
-            <h2 id="academic-branches-title">Academic Branches</h2>
-            <span className="academic-count-badge">{BRANCHES.length} Programs</span>
-          </div>
-          <div className="academic-grid academic-branches">
-            {BRANCHES.map(([id, name]) => (
-              <Link key={id} className="academic-branch-card" to={state({ branch: id, session: term.year })}>
-                <span className="academic-branch-icon" aria-hidden="true">{BRANCH_BADGES[id] ?? id.slice(0, 2)}</span>
-                <div className="academic-branch-body">
-                  <strong>{id === 'MTECH' ? 'MTech' : id}</strong>
-                  <small>{BRANCH_SUBTITLES[id] ?? name}</small>
+        <Resource result={activeBranchesResult} loadingText="Loading active academic branches…">
+          {(activeBranches) => (
+            <section className="academic-branches-section" aria-labelledby="academic-branches-title">
+              <div className="academic-section-bar">
+                <h2 id="academic-branches-title">Academic Branches</h2>
+                <span className="academic-count-badge">
+                  {activeBranches.length} Active {activeBranches.length === 1 ? 'Program' : 'Programs'}
+                </span>
+              </div>
+              {activeBranches.length === 0 ? (
+                <Panel title="No enrolled branches found">
+                  <div className="academic-panel-body academic-detail">
+                    <p>No students have been imported or enrolled in any academic branch yet.</p>
+                    <div>
+                      <Link className="btn-admin-add-user" to="/admin/students">Import Student Roster</Link>
+                    </div>
+                  </div>
+                </Panel>
+              ) : (
+                <div className="academic-grid academic-branches">
+                  {activeBranches.map(({ branch: id, students }) => {
+                    const name = branchNameMap.get(id) ?? id;
+                    return (
+                      <Link key={id} className="academic-branch-card" to={state({ branch: id, session: term.year })}>
+                        <span className="academic-branch-icon" aria-hidden="true">{BRANCH_BADGES[id] ?? id.slice(0, 2)}</span>
+                        <div className="academic-branch-body">
+                          <strong>{id === 'MTECH' ? 'MTech' : id}</strong>
+                          <small>{BRANCH_SUBTITLES[id] ?? name} · {Number(students ?? 0).toLocaleString()} {Number(students) === 1 ? 'student' : 'students'}</small>
+                        </div>
+                        <svg className="academic-branch-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="9 18 15 12 9 6" />
+                        </svg>
+                      </Link>
+                    );
+                  })}
                 </div>
-                <svg className="academic-branch-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </Link>
-            ))}
-          </div>
-        </section>
+              )}
+            </section>
+          )}
+        </Resource>
       ) : !hasSemester ? (
         <div className="academic-stack">
           <Panel title="Academic session">
@@ -462,7 +495,9 @@ export default function AdminAcademicsPage() {
                 <TabIcon tabKey={key} />
                 <span>{label}</span>
                 {result.data && key === 'analytics' && (
-                  <span className="admin-tab-badge">{result.data.sections?.length ?? 0}</span>
+                  <span className="admin-tab-badge">
+                    {result.data.sections?.filter((section) => Number(section.students ?? 0) > 0).length ?? 0}
+                  </span>
                 )}
                 {result.data && key === 'labs' && (
                   <span className="admin-tab-badge">{result.data.courses?.length ?? 0}</span>

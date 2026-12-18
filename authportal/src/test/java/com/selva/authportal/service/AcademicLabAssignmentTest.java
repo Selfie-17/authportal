@@ -38,6 +38,7 @@ class AcademicLabAssignmentTest {
         verify(jdbc).queryForList(contains("SELECT id FROM users WHERE id IN"), eq(Map.of("ids", List.of(8L, 9L))), eq(Long.class));
         verify(jdbc).update(contains("INSERT INTO academic_labs"), eq(selection));
         verify(jdbc).update(contains("INSERT INTO academic_lab_faculty"), eq(selection));
+        verify(jdbc).update(contains("INSERT IGNORE INTO academic_work"), eq(selection));
         verifyNoMoreInteractions(jdbc);
     }
 
@@ -76,5 +77,22 @@ class AcademicLabAssignmentTest {
         verify(jdbc).queryForList(contains("SELECT f.lab_id AS labId"), eq(Map.of("labIds", List.of(5L, 6L))));
         verify(jdbc).queryForList(contains("SELECT id,lab_name AS name"), eq(scope.params()));
         verifyNoMoreInteractions(jdbc);
+    }
+
+    @Test
+    void activeBranchesMergesAndNormalizesCountsExcludingZeroBranches() {
+        when(jdbc.queryForList(contains("active_students"), eq(Map.of()))).thenReturn(List.of(
+                Map.of("branch", "cse", "students", 40L),
+                Map.of("branch", "CSE", "students", 5L),
+                Map.of("branch", "ECE", "students", 0L),
+                Map.of("branch", "MTECH", "students", 12L)
+        ));
+
+        var result = service.activeBranches();
+
+        assertThat(result).containsExactly(
+                Map.of("branch", "CSE", "students", 45L),
+                Map.of("branch", "MTECH", "students", 12L)
+        );
     }
 }

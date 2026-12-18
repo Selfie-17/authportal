@@ -24,6 +24,9 @@ public class AcademicAdminController {
     @GetMapping("/faculty")
     public List<Map<String, Object>> faculty() { return academics.faculty(); }
 
+    @GetMapping("/branches")
+    public List<Map<String, Object>> activeBranches() { return academics.activeBranches(); }
+
     @GetMapping("/{session}/{semester}/{branch}")
     public Map<String, Object> overview(@PathVariable int session, @PathVariable int semester, @PathVariable String branch,
                                         @RequestParam(defaultValue = "true") boolean includeWeeks) {
