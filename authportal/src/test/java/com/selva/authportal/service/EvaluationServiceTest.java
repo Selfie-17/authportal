@@ -2,7 +2,10 @@ package com.selva.authportal.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.dto.*;
+import com.selva.authportal.model.AuthProvider;
+import com.selva.authportal.model.Role;
 import com.selva.authportal.model.StudentEvaluation;
+import com.selva.authportal.model.User;
 import com.selva.authportal.repository.StudentEvaluationRepository;
 import com.selva.authportal.repository.TeacherFeedbackRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,13 +13,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -43,6 +50,9 @@ class EvaluationServiceTest {
 
     @Autowired
     private StorageService storageService;
+
+    @Autowired
+    private NamedParameterJdbcTemplate jdbc;
 
     @BeforeEach
     void cleanUp() {
@@ -826,5 +836,139 @@ class EvaluationServiceTest {
         SingleStudentReportResponse sem1ReportAfter = evaluationService.getStudentReport("N210921", "Week 1", "gemini", 1);
         assertThat(sem1ReportAfter.getFinalScore()).isEqualTo("0.00 / 10");
         assertThat(sem1ReportAfter.getFeedbackText()).isEqualTo("Sem 1 reviewed feedback");
+    }
+
+    @Test
+    @DisplayName("Semester 2+ scopes teacher dashboard to assigned enrollments while preserving Semester 1 and Admin")
+    void semester2ScopesTeacherGridAndEnforcesAuthorization() throws IOException {
+        User teacher = userRepository.save(User.builder()
+                .name("Assigned Teacher")
+                .email("assigned.teacher.test@rguktn.ac.in")
+                .role(Role.TEACHER)
+                .authProvider(AuthProvider.LOCAL)
+                .enabled(true)
+                .build());
+        User admin = userRepository.save(User.builder()
+                .name("Admin User")
+                .email("admin.test@rguktn.ac.in")
+                .role(Role.ADMIN)
+                .authProvider(AuthProvider.LOCAL)
+                .enabled(true)
+                .build());
+
+        jdbc.update("""
+                INSERT INTO student_roster(student_id, name, email, branch, academic_year, section)
+                VALUES ('T990101', 'Alice Assigned', 't990101@rguktn.ac.in', 'CSE', 'E2', '1'),
+                       ('T990102', 'Bob Assigned', 't990102@rguktn.ac.in', 'CSE', 'E2', '2'),
+                       ('T990999', 'Eve Unassigned', 't990999@rguktn.ac.in', 'CSE', 'E2', '3')
+                """, Map.of());
+
+        jdbc.update("""
+                INSERT INTO academic_sections(id, session_year, semester, branch, year_level, section_name)
+                VALUES (9101, 2099, 2, 'CSE', 'E2', '1'),
+                       (9102, 2099, 2, 'CSE', 'E2', '2'),
+                       (9103, 2099, 2, 'CSE', 'E2', '3')
+                """, Map.of());
+
+        jdbc.update("""
+                INSERT INTO academic_lab_courses(id, session_year, semester, branch, lab_name)
+                VALUES (9201, 2099, 2, 'CSE', 'DSP Lab Test'),
+                       (9202, 2099, 2, 'CSE', 'WT Lab Test')
+                """, Map.of());
+
+        jdbc.update("""
+                INSERT INTO academic_labs(id, section_id, course_id)
+                VALUES (9301, 9101, 9201),
+                       (9302, 9101, 9202),
+                       (9303, 9102, 9201)
+                """, Map.of());
+
+        jdbc.update("""
+                INSERT INTO academic_lab_faculty(lab_id, faculty_id)
+                VALUES (9301, :tid), (9302, :tid), (9303, :tid)
+                """, Map.of("tid", teacher.getId()));
+
+        jdbc.update("""
+                INSERT INTO academic_enrollments(session_year, semester, student_id, section_id)
+                VALUES (2099, 2, 'T990101', 9101),
+                       (2099, 2, 'T990102', 9102),
+                       (2099, 2, 'T990999', 9103)
+                """, Map.of());
+
+        String sem1Json = """
+                {
+                  "week": "Week 1",
+                  "students": {
+                    "T990999": { "final_score": "8.00 / 10" }
+                  }
+                }
+                """;
+        String sem2Json = """
+                {
+                  "week": "Week 1",
+                  "students": {
+                    "T990102": { "final_score": "9.00 / 10" },
+                    "T990999": { "final_score": "7.50 / 10" }
+                  }
+                }
+                """;
+        evaluationService.processJsonString(sem1Json, "gemini", 1);
+        evaluationService.processJsonString(sem2Json, "gemini", 2);
+
+        // 1. Semester 1 of 2099-2100 remains institution-wide for teacher
+        TeacherEvaluationGridResponse sem1Grid = evaluationService.getEvaluationGrid(1, 2099, teacher);
+        assertThat(sem1Grid.isTeacherScoped()).isFalse();
+        assertThat(sem1Grid.getRows()).extracting(TeacherEvaluationRowDTO::getStudentId).contains("T990999");
+
+        // 2. Semester 2 of 2099-2100 for teacher shows ONLY assigned students (including T990101 with no JSON report), deduplicated
+        TeacherEvaluationGridResponse sem2Grid = evaluationService.getEvaluationGrid(2, 2099, teacher);
+        assertThat(sem2Grid.isTeacherScoped()).isTrue();
+        assertThat(sem2Grid.getSelectedSessionYear()).isEqualTo(2099);
+        assertThat(sem2Grid.getAssignedClassCount()).isEqualTo(2);
+        assertThat(sem2Grid.getAssignedStudentCount()).isEqualTo(2);
+        assertThat(sem2Grid.getRows())
+                .extracting(TeacherEvaluationRowDTO::getStudentId)
+                .containsExactly("T990101", "T990102");
+        assertThat(sem2Grid.getRows().get(0).getEvaluations()).isEmpty();
+        assertThat(sem2Grid.getRows().get(1).getEvaluations().get("Week 1").getFinalScore()).isEqualTo("9.00 / 10");
+
+        // 2b. Semester 2 of another academic session (2100-2101) has no assigned classes for this teacher
+        TeacherEvaluationGridResponse nextSessionSem2Grid = evaluationService.getEvaluationGrid(2, 2100, teacher);
+        assertThat(nextSessionSem2Grid.isTeacherScoped()).isTrue();
+        assertThat(nextSessionSem2Grid.getSelectedSessionYear()).isEqualTo(2100);
+        assertThat(nextSessionSem2Grid.getAssignedClassCount()).isEqualTo(0);
+        assertThat(nextSessionSem2Grid.getRows()).isEmpty();
+
+        // 3. Semester 2 of 2099-2100 for ADMIN remains institution-wide
+        TeacherEvaluationGridResponse adminSem2Grid = evaluationService.getEvaluationGrid(2, 2099, admin);
+        assertThat(adminSem2Grid.isTeacherScoped()).isFalse();
+        assertThat(adminSem2Grid.getRows())
+                .extracting(TeacherEvaluationRowDTO::getStudentId)
+                .contains("T990102", "T990999");
+
+        // 4. Direct access to unassigned student in Semester 2 of 2099-2100 throws AccessDeniedException
+        assertThatThrownBy(() -> evaluationService.getStudentReport("T990999", "Week 1", "gemini", 2, 2099, teacher))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> evaluationService.deleteStudentReport("T990999", "Week 1", "gemini", 2, 2099, teacher))
+                .isInstanceOf(AccessDeniedException.class);
+
+        TeacherFeedbackRequest fbReq = new TeacherFeedbackRequest();
+        fbReq.setStudentId("T990999");
+        fbReq.setWeek("Week 1");
+        fbReq.setSemester(2);
+        fbReq.setSessionYear(2099);
+        fbReq.setReviewed(true);
+        fbReq.setFeedbackText("Unauthorized");
+        assertThatThrownBy(() -> evaluationService.saveFeedback(fbReq, teacher.getEmail(), teacher))
+                .isInstanceOf(AccessDeniedException.class);
+
+        ScoreUpdateRequest scoreReq = new ScoreUpdateRequest();
+        scoreReq.setStudentId("T990999");
+        scoreReq.setWeek("Week 1");
+        scoreReq.setSemester(2);
+        scoreReq.setSessionYear(2099);
+        scoreReq.setFinalScore("10.00 / 10");
+        assertThatThrownBy(() -> evaluationService.updateScore(scoreReq, teacher.getEmail(), teacher))
+                .isInstanceOf(AccessDeniedException.class);
     }
 }

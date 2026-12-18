@@ -23,8 +23,15 @@ public class TeacherEvaluationGridResponse {
     private int totalStudents;
     private Integer selectedSemester;
     private Integer currentSemester;
+    private Integer selectedSessionYear;
+    private Integer currentSessionYear;
+    private boolean teacherScoped;
+    private int assignedClassCount;
+    private int assignedStudentCount;
     @Builder.Default
     private List<Integer> semesters = new ArrayList<>();
+    @Builder.Default
+    private List<Integer> sessionYears = new ArrayList<>();
     @Builder.Default
     private List<String> branches = new ArrayList<>();
     @Builder.Default

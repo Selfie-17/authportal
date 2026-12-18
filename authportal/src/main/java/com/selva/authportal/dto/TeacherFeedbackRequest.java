@@ -20,6 +20,8 @@ public class TeacherFeedbackRequest {
 
     private Integer semester;
 
+    private Integer sessionYear;
+
     private Boolean reviewed;
 
     private String feedbackText;
