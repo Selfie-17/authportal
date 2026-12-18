@@ -157,7 +157,6 @@ function AssignedLabsDashboard({ labs, classContext }) {
             const assigned = Number(lab.assignedWeeks ?? 0);
             const completed = Number(lab.completedWeeks ?? 0);
             const pending = Number(lab.pendingWeeks ?? Math.max(0, assigned - completed));
-            const progress = assigned > 0 ? Math.round((completed / assigned) * 100) : 0;
 
             return (
               <Link
@@ -166,25 +165,10 @@ function AssignedLabsDashboard({ labs, classContext }) {
                 className="student-lab-card"
                 role="listitem"
               >
-                <div>
-                  <div className="student-lab-card-head">
-                    <div>
-                      <h2 className="student-lab-card-title">{lab.name}</h2>
-                      <p className="student-lab-card-sub">{labLabel(lab)}</p>
-                    </div>
-                    <Status tone={progress === 100 && assigned > 0 ? 'good' : 'info'}>
-                      {progress}%
-                    </Status>
-                  </div>
-                </div>
-
-                <div className="student-progress-wrap">
-                  <div className="student-progress-label-row">
-                    <span>Course Progress</span>
-                    <span>{completed} / {assigned} Completed</span>
-                  </div>
-                  <div className="student-progress-track" aria-hidden="true">
-                    <div className="student-progress-fill" style={{ width: `${progress}%` }} />
+                <div className="student-lab-card-head">
+                  <div>
+                    <h2 className="student-lab-card-title">{lab.name}</h2>
+                    <p className="student-lab-card-sub">{labLabel(lab)}</p>
                   </div>
                 </div>
 
@@ -271,11 +255,12 @@ function LabWorkspacePage({ lab, weeksResult }) {
                       </div>
 
                       <div className="student-week-card-footer">
-                        <span className={`student-header-deadline ${status.pastDue ? 'overdue' : ''}`}>
+                        <span className={`student-week-deadline ${status.pastDue ? 'overdue' : ''}`}>
                           {week.deadline != null ? `Due ${istTime(week.deadline)} IST` : 'Open submission'}
                         </span>
-                        <span style={{ color: '#2563eb', fontWeight: 700 }}>
-                          View Assignment →
+                        <span className="student-week-card-cta">
+                          <span>View Assignment</span>
+                          <span aria-hidden="true">→</span>
                         </span>
                       </div>
                     </Link>
