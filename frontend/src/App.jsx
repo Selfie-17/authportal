@@ -24,6 +24,7 @@ const OAuthCallbackPage = lazy(() => import('./pages/OAuthCallbackPage'));
 const GmailOAuthCallbackPage = lazy(() => import('./pages/GmailOAuthCallbackPage'));
 const OnlineCompilerPage = lazy(() => import('./pages/OnlineCompilerPage'));
 const AdminCodingAnalyticsPage = lazy(() => import('./pages/AdminCodingAnalyticsPage'));
+const SelfLearningPage = lazy(() => import('./pages/SelfLearningPage'));
 
 /**
  * Lightweight accessible page fallback during route transitions.
@@ -195,6 +196,9 @@ export default function App() {
           <Route path="/student/labs" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
           <Route path="/student/labs/:labId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
           <Route path="/student/labs/:labId/weeks/:weekId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
+          <Route path="/student/self-learning" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}><SelfLearningPage /></ProtectedRoute>} />
+          <Route path="/student/self-learning/:courseId" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}><SelfLearningPage /></ProtectedRoute>} />
+          <Route path="/student/self-learning/:courseId/:topicNumber" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}><SelfLearningPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
