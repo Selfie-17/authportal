@@ -12,6 +12,7 @@ import { evaluationService } from '../services/evaluationService';
 import { submissionService } from '../services/submissionService';
 import { emailService } from '../services/emailService';
 import { extractStudentIdFromEmail } from '../utils/studentDataHelper';
+import { currentTerm } from '../components/academics/AcademicUI';
 import '../styles/portal.css';
 
 const USERS_PER_PAGE = 8;
@@ -68,11 +69,13 @@ export default function AdminDashboardPage() {
   const [subSection, setSubSection] = useState('');
   const [subStudentId, setSubStudentId] = useState('');
   const [subLoading, setSubLoading] = useState(false);
+  const [subFilterOptions, setSubFilterOptions] = useState({ years: [], sections: [] });
   const [downloadingZip, setDownloadingZip] = useState(false);
 
   // Evaluation JSON Upload State (Admin Only)
   const [uploadingJson, setUploadingJson] = useState(false);
   const [uploadTargetProvider, setUploadTargetProvider] = useState('gemini');
+  const [uploadSemester, setUploadSemester] = useState(() => currentTerm().semester);
   const fileInputRef = useRef(null);
 
   // Action Feedback
@@ -390,6 +393,15 @@ export default function AdminDashboardPage() {
       loadFeedbacks();
     } else if (activeTab === 'emailTest') {
       loadSmtpStatus();
+    } else if (activeTab === 'submissions') {
+      adminService.getSubmissionFilters()
+        .then((opts) => {
+          setSubFilterOptions({
+            years: Array.isArray(opts?.years) ? opts.years : [],
+            sections: Array.isArray(opts?.sections) ? opts.sections : [],
+          });
+        })
+        .catch(() => {});
     }
   }, [activeTab, loadFeedbacks, loadSmtpStatus]);
 
@@ -480,9 +492,9 @@ export default function AdminDashboardPage() {
       setBannerMsg(null);
       setBannerErr(null);
 
-      const resp = await evaluationService.uploadJsonFile(file, uploadTargetProvider);
+      const resp = await evaluationService.uploadJsonFile(file, uploadTargetProvider, uploadSemester);
       setBannerMsg(
-        `${resp.message || 'JSON processed successfully!'} Processed ${resp.processedCount} ${uploadTargetProvider.toUpperCase()} evaluations for ${resp.weeks?.join(', ') || 'selected weeks'}.`
+        `${resp.message || 'JSON processed successfully!'} Processed ${resp.processedCount} ${uploadTargetProvider.toUpperCase()} evaluations (Semester ${resp.semester || uploadSemester}) for ${resp.weeks?.join(', ') || 'selected weeks'}.`
       );
       loadStats();
     } catch (err) {
@@ -519,6 +531,18 @@ export default function AdminDashboardPage() {
               </svg>
               <span>Add New User</span>
             </button>
+            <select
+              className="filter-select"
+              style={{ width: 'auto', minWidth: '124px', height: '38px' }}
+              value={uploadSemester}
+              onChange={(e) => setUploadSemester(Number(e.target.value))}
+              disabled={uploadingJson}
+              aria-label="Target semester for evaluation JSON upload"
+              title="Target semester for evaluation JSON upload"
+            >
+              <option value={1}>Semester 1</option>
+              <option value={2}>Semester 2</option>
+            </select>
             <button
               type="button"
               className="btn-upload-gemini"
@@ -901,10 +925,9 @@ export default function AdminDashboardPage() {
                     onChange={(e) => { setSubYear(e.target.value); setSubmissionPage(1); }}
                   >
                     <option value="">All Years</option>
-                    <option value="E1">Engineering 1 (E1)</option>
-                    <option value="E2">Engineering 2 (E2)</option>
-                    <option value="E3">Engineering 3 (E3)</option>
-                    <option value="E4">Engineering 4 (E4)</option>
+                    {subFilterOptions.years.map((yr) => (
+                      <option key={yr} value={yr}>{yr}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -916,7 +939,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) => { setSubSection(e.target.value); setSubmissionPage(1); }}
                   >
                     <option value="">All Sections</option>
-                    {[1, 2, 3, 4, 5, 6].map((s) => (
+                    {subFilterOptions.sections.map((s) => (
                       <option key={s} value={s}>Section {s}</option>
                     ))}
                   </select>

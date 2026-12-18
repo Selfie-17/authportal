@@ -16,6 +16,7 @@ public class TeacherFeedbackResponse {
     private Long id;
     private String studentId;
     private String week;
+    private Integer semester;
     private boolean reviewed;
     private String feedbackText;
     private String teacherEmail;
@@ -30,6 +31,7 @@ public class TeacherFeedbackResponse {
                 .id(entity.getId())
                 .studentId(entity.getStudentId())
                 .week(entity.getWeek())
+                .semester(entity.getSemester())
                 .reviewed(entity.isReviewed())
                 .feedbackText(entity.getFeedbackText())
                 .teacherEmail(entity.getTeacherEmail())

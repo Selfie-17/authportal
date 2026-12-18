@@ -765,4 +765,66 @@ class EvaluationServiceTest {
         assertThat(ollamaReport.getStatus()).isEqualTo("Needs Revision");
         assertThat(ollamaReport.getAvailableProviders()).containsExactlyInAnyOrder("gemini", "ollama");
     }
+
+    @Test
+    @DisplayName("Semester 1 and Semester 2 evaluations, feedback, scores, and deletions remain isolated")
+    void testSemesterIsolationAndDynamicOptions() throws IOException {
+        evaluationService.processJsonString(SAMPLE_WEEK_1_JSON, "gemini", 1);
+
+        String sem2Week1 = SAMPLE_WEEK_1_JSON.replace("0.00 / 10", "9.50 / 10");
+        evaluationService.processJsonString(sem2Week1, "gemini", 2);
+
+        evaluationService.saveFeedback(
+                TeacherFeedbackRequest.builder()
+                        .studentId("N210921")
+                        .week("Week 1")
+                        .semester(1)
+                        .reviewed(true)
+                        .feedbackText("Sem 1 reviewed feedback")
+                        .build(),
+                "teacher@rguktn.ac.in"
+        );
+
+        evaluationService.saveFeedback(
+                TeacherFeedbackRequest.builder()
+                        .studentId("N210921")
+                        .week("Week 1")
+                        .semester(2)
+                        .reviewed(false)
+                        .feedbackText("Sem 2 draft feedback")
+                        .build(),
+                "teacher@rguktn.ac.in"
+        );
+
+        TeacherEvaluationGridResponse gridSem1 = evaluationService.getEvaluationGrid(1);
+        TeacherEvaluationGridResponse gridSem2 = evaluationService.getEvaluationGrid(2);
+
+        assertThat(gridSem1.getSelectedSemester()).isEqualTo(1);
+        assertThat(gridSem1.getSemesters()).contains(1, 2);
+        EvaluationCellDTO sem1Cell = gridSem1.getRows().stream()
+                .filter(r -> "N210921".equals(r.getStudentId()))
+                .findFirst()
+                .orElseThrow()
+                .getEvaluations().get("Week 1");
+        assertThat(sem1Cell.getFinalScore()).isEqualTo("0.00 / 10");
+        assertThat(sem1Cell.isReviewed()).isTrue();
+        assertThat(sem1Cell.getFeedbackText()).isEqualTo("Sem 1 reviewed feedback");
+
+        assertThat(gridSem2.getSelectedSemester()).isEqualTo(2);
+        EvaluationCellDTO sem2Cell = gridSem2.getRows().stream()
+                .filter(r -> "N210921".equals(r.getStudentId()))
+                .findFirst()
+                .orElseThrow()
+                .getEvaluations().get("Week 1");
+        assertThat(sem2Cell.getFinalScore()).isEqualTo("9.50 / 10");
+        assertThat(sem2Cell.isReviewed()).isFalse();
+        assertThat(sem2Cell.getFeedbackText()).isEqualTo("Sem 2 draft feedback");
+
+        // Delete Semester 2 evaluation only — Semester 1 must stay intact
+        evaluationService.deleteStudentReport("N210921", "Week 1", "gemini", 2);
+
+        SingleStudentReportResponse sem1ReportAfter = evaluationService.getStudentReport("N210921", "Week 1", "gemini", 1);
+        assertThat(sem1ReportAfter.getFinalScore()).isEqualTo("0.00 / 10");
+        assertThat(sem1ReportAfter.getFeedbackText()).isEqualTo("Sem 1 reviewed feedback");
+    }
 }

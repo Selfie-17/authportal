@@ -21,6 +21,7 @@ import java.util.Map;
 public class SingleStudentReportResponse {
     private String studentId;
     private String week;
+    private Integer semester;
     private String sectionId;
     private String finalScore;
     private String assessment;

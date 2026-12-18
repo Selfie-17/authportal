@@ -15,7 +15,7 @@ import java.time.Instant;
 @Table(
         name = "student_evaluations",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uq_eval_student_week_provider", columnNames = {"student_id", "week", "provider"})
+                @UniqueConstraint(name = "uq_eval_student_week_provider_sem", columnNames = {"student_id", "week", "provider", "semester"})
         },
         indexes = {
                 @Index(name = "idx_eval_student_id", columnList = "student_id"),
@@ -45,6 +45,10 @@ public class StudentEvaluation {
     @Column(name = "week_number", nullable = false)
     @Builder.Default
     private Integer weekNumber = 1;
+
+    @Column(name = "semester", nullable = false)
+    @Builder.Default
+    private Integer semester = 1;
 
     @Column(name = "provider", nullable = false, length = 32)
     @Builder.Default

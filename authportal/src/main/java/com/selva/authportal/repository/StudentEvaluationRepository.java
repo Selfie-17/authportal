@@ -14,6 +14,13 @@ public interface StudentEvaluationRepository extends JpaRepository<StudentEvalua
 
     Optional<StudentEvaluation> findByStudentIdAndWeekAndProvider(String studentId, String week, String provider);
 
+    Optional<StudentEvaluation> findByStudentIdAndWeekAndProviderAndSemester(String studentId, String week, String provider, Integer semester);
+
+    List<StudentEvaluation> findAllByStudentIdAndWeekAndSemester(String studentId, String week, Integer semester);
+
+    @Query("SELECT DISTINCT e.semester FROM StudentEvaluation e ORDER BY e.semester")
+    List<Integer> findDistinctSemesters();
+
     Optional<StudentEvaluation> findByStudentIdAndWeek(String studentId, String week);
 
     List<StudentEvaluation> findAllByStudentIdAndWeek(String studentId, String week);
@@ -40,11 +47,26 @@ public interface StudentEvaluationRepository extends JpaRepository<StudentEvalua
      * Excludes raw_json (LONGTEXT) and assessment (TEXT) to drastically reduce
      * database transfer size and eliminate network latency in cloud deployment.
      */
+    @Query("""
+            SELECT e.id AS id, e.studentId AS studentId, e.week AS week, e.weekNumber AS weekNumber,
+                   e.semester AS semester,
+                   e.sectionId AS sectionId, e.objectiveScore AS objectiveScore,
+                   e.problemUnderstandingScore AS problemUnderstandingScore, e.logicScore AS logicScore,
+                   e.variablesScore AS variablesScore, e.observationScore AS observationScore,
+                   e.totalScore AS totalScore, e.finalScore AS finalScore, e.provider AS provider,
+                   e.modelName AS modelName, e.grade AS grade, e.status AS status
+            FROM StudentEvaluation e
+            WHERE e.semester = :semester
+            ORDER BY e.id ASC
+            """)
+    List<EvaluationSummaryProjection> findAllGridSummariesBySemester(@Param("semester") Integer semester);
+
     interface EvaluationSummaryProjection {
         Long getId();
         String getStudentId();
         String getWeek();
         Integer getWeekNumber();
+        Integer getSemester();
         String getSectionId();
         String getObjectiveScore();
         String getProblemUnderstandingScore();

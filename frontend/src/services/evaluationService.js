@@ -40,19 +40,23 @@ export const evaluationService = {
    * Dynamic weeks, dynamic student rows, and compact score summaries.
    * Utilizes Stale-While-Revalidate caching for instant tab transitions.
    */
-  async getGrid(forceRefresh = false) {
-    if (!forceRefresh && gridCache.has()) {
-      return gridCache.get();
+  async getGrid(forceRefresh = false, semester = null) {
+    const semKey = semester != null ? semester : null;
+    if (!forceRefresh && gridCache.has(semKey)) {
+      return gridCache.get(semKey);
     }
 
-    const cacheKey = 'grid';
+    const cacheKey = semester != null ? `grid:sem${semester}` : 'grid';
     if (pendingRequests.has(cacheKey)) {
       return pendingRequests.get(cacheKey);
     }
 
     const fetchPromise = (async () => {
       try {
-        const response = await fetch(API_ENDPOINTS.TEACHER_EVALUATIONS_GRID, {
+        const url = semester != null
+          ? `${API_ENDPOINTS.TEACHER_EVALUATIONS_GRID}?semester=${encodeURIComponent(semester)}`
+          : API_ENDPOINTS.TEACHER_EVALUATIONS_GRID;
+        const response = await fetch(url, {
           method: 'GET',
           headers: this.getHeaders(),
         });
@@ -62,7 +66,10 @@ export const evaluationService = {
           throw new Error(data.message || 'Failed to load evaluation table grid.');
         }
         const data = await response.json();
-        gridCache.set(data);
+        gridCache.set(semKey, data);
+        if (semKey === null && data?.selectedSemester != null) {
+          gridCache.set(data.selectedSemester, data);
+        }
         return data;
       } finally {
         pendingRequests.delete(cacheKey);
@@ -74,9 +81,9 @@ export const evaluationService = {
   },
 
   /**
-   * Uploads an evaluation JSON file (multipart/form-data) with optional provider.
+   * Uploads an evaluation JSON file (multipart/form-data) with optional provider and semester.
    */
-  async uploadJsonFile(file, provider = null) {
+  async uploadJsonFile(file, provider = null, semester = null) {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -86,10 +93,13 @@ export const evaluationService = {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    let url = API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD;
-    if (provider) {
-      url += `?provider=${encodeURIComponent(provider)}`;
-    }
+    const params = new URLSearchParams();
+    if (provider) params.append('provider', provider);
+    if (semester != null) params.append('semester', String(semester));
+    const qs = params.toString();
+    const url = qs
+      ? `${API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD}?${qs}`
+      : API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD;
 
     const response = await fetch(url, {
       method: 'POST',
@@ -108,13 +118,16 @@ export const evaluationService = {
   },
 
   /**
-   * Uploads raw JSON string directly with optional provider.
+   * Uploads raw JSON string directly with optional provider and semester.
    */
-  async uploadJsonString(jsonString, provider = null) {
-    let url = API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD_JSON;
-    if (provider) {
-      url += `?provider=${encodeURIComponent(provider)}`;
-    }
+  async uploadJsonString(jsonString, provider = null, semester = null) {
+    const params = new URLSearchParams();
+    if (provider) params.append('provider', provider);
+    if (semester != null) params.append('semester', String(semester));
+    const qs = params.toString();
+    const url = qs
+      ? `${API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD_JSON}?${qs}`
+      : API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD_JSON;
 
     const response = await fetch(url, {
       method: 'POST',
@@ -133,20 +146,22 @@ export const evaluationService = {
   },
 
   /**
-   * Fetches the detailed multi-provider student report for a specific Student ID, Week, and optional Provider.
+   * Fetches the detailed multi-provider student report for a specific Student ID, Week, optional Provider, and optional Semester.
    * Caches response in memory so switching between Gemini & Ollama takes 0ms with zero network requests.
    */
-  async getStudentReport(studentId, week, provider = null, forceRefresh = false) {
+  async getStudentReport(studentId, week, provider = null, forceRefresh = false, semester = null) {
     if (!studentId || !week) {
       throw new Error('Student ID and week are required.');
     }
 
     const normId = studentId.trim().toUpperCase();
     const normWeek = week.trim();
+    const cacheWeek = semester != null ? `${normWeek}::sem${semester}` : normWeek;
 
     // 1. Check in-memory report cache (0ms instant return)
-    if (!forceRefresh && reportCache.has(normId, normWeek)) {
-      const cached = reportCache.get(normId, normWeek);
+
+    if (!forceRefresh && reportCache.has(normId, cacheWeek)) {
+      const cached = reportCache.get(normId, cacheWeek);
       if (provider && cached.reports && cached.reports[provider.toLowerCase()]) {
         return {
           ...cached.reports[provider.toLowerCase()],
@@ -158,7 +173,7 @@ export const evaluationService = {
     }
 
     // 2. Request deduplication
-    const reqKey = `report:${normId}:${normWeek.toLowerCase()}`;
+    const reqKey = `report:${normId}:${cacheWeek.toLowerCase()}`;
     if (pendingRequests.has(reqKey)) {
       return pendingRequests.get(reqKey);
     }
@@ -168,6 +183,9 @@ export const evaluationService = {
         const params = new URLSearchParams({ studentId: normId, week: normWeek });
         if (provider) {
           params.append('provider', provider);
+        }
+        if (semester != null) {
+          params.append('semester', String(semester));
         }
         const url = `${API_ENDPOINTS.TEACHER_EVALUATIONS_REPORT}?${params.toString()}`;
 
@@ -183,7 +201,10 @@ export const evaluationService = {
         const data = await response.json();
 
         // Cache the multi-provider response
-        reportCache.set(normId, normWeek, data);
+        reportCache.set(normId, cacheWeek, data);
+        if (semester == null && data?.semester != null) {
+          reportCache.set(normId, `${normWeek}::sem${data.semester}`, data);
+        }
         return data;
       } finally {
         pendingRequests.delete(reqKey);
@@ -210,17 +231,25 @@ export const evaluationService = {
     }
 
     // Update in-memory cache with new feedback state
-    if (payload.studentId && payload.week && reportCache.has(payload.studentId, payload.week)) {
-      const cached = reportCache.get(payload.studentId, payload.week);
-      cached.reviewed = payload.reviewed;
-      cached.feedbackText = payload.feedbackText;
-      if (cached.reports) {
-        Object.values(cached.reports).forEach((r) => {
-          r.reviewed = payload.reviewed;
-          r.feedbackText = payload.feedbackText;
-        });
-      }
-      reportCache.set(payload.studentId, payload.week, cached);
+    if (payload.studentId && payload.week) {
+      const targetKeys = [
+        payload.week,
+        payload.semester != null ? `${payload.week}::sem${payload.semester}` : null,
+      ].filter(Boolean);
+      targetKeys.forEach((wk) => {
+        if (reportCache.has(payload.studentId, wk)) {
+          const cached = reportCache.get(payload.studentId, wk);
+          cached.reviewed = payload.reviewed;
+          cached.feedbackText = payload.feedbackText;
+          if (cached.reports) {
+            Object.values(cached.reports).forEach((r) => {
+              r.reviewed = payload.reviewed;
+              r.feedbackText = payload.feedbackText;
+            });
+          }
+          reportCache.set(payload.studentId, wk, cached);
+        }
+      });
     }
 
     return data;
@@ -250,10 +279,11 @@ export const evaluationService = {
   /**
    * Deletes a student's evaluation report for a specific week (optionally provider-scoped), or all reports if week is omitted.
    */
-  async deleteStudentReport(studentId, week, provider = null) {
+  async deleteStudentReport(studentId, week, provider = null, semester = null) {
     const params = new URLSearchParams({ studentId });
     if (week) params.append('week', week);
     if (provider) params.append('provider', provider);
+    if (semester != null) params.append('semester', String(semester));
     const url = `${API_ENDPOINTS.TEACHER_EVALUATIONS_REPORT}?${params.toString()}`;
 
     const response = await fetch(url, {
@@ -269,6 +299,9 @@ export const evaluationService = {
     // Invalidate caches
     if (studentId && week) {
       reportCache.invalidate(studentId, week);
+      if (semester != null) {
+        reportCache.invalidate(studentId, `${week}::sem${semester}`);
+      }
       pdfCache.revoke(studentId, week);
     } else {
       reportCache.clear();
@@ -283,13 +316,14 @@ export const evaluationService = {
    * Fetches the student's uploaded PDF report as both a secure Blob URL and Uint8Array data.
    * Memoizes in pdfCache to completely eliminate repeated multi-MB downloads from cloud storage.
    */
-  async getStudentPdfData(studentId, week, forceRefresh = false) {
+  async getStudentPdfData(studentId, week, forceRefresh = false, semester = null) {
     const normId = (studentId || '').trim().toUpperCase();
     const normWeek = (week || '').trim();
+    const cacheWeek = semester != null ? `${normWeek}::sem${semester}` : normWeek;
 
     // 1. Check in-memory PDF cache
-    if (!forceRefresh && pdfCache.has(normId, normWeek)) {
-      const cached = pdfCache.get(normId, normWeek);
+    if (!forceRefresh && pdfCache.has(normId, cacheWeek)) {
+      const cached = pdfCache.get(normId, cacheWeek);
       if (cached && (cached.blobUrl || typeof cached === 'string')) {
         return typeof cached === 'string'
           ? { blobUrl: cached, uint8Array: null }
@@ -298,14 +332,14 @@ export const evaluationService = {
     }
 
     // 2. Request deduplication
-    const pdfKey = `pdf:${normId}:${normWeek.toLowerCase()}`;
+    const pdfKey = `pdf:${normId}:${cacheWeek.toLowerCase()}`;
     if (pendingRequests.has(pdfKey)) {
       return pendingRequests.get(pdfKey);
     }
 
     const fetchPromise = (async () => {
       try {
-        const url = API_ENDPOINTS.TEACHER_EVALUATIONS_PDF(normId, normWeek);
+        const url = API_ENDPOINTS.TEACHER_EVALUATIONS_PDF(normId, normWeek, semester);
         const headers = this.getHeaders();
         headers['Accept'] = 'application/pdf, */*';
 
@@ -344,7 +378,7 @@ export const evaluationService = {
           arrayBuffer,
         };
 
-        pdfCache.set(normId, normWeek, pdfData);
+        pdfCache.set(normId, cacheWeek, pdfData);
         return pdfData;
       } finally {
         pendingRequests.delete(pdfKey);
@@ -358,16 +392,16 @@ export const evaluationService = {
   /**
    * Fetches the student's uploaded PDF report as a secure Blob URL for inline viewing.
    */
-  async getStudentPdfBlobUrl(studentId, week, forceRefresh = false) {
-    const data = await this.getStudentPdfData(studentId, week, forceRefresh);
+  async getStudentPdfBlobUrl(studentId, week, forceRefresh = false, semester = null) {
+    const data = await this.getStudentPdfData(studentId, week, forceRefresh, semester);
     return data.blobUrl;
   },
 
   /**
    * Downloads the student's uploaded PDF report.
    */
-  async downloadStudentPdf(studentId, week, filename = 'observation_report.pdf') {
-    const blobUrl = await this.getStudentPdfBlobUrl(studentId, week);
+  async downloadStudentPdf(studentId, week, filename = 'observation_report.pdf', semester = null) {
+    const blobUrl = await this.getStudentPdfBlobUrl(studentId, week, false, semester);
     const link = document.createElement('a');
     link.href = blobUrl;
     link.download = filename;
@@ -380,7 +414,7 @@ export const evaluationService = {
    * Opens the student's uploaded PDF report in a new browser tab.
    * Handles pre-opening a blank tab to bypass browser popup blockers.
    */
-  async openStudentPdfInNewTab(studentId, week) {
+  async openStudentPdfInNewTab(studentId, week, semester = null) {
     if (!studentId || !week) {
       throw new Error('Student ID and week are required to open PDF.');
     }
@@ -393,7 +427,7 @@ export const evaluationService = {
     }
 
     try {
-      const data = await this.getStudentPdfData(studentId, week);
+      const data = await this.getStudentPdfData(studentId, week, false, semester);
       if (newTab && !newTab.closed) {
         newTab.location.href = data.blobUrl;
       } else {

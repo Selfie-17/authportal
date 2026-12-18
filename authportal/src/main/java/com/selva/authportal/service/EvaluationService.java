@@ -53,6 +53,9 @@ public class EvaluationService {
     private final com.selva.authportal.repository.UserRepository userRepository;
     private final com.selva.authportal.repository.SubmissionRepository submissionRepository;
     private final StorageService storageService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @Autowired(required = false)
@@ -100,7 +103,7 @@ public class EvaluationService {
      */
     @Transactional
     public EvaluationUploadResponse processJsonUpload(MultipartFile file) throws IOException {
-        return processJsonUpload(file, null);
+        return processJsonUpload(file, null, null);
     }
 
     /**
@@ -108,11 +111,19 @@ public class EvaluationService {
      */
     @Transactional
     public EvaluationUploadResponse processJsonUpload(MultipartFile file, String forcedProvider) throws IOException {
+        return processJsonUpload(file, forcedProvider, null);
+    }
+
+    /**
+     * Uploads and parses evaluation JSON from a MultipartFile with optional forced provider and semester.
+     */
+    @Transactional
+    public EvaluationUploadResponse processJsonUpload(MultipartFile file, String forcedProvider, Integer semester) throws IOException {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded JSON file is empty.");
         }
         String jsonContent = new String(file.getBytes(), StandardCharsets.UTF_8);
-        return processJsonString(jsonContent, forcedProvider);
+        return processJsonString(jsonContent, forcedProvider, semester);
     }
 
     /**
@@ -120,21 +131,29 @@ public class EvaluationService {
      */
     @Transactional
     public EvaluationUploadResponse processJsonString(String jsonContent) throws IOException {
-        return processJsonString(jsonContent, null);
+        return processJsonString(jsonContent, null, null);
+    }
+
+    @Transactional
+    public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider) throws IOException {
+        return processJsonString(jsonContent, forcedProvider, null);
     }
 
     private record StudentEvaluationInput(String studentId, JsonNode node) {}
 
+    private record StudentCohort(String branch, String year, String section) {}
+
     /**
-     * Uploads and parses evaluation JSON with optional forced provider.
+     * Uploads and parses evaluation JSON with optional forced provider and semester.
      * Supports both Schema 2.0 (Gemini, Ollama object dictionaries) and Schema 1.0 (arrays).
      */
     @Transactional
-    public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider) throws IOException {
+    public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider, Integer semester) throws IOException {
         JsonNode root = objectMapper.readTree(jsonContent);
         List<StudentEvaluationInput> studentInputs = new ArrayList<>();
         String rootWeek = null;
         String rootSection = null;
+        Integer rootSemester = semester != null ? resolveSemester(semester) : null;
         String rootProvider = (forcedProvider != null && !forcedProvider.trim().isEmpty())
                 ? forcedProvider.trim().toLowerCase()
                 : null;
@@ -145,6 +164,10 @@ public class EvaluationService {
 
             if (root.hasNonNull("section_id")) rootSection = root.get("section_id").asText();
             else if (root.hasNonNull("section")) rootSection = root.get("section").asText();
+
+            if (rootSemester == null && root.hasNonNull("semester")) {
+                rootSemester = resolveSemester(root.get("semester").asInt());
+            }
 
             if (rootProvider == null && root.hasNonNull("provider")) {
                 rootProvider = root.get("provider").asText().trim().toLowerCase();
@@ -227,20 +250,27 @@ public class EvaluationService {
             final String studentIdToSave = studentId;
             final String weekToSave = weekInfo.displayName();
             final String providerToSave = itemProvider;
+            final int semesterToSave = semester != null
+                    ? rootSemester
+                    : (sNode.hasNonNull("semester")
+                        ? resolveSemester(sNode.get("semester").asInt())
+                        : (rootSemester != null ? rootSemester : AcademicScope.currentSemester()));
 
-            // Multi-provider uniqueness: (student_id, week, provider)
-            Optional<StudentEvaluation> existingOpt = evaluationRepository.findByStudentIdAndWeekAndProvider(
-                    studentIdToSave, weekToSave, providerToSave
+            // Multi-provider & semester uniqueness: (student_id, week, provider, semester)
+            Optional<StudentEvaluation> existingOpt = evaluationRepository.findByStudentIdAndWeekAndProviderAndSemester(
+                    studentIdToSave, weekToSave, providerToSave, semesterToSave
             );
 
             StudentEvaluation evaluation = existingOpt.orElseGet(() -> StudentEvaluation.builder()
                     .studentId(studentIdToSave)
                     .week(weekToSave)
                     .provider(providerToSave)
+                    .semester(semesterToSave)
                     .build()
             );
 
             evaluation.setWeekNumber(weekInfo.weekNumber());
+            evaluation.setSemester(semesterToSave);
             evaluation.setSectionId(sectionId);
             evaluation.setProvider(providerToSave);
             evaluation.setModelName(modelName);
@@ -260,12 +290,15 @@ public class EvaluationService {
             count++;
         }
 
-        log.info("Processed {} student evaluations for provider '{}' across weeks: {}", count, rootProvider, processedWeeks);
+        int responseSemester = rootSemester != null ? rootSemester : AcademicScope.currentSemester();
+        log.info("Processed {} student evaluations for provider '{}' (semester {}) across weeks: {}",
+                count, rootProvider, responseSemester, processedWeeks);
 
         return EvaluationUploadResponse.builder()
                 .success(true)
-                .message("Successfully processed " + count + " " + (rootProvider != null ? rootProvider.toUpperCase() : "AI") + " evaluations.")
+                .message("Successfully processed " + count + " " + (rootProvider != null ? rootProvider.toUpperCase() : "AI") + " evaluations (Semester " + responseSemester + ").")
                 .processedCount(count)
+                .semester(responseSemester)
                 .weeks(new ArrayList<>(processedWeeks))
                 .build();
     }
@@ -407,8 +440,36 @@ public class EvaluationService {
      */
     @Transactional(readOnly = true)
     public TeacherEvaluationGridResponse getEvaluationGrid() {
-        List<StudentEvaluationRepository.EvaluationSummaryProjection> allSummaries = evaluationRepository.findAllSummaries();
-        List<TeacherFeedback> allFeedbacks = feedbackRepository.findAll();
+        return getEvaluationGrid(null);
+    }
+
+    /**
+     * Builds the semester-scoped teacher evaluation grid response with real DB cohort metadata.
+     */
+    @Transactional(readOnly = true)
+    public TeacherEvaluationGridResponse getEvaluationGrid(Integer requestedSemester) {
+        int currentSem = AcademicScope.currentSemester();
+        List<Integer> distinctSemesters = evaluationRepository.findDistinctSemesters();
+        int selectedSem;
+        if (requestedSemester != null) {
+            selectedSem = resolveSemester(requestedSemester);
+        } else if (distinctSemesters.contains(currentSem)) {
+            selectedSem = currentSem;
+        } else if (!distinctSemesters.isEmpty()) {
+            selectedSem = distinctSemesters.get(distinctSemesters.size() - 1);
+        } else {
+            selectedSem = currentSem;
+        }
+
+        TreeSet<Integer> semesterOptions = new TreeSet<>(List.of(1, 2));
+        if (distinctSemesters != null) {
+            distinctSemesters.stream().filter(Objects::nonNull).forEach(semesterOptions::add);
+        }
+        semesterOptions.add(selectedSem);
+
+        List<StudentEvaluationRepository.EvaluationSummaryProjection> allSummaries =
+                evaluationRepository.findAllGridSummariesBySemester(selectedSem);
+        List<TeacherFeedback> allFeedbacks = feedbackRepository.findBySemester(selectedSem);
 
         // Map feedback by key "studentId::week"
         Map<String, TeacherFeedback> feedbackMap = allFeedbacks.stream()
@@ -426,18 +487,52 @@ public class EvaluationService {
                 .map(WeekInfo::displayName)
                 .collect(Collectors.toList());
 
-        // Pre-load student details using projection ONLY (zero N+1 queries, zero submission table scans)
+        // Batch pre-load student user directory + roster + semester enrollments (no N+1)
         Map<String, UserRepository.StudentDirectoryProjection> userMap = new HashMap<>();
+        Map<String, StudentCohort> cohortMap = new HashMap<>();
         try {
             List<UserRepository.StudentDirectoryProjection> allStudents = userRepository.findAllStudentDirectory();
             for (UserRepository.StudentDirectoryProjection u : allStudents) {
                 if (u.getEmail() != null && u.getEmail().contains("@")) {
                     String local = u.getEmail().split("@")[0].trim().toUpperCase();
                     userMap.put(local, u);
+                    mergeCohort(cohortMap, local, u.getBranch(), u.getAcademicYear(), u.getSection(), false);
                 }
             }
         } catch (Exception e) {
             log.warn("Could not pre-load users for evaluation grid: {}", e.getMessage());
+        }
+
+        if (jdbc != null) {
+            try {
+                jdbc.queryForList("""
+                        SELECT student_id AS studentId, branch, academic_year AS year, section
+                        FROM student_roster
+                        """, Map.of()).forEach(r -> mergeCohort(
+                        cohortMap,
+                        strVal(r.get("studentId")),
+                        strVal(r.get("branch")),
+                        strVal(r.get("year")),
+                        strVal(r.get("section")),
+                        true
+                ));
+                jdbc.queryForList("""
+                        SELECT e.student_id AS studentId, s.branch, s.year_level AS year, s.section_name AS section
+                        FROM academic_enrollments e
+                        JOIN academic_sections s ON s.id = e.section_id
+                        WHERE s.semester = :semester
+                        ORDER BY s.session_year ASC, e.student_id ASC
+                        """, Map.of("semester", selectedSem)).forEach(r -> mergeCohort(
+                        cohortMap,
+                        strVal(r.get("studentId")),
+                        strVal(r.get("branch")),
+                        strVal(r.get("year")),
+                        strVal(r.get("section")),
+                        true
+                ));
+            } catch (Exception e) {
+                log.debug("Academic roster/enrollment lookup skipped for evaluation grid: {}", e.getMessage());
+            }
         }
 
         // Multi-provider grouping: studentId -> week -> Map<provider, EvaluationSummaryProjection>
@@ -458,7 +553,9 @@ public class EvaluationService {
 
         for (Map.Entry<String, Map<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>>> studentEntry : studentWeekProviderMap.entrySet()) {
             String studentId = studentEntry.getKey();
-            UserRepository.StudentDirectoryProjection matchedUser = userMap.get(studentId.toUpperCase());
+            String key = studentId.toUpperCase();
+            UserRepository.StudentDirectoryProjection matchedUser = userMap.get(key);
+            StudentCohort cohort = cohortMap.get(key);
             String studentName = matchedUser != null ? matchedUser.getName() : null;
             String profilePic = matchedUser != null ? matchedUser.getProfilePicture() : null;
 
@@ -467,6 +564,9 @@ public class EvaluationService {
                     .studentId(studentId)
                     .studentName(studentName)
                     .profilePicture(profilePic)
+                    .branch(cohort != null ? cohort.branch() : null)
+                    .year(cohort != null ? cohort.year() : null)
+                    .section(cohort != null ? cohort.section() : null)
                     .evaluations(new HashMap<>())
                     .build()
             );
@@ -526,6 +626,7 @@ public class EvaluationService {
                 EvaluationCellDTO cell = EvaluationCellDTO.builder()
                         .studentId(studentId)
                         .week(week)
+                        .semester(selectedSem)
                         .objectiveScore(primary != null ? primary.getObjectiveScore() : null)
                         .problemUnderstandingScore(primary != null ? primary.getProblemUnderstandingScore() : null)
                         .logicScore(primary != null ? primary.getLogicScore() : null)
@@ -549,11 +650,107 @@ public class EvaluationService {
             }
         }
 
+        Set<String> activeBranches = new TreeSet<>();
+        Set<String> activeYears = new TreeSet<>(EvaluationService::compareYears);
+        Set<String> activeSections = new TreeSet<>(EvaluationService::compareSections);
+        Map<String, TeacherEvaluationGridResponse.CohortOption> activeCohorts = new LinkedHashMap<>();
+
+        for (TeacherEvaluationRowDTO row : rowMap.values()) {
+            String b = cleanOrNull(row.getBranch());
+            String y = cleanOrNull(row.getYear());
+            String s = cleanOrNull(row.getSection());
+            if (b != null) activeBranches.add(b);
+            if (y != null) activeYears.add(y);
+            if (s != null) activeSections.add(s);
+            if (b != null || y != null || s != null) {
+                String ck = (b != null ? b : "") + "|" + (y != null ? y : "") + "|" + (s != null ? s : "");
+                activeCohorts.putIfAbsent(ck, TeacherEvaluationGridResponse.CohortOption.builder()
+                        .branch(b)
+                        .year(y)
+                        .section(s)
+                        .build());
+            }
+        }
+
+        List<TeacherEvaluationGridResponse.CohortOption> sortedCohorts = activeCohorts.values().stream()
+                .sorted(Comparator
+                        .comparing((TeacherEvaluationGridResponse.CohortOption c) -> c.getBranch() != null ? c.getBranch() : "")
+                        .thenComparing(c -> c.getYear() != null ? c.getYear() : "", EvaluationService::compareYears)
+                        .thenComparing(c -> c.getSection() != null ? c.getSection() : "", EvaluationService::compareSections))
+                .toList();
+
         return TeacherEvaluationGridResponse.builder()
                 .weeks(sortedWeeks)
                 .rows(new ArrayList<>(rowMap.values()))
                 .totalStudents(rowMap.size())
+                .selectedSemester(selectedSem)
+                .currentSemester(currentSem)
+                .semesters(new ArrayList<>(semesterOptions))
+                .branches(new ArrayList<>(activeBranches))
+                .years(new ArrayList<>(activeYears))
+                .sections(new ArrayList<>(activeSections))
+                .cohorts(sortedCohorts)
                 .build();
+    }
+
+    private static void mergeCohort(
+            Map<String, StudentCohort> cohortMap,
+            String studentId,
+            String branch,
+            String year,
+            String section,
+            boolean overwriteExisting
+    ) {
+        String key = cleanOrNull(studentId);
+        if (key == null) return;
+        key = key.toUpperCase(Locale.ROOT);
+        String b = cleanOrNull(branch);
+        String y = cleanOrNull(year);
+        String s = cleanOrNull(section);
+        if (s != null) {
+            Integer secNum = parseSectionNumber(s);
+            if (secNum != null && (s.toUpperCase(Locale.ROOT).startsWith("SEC") || s.toUpperCase(Locale.ROOT).startsWith("SECTION"))) {
+                s = String.valueOf(secNum);
+            }
+        }
+        StudentCohort existing = cohortMap.get(key);
+        if (existing == null) {
+            if (b != null || y != null || s != null) {
+                cohortMap.put(key, new StudentCohort(b, y, s));
+            }
+        } else {
+            String nextB = overwriteExisting && b != null ? b : (existing.branch() != null ? existing.branch() : b);
+            String nextY = overwriteExisting && y != null ? y : (existing.year() != null ? existing.year() : y);
+            String nextS = overwriteExisting && s != null ? s : (existing.section() != null ? existing.section() : s);
+            cohortMap.put(key, new StudentCohort(nextB, nextY, nextS));
+        }
+    }
+
+    private static String strVal(Object val) {
+        return val == null ? null : cleanOrNull(String.valueOf(val));
+    }
+
+    private static String cleanOrNull(String val) {
+        if (val == null) return null;
+        String trimmed = val.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static int compareYears(String a, String b) {
+        List<String> order = List.of("E1", "E2", "E3", "E4", "PG1", "PG2");
+        int ia = order.indexOf(a != null ? a.toUpperCase(Locale.ROOT) : "");
+        int ib = order.indexOf(b != null ? b.toUpperCase(Locale.ROOT) : "");
+        if (ia != -1 && ib != -1) return Integer.compare(ia, ib);
+        if (ia != -1) return -1;
+        if (ib != -1) return 1;
+        return String.CASE_INSENSITIVE_ORDER.compare(a != null ? a : "", b != null ? b : "");
+    }
+
+    private static int compareSections(String a, String b) {
+        Integer na = parseSectionNumber(a);
+        Integer nb = parseSectionNumber(b);
+        if (na != null && nb != null) return Integer.compare(na, nb);
+        return String.CASE_INSENSITIVE_ORDER.compare(a != null ? a : "", b != null ? b : "");
     }
 
     /**
@@ -638,27 +835,60 @@ public class EvaluationService {
         return null;
     }
 
+    public static int resolveSemester(Integer requestedSemester) {
+        if (requestedSemester == null) {
+            return AcademicScope.currentSemester();
+        }
+        if (requestedSemester != 1 && requestedSemester != 2) {
+            throw new IllegalArgumentException("Semester must be 1 or 2.");
+        }
+        return requestedSemester;
+    }
+
+    private int resolveLookupSemester(String studentId, String week, Integer requestedSemester) {
+        if (requestedSemester != null) {
+            return resolveSemester(requestedSemester);
+        }
+        int current = AcademicScope.currentSemester();
+        if (!evaluationRepository.findAllByStudentIdAndWeekAndSemester(studentId, week, current).isEmpty()) {
+            return current;
+        }
+        List<StudentEvaluation> existing = evaluationRepository.findAllByStudentIdAndWeek(studentId, week);
+        if (!existing.isEmpty() && existing.get(0).getSemester() != null) {
+            return existing.get(0).getSemester();
+        }
+        return current;
+    }
+
     /**
      * Retrieves detailed evaluation report for a single student and week (default provider).
      */
     @Transactional(readOnly = true)
     public SingleStudentReportResponse getStudentReport(String studentId, String week) {
-        return getStudentReport(studentId, week, null);
+        return getStudentReport(studentId, week, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public SingleStudentReportResponse getStudentReport(String studentId, String week, String provider) {
+        return getStudentReport(studentId, week, provider, null);
     }
 
     /**
      * Retrieves detailed evaluation report, OCR text, PDF mapping, and teacher feedback
-     * for a single student, week, and specific provider (e.g. "gemini" or "ollama").
+     * for a single student, week, specific provider (e.g. "gemini" or "ollama"), and semester.
      */
     @Transactional(readOnly = true)
-    public SingleStudentReportResponse getStudentReport(String studentId, String week, String provider) {
+    public SingleStudentReportResponse getStudentReport(String studentId, String week, String provider, Integer semester) {
         String normalizedId = studentId.trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(week);
+        int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), semester);
 
-        List<StudentEvaluation> allEvals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+        List<StudentEvaluation> allEvals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
+                normalizedId, weekInfo.displayName(), targetSemester
+        );
         if (allEvals.isEmpty()) {
             throw new ResourceNotFoundException(
-                    "Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName()
+                    "Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName() + " (Semester " + targetSemester + ")"
             );
         }
 
@@ -685,7 +915,8 @@ public class EvaluationService {
                     .orElse(allEvals.get(0));
         }
 
-        TeacherFeedback fb = feedbackRepository.findByStudentIdAndWeek(normalizedId, weekInfo.displayName())
+        TeacherFeedback fb = feedbackRepository.findByStudentIdAndWeekAndSemester(
+                        normalizedId, weekInfo.displayName(), targetSemester)
                 .orElse(null);
 
         // 1. Authoritative mapping: Student + Week + Section -> Submission -> SubmissionFile(PDF_REPORT)
@@ -789,6 +1020,7 @@ public class EvaluationService {
         return SingleStudentReportResponse.builder()
                 .studentId(eval.getStudentId())
                 .week(eval.getWeek())
+                .semester(eval.getSemester())
                 .sectionId(eval.getSectionId())
                 .provider(eval.getProvider())
                 .modelName(eval.getModelName())
@@ -823,9 +1055,13 @@ public class EvaluationService {
      * Streams the student's uploaded PDF report for inline browser viewing.
      */
     public SubmissionService.DownloadableFile loadStudentPdf(String studentId, String week) {
+        return loadStudentPdf(studentId, week, null);
+    }
+
+    public SubmissionService.DownloadableFile loadStudentPdf(String studentId, String week, Integer semester) {
         long start = System.nanoTime();
-        var file = transactionTemplate == null ? findStudentPdfMetadata(studentId, week)
-                : transactionTemplate.execute(status -> findStudentPdfMetadata(studentId, week));
+        var file = transactionTemplate == null ? findStudentPdfMetadata(studentId, week, semester)
+                : transactionTemplate.execute(status -> findStudentPdfMetadata(studentId, week, semester));
         long storageStart = System.nanoTime();
         try {
             InputStream stream = storageService.openStream(file.storageKey());
@@ -841,11 +1077,17 @@ public class EvaluationService {
         }
     }
 
-    private SubmissionService.DownloadMetadata findStudentPdfMetadata(String studentId, String week) {
+    private SubmissionService.DownloadMetadata findStudentPdfMetadata(String studentId, String week, Integer semester) {
         String normalizedId = studentId.trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(week);
+        int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), semester);
 
-        List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+        List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
+                normalizedId, weekInfo.displayName(), targetSemester
+        );
+        if (evals.isEmpty() && semester == null) {
+            evals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+        }
         Submission matchingSubmission = null;
 
         if (!evals.isEmpty()) {
@@ -889,17 +1131,19 @@ public class EvaluationService {
     }
 
     /**
-     * Saves or updates teacher feedback for a specific (studentId, week).
+     * Saves or updates teacher feedback for a specific (studentId, week, semester).
      */
     @Transactional
     public TeacherFeedbackResponse saveFeedback(TeacherFeedbackRequest request, String teacherEmail) {
         String normalizedId = request.getStudentId().trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(request.getWeek());
+        int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), request.getSemester());
 
-        TeacherFeedback feedback = feedbackRepository.findByStudentIdAndWeek(normalizedId, weekInfo.displayName())
+        TeacherFeedback feedback = feedbackRepository.findByStudentIdAndWeekAndSemester(normalizedId, weekInfo.displayName(), targetSemester)
                 .orElseGet(() -> TeacherFeedback.builder()
                         .studentId(normalizedId)
                         .week(weekInfo.displayName())
+                        .semester(targetSemester)
                         .build()
                 );
 
@@ -908,13 +1152,15 @@ public class EvaluationService {
         feedback.setTeacherEmail(teacherEmail);
 
         TeacherFeedback saved = feedbackRepository.save(feedback);
-        log.info("Saved teacher feedback for {} and {}: reviewed={}", normalizedId, weekInfo.displayName(), saved.isReviewed());
+        log.info("Saved teacher feedback for {} and {} (Semester {}): reviewed={}", normalizedId, weekInfo.displayName(), targetSemester, saved.isReviewed());
 
         // If score update is included with feedback submission, persist it across matching evaluation records
         if (request.getFinalScore() != null && !request.getFinalScore().trim().isEmpty()) {
             double numScore = validateAndExtractNumericScore(request.getFinalScore(), request.getNumericScore());
             String formattedScore = formatFinalScoreString(request.getFinalScore(), numScore);
-            List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+            List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
+                    normalizedId, weekInfo.displayName(), targetSemester
+            );
             for (StudentEvaluation eval : evals) {
                 eval.setFinalScore(formattedScore);
                 if (request.getObjectiveScore() != null) eval.setObjectiveScore(request.getObjectiveScore().trim());
@@ -941,14 +1187,17 @@ public class EvaluationService {
     public SingleStudentReportResponse updateScore(ScoreUpdateRequest request, String teacherEmail) {
         String normalizedId = request.getStudentId().trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(request.getWeek());
+        int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), request.getSemester());
 
         double numericScore = validateAndExtractNumericScore(request.getFinalScore(), request.getNumericScore());
         String formattedFinalScore = formatFinalScoreString(request.getFinalScore(), numericScore);
 
-        List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+        List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
+                normalizedId, weekInfo.displayName(), targetSemester
+        );
         if (evals.isEmpty()) {
             throw new ResourceNotFoundException(
-                    "Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName()
+                    "Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName() + " (Semester " + targetSemester + ")"
             );
         }
 
@@ -963,9 +1212,9 @@ public class EvaluationService {
             evaluationRepository.save(eval);
         }
 
-        log.info("Teacher {} updated scores for {} and {} to {}", teacherEmail, normalizedId, weekInfo.displayName(), formattedFinalScore);
+        log.info("Teacher {} updated scores for {} and {} (Semester {}) to {}", teacherEmail, normalizedId, weekInfo.displayName(), targetSemester, formattedFinalScore);
 
-        return getStudentReport(normalizedId, weekInfo.displayName(), null);
+        return getStudentReport(normalizedId, weekInfo.displayName(), null, targetSemester);
     }
 
     public static double validateAndExtractNumericScore(String finalScore, Double directNumeric) {
@@ -1008,29 +1257,41 @@ public class EvaluationService {
      */
     @Transactional
     public void deleteStudentReport(String studentId, String week) {
-        deleteStudentReport(studentId, week, null);
+        deleteStudentReport(studentId, week, null, null);
     }
 
     @Transactional
     public void deleteStudentReport(String studentId, String week, String provider) {
+        deleteStudentReport(studentId, week, provider, null);
+    }
+
+    @Transactional
+    public void deleteStudentReport(String studentId, String week, String provider, Integer semester) {
         String normalizedId = studentId.trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(week);
+        int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), semester);
 
         if (provider != null && !provider.trim().isEmpty()) {
-            evaluationRepository.findByStudentIdAndWeekAndProvider(normalizedId, weekInfo.displayName(), provider.trim().toLowerCase())
+            evaluationRepository.findByStudentIdAndWeekAndProviderAndSemester(
+                            normalizedId, weekInfo.displayName(), provider.trim().toLowerCase(), targetSemester)
                     .ifPresent(evaluationRepository::delete);
         } else {
-            List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+            List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
+                    normalizedId, weekInfo.displayName(), targetSemester
+            );
             evaluationRepository.deleteAll(evals);
         }
 
-        List<StudentEvaluation> remaining = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
+        List<StudentEvaluation> remaining = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
+                normalizedId, weekInfo.displayName(), targetSemester
+        );
         if (remaining.isEmpty()) {
-            feedbackRepository.findByStudentIdAndWeek(normalizedId, weekInfo.displayName())
+            feedbackRepository.findByStudentIdAndWeekAndSemester(normalizedId, weekInfo.displayName(), targetSemester)
                     .ifPresent(feedbackRepository::delete);
         }
 
-        log.info("Deleted evaluation report for {} and {} (provider: {})", normalizedId, weekInfo.displayName(), provider);
+        log.info("Deleted evaluation report for {} and {} Semester {} (provider: {})",
+                normalizedId, weekInfo.displayName(), targetSemester, provider);
     }
 
     /**

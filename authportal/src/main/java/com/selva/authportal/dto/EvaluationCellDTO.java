@@ -21,6 +21,7 @@ import java.util.Map;
 public class EvaluationCellDTO {
     private String studentId;
     private String week;
+    private Integer semester;
     private String objectiveScore;
     private String problemUnderstandingScore;
     private String logicScore;

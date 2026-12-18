@@ -123,6 +123,20 @@ export const adminService = {
   },
 
   /**
+   * Fetches distinct dynamic submission years and sections from existing submissions.
+   */
+  async getSubmissionFilters() {
+    const res = await fetch(API_ENDPOINTS.ADMIN_SUBMISSIONS_FILTERS, {
+      headers: authService.getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Failed to fetch submission filters.');
+    }
+    return res.json();
+  },
+
+  /**
    * Deletes a submission and purges its stored files.
    */
   async deleteSubmission(id) {

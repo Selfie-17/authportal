@@ -42,10 +42,11 @@ function StudentScoreRow({
   }
   const studentName = cleanName || rawName || (studentMeta.email ? studentMeta.email.split('@')[0] : studentId);
 
-  // 3. Tertiary: Derived Engineering Year and Section
+  // 3. Tertiary: Branch, Academic Year and Section from DB (fallback to ID inference when unpopulated)
   const engObj = deriveEngineering(studentId, studentMeta.year || row.year);
   const secStr = deriveSection(studentId, studentMeta.section || row.section, row.sectionId);
-  const academicTag = `${engObj.label} • Section ${secStr}`;
+  const branchTag = row.branch || studentMeta.branch;
+  const academicTag = `${branchTag ? `${branchTag} • ` : ''}${engObj.label} • Section ${secStr}`;
 
   const colorIndex = Math.abs(studentId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)) % AVATAR_COLORS.length;
   const avatarBg = AVATAR_COLORS[colorIndex];

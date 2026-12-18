@@ -199,6 +199,15 @@ public class AdminService {
         return new SubmissionPageResponse(submissions.getContent(), submissions.getTotalElements());
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> getSubmissionFilters() {
+        List<String> years = submissionRepository.findDistinctYears().stream()
+                .map(Enum::name)
+                .toList();
+        List<Integer> sections = submissionRepository.findDistinctSections();
+        return java.util.Map.of("years", years, "sections", sections);
+    }
+
     /**
      * Deletes a submission from the database and cleans up its physical directory on disk.
      */

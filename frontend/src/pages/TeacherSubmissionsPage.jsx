@@ -15,39 +15,58 @@ export default function TeacherSubmissionsPage() {
   // ==============================================================================
   // Evaluation Table State
   // ==============================================================================
-  const [gridData, setGridData] = useState({ weeks: [], rows: [], totalStudents: 0 });
+  const [gridData, setGridData] = useState({ weeks: [], rows: [], totalStudents: 0, semesters: [1, 2] });
   const [gridLoading, setGridLoading] = useState(false);
   const [providerFilter] = useState('all');
   const [pageAlert, setPageAlert] = useState(null);
+  const [selectedSemester, setSelectedSemester] = useState(null);
 
   const studentMetaMap = useMemo(() => Object.fromEntries((gridData.rows || []).filter((row) => row.studentId).map((row) => [
     row.studentId.toUpperCase(),
-    { name: row.studentName, profilePicture: row.profilePicture, year: row.year, section: row.section || row.sectionId },
+    { name: row.studentName, profilePicture: row.profilePicture, branch: row.branch, year: row.year, section: row.section || row.sectionId },
   ])), [gridData.rows]);
 
+  const [filterBranch, setFilterBranch] = useState('ALL');
   const [filterEngineering, setFilterEngineering] = useState('ALL');
   const [filterSection, setFilterSection] = useState('ALL');
   const [filterSearch, setFilterSearch] = useState('');
 
+  const activeSemester = selectedSemester ?? gridData.selectedSemester ?? null;
+
   useEffect(() => {
-    loadGrid();
+    loadGrid(false, null);
   }, []);
 
-  const loadGrid = async (forceRefresh = false) => {
-    const cached = forceRefresh ? null : evaluationService.gridCache.get();
+  const loadGrid = async (forceRefresh = false, targetSemester = selectedSemester) => {
+    const cached = forceRefresh ? null : evaluationService.gridCache.get(targetSemester);
     if (cached) {
       setGridData(cached);
+      if (targetSemester == null && cached.selectedSemester != null) {
+        setSelectedSemester(cached.selectedSemester);
+      }
     } else {
       setGridLoading(true);
     }
     try {
-      setGridData(await evaluationService.getGrid(forceRefresh));
+      const data = await evaluationService.getGrid(forceRefresh, targetSemester);
+      setGridData(data);
+      if (targetSemester == null && data?.selectedSemester != null) {
+        setSelectedSemester(data.selectedSemester);
+      }
     } catch (err) {
       console.error('Failed to load evaluation grid:', err);
       setPageAlert({ type: 'error', message: err.message || 'Failed to load evaluation grid.' });
     } finally {
       setGridLoading(false);
     }
+  };
+
+  const handleSemesterChange = (nextSem) => {
+    setSelectedSemester(nextSem);
+    setFilterBranch('ALL');
+    setFilterEngineering('ALL');
+    setFilterSection('ALL');
+    loadGrid(false, nextSem);
   };
 
   const handleFeedbackUpdated = (sId, w, reviewed, text, scoreInfo) => {
@@ -102,19 +121,20 @@ export default function TeacherSubmissionsPage() {
    * Prompts for confirmation, calls backend API, shows notification, and refreshes the grid.
    */
   const handleDeleteReport = async ({ studentId, week }) => {
+    const semLabel = activeSemester ? ` (Semester ${activeSemester})` : '';
     const confirmDelete = window.confirm(
-      `Are you sure you want to delete the ${week} evaluation report for student ${studentId}?\n\nThis action cannot be undone.`
+      `Are you sure you want to delete the ${week}${semLabel} evaluation report for student ${studentId}?\n\nThis action cannot be undone.`
     );
     if (!confirmDelete) return;
 
     try {
       setGridLoading(true);
-      await evaluationService.deleteStudentReport(studentId, week);
+      await evaluationService.deleteStudentReport(studentId, week, null, activeSemester);
       setPageAlert({
         type: 'success',
-        message: `Successfully deleted ${week} evaluation report for ${studentId}.`,
+        message: `Successfully deleted ${week}${semLabel} evaluation report for ${studentId}.`,
       });
-      await loadGrid(true);
+      await loadGrid(true, activeSemester);
     } catch (err) {
       console.error('Failed to delete report:', err);
       setPageAlert({
@@ -127,13 +147,65 @@ export default function TeacherSubmissionsPage() {
   };
 
   const handleReportDeletedFromView = ({ studentId, week }) => {
+    const semLabel = activeSemester ? ` (Semester ${activeSemester})` : '';
     setSelectedReport(null);
     setPageAlert({
       type: 'success',
-      message: `Successfully deleted ${week} evaluation report for ${studentId}.`,
+      message: `Successfully deleted ${week}${semLabel} evaluation report for ${studentId}.`,
     });
-    loadGrid();
+    loadGrid(true, activeSemester);
   };
+
+  const resolveRowCohort = (row) => {
+    const sId = (row.studentId || '').toUpperCase();
+    const meta = studentMetaMap[sId] || {};
+    const branch = (row.branch || meta.branch || '').trim();
+    const explicitYear = (row.year || meta.year || '').trim().toUpperCase();
+    const year = /^(E[1-4]|PG[1-2])$/.test(explicitYear)
+      ? explicitYear
+      : deriveEngineering(sId, explicitYear).code;
+    const section = deriveSection(sId, meta.section || row.section, row.sectionId);
+    return { branch, year, section };
+  };
+
+  // Dynamic cascading filter options derived strictly from rows with students
+  const { branchOptions, yearOptions, sectionOptions } = useMemo(() => {
+    const rows = gridData.rows || [];
+    const branches = new Set();
+    const years = new Set();
+    const sections = new Set();
+    const yearOrder = ['E1', 'E2', 'E3', 'E4', 'PG1', 'PG2'];
+
+    rows.forEach((row) => {
+      const cohort = resolveRowCohort(row);
+      if (cohort.branch) branches.add(cohort.branch);
+      if (filterBranch === 'ALL' || cohort.branch === filterBranch) {
+        if (cohort.year) years.add(cohort.year);
+        if (filterEngineering === 'ALL' || cohort.year === filterEngineering) {
+          if (cohort.section) sections.add(cohort.section);
+        }
+      }
+    });
+
+    const sortedYears = [...years].sort((a, b) => {
+      const ia = yearOrder.indexOf(a);
+      const ib = yearOrder.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+
+    const sortedSections = [...sections].sort((a, b) =>
+      String(a).localeCompare(String(b), undefined, { numeric: true })
+    );
+
+    return {
+      branchOptions: [...branches].sort((a, b) => a.localeCompare(b)),
+      yearOptions: sortedYears,
+      sectionOptions: sortedSections,
+    };
+  }, [gridData.rows, studentMetaMap, filterBranch, filterEngineering]);
 
   // ----------------------------------------------------------------------------
   // Multi-Filter Combined Logic
@@ -144,20 +216,20 @@ export default function TeacherSubmissionsPage() {
     return gridData.rows.filter((row) => {
       const sId = (row.studentId || '').toUpperCase();
       const meta = studentMetaMap[sId] || {};
+      const cohort = resolveRowCohort(row);
 
-      // 1. Engineering filter
-      const eng = deriveEngineering(sId, meta.year);
-      if (filterEngineering !== 'ALL' && eng.code !== filterEngineering) {
+      if (filterBranch !== 'ALL' && cohort.branch !== filterBranch) {
         return false;
       }
 
-      // 2. Section filter
-      const sec = deriveSection(sId, meta.section, row.sectionId);
-      if (filterSection !== 'ALL' && sec !== filterSection) {
+      if (filterEngineering !== 'ALL' && cohort.year !== filterEngineering) {
         return false;
       }
 
-      // 3. Search filter by Student ID or Student Name
+      if (filterSection !== 'ALL' && cohort.section !== filterSection) {
+        return false;
+      }
+
       if (filterSearch.trim()) {
         const q = filterSearch.trim().toLowerCase();
         const idMatch = sId.toLowerCase().includes(q);
@@ -167,9 +239,10 @@ export default function TeacherSubmissionsPage() {
 
       return true;
     });
-  }, [gridData.rows, studentMetaMap, filterEngineering, filterSection, filterSearch]);
+  }, [gridData.rows, studentMetaMap, filterBranch, filterEngineering, filterSection, filterSearch]);
 
   const handleClearFilters = () => {
+    setFilterBranch('ALL');
     setFilterEngineering('ALL');
     setFilterSection('ALL');
     setFilterSearch('');
@@ -214,6 +287,7 @@ export default function TeacherSubmissionsPage() {
             <TeacherReportView
               studentId={selectedReport.studentId}
               week={selectedReport.week}
+              semester={activeSemester}
               initialProvider={selectedReport.provider}
               onBack={() => setSelectedReport(null)}
               onFeedbackUpdated={handleFeedbackUpdated}
@@ -247,13 +321,28 @@ export default function TeacherSubmissionsPage() {
 
         {/* Observation Reports — Filter and Table */}
         <ReportFilters
+          semester={activeSemester}
+          setSemester={handleSemesterChange}
+          semesterOptions={gridData.semesters?.length ? gridData.semesters : [1, 2]}
+          branch={filterBranch}
+          setBranch={(nextBranch) => {
+            setFilterBranch(nextBranch);
+            setFilterEngineering('ALL');
+            setFilterSection('ALL');
+          }}
+          branchOptions={branchOptions}
           engineering={filterEngineering}
-          setEngineering={setFilterEngineering}
+          setEngineering={(nextEng) => {
+            setFilterEngineering(nextEng);
+            setFilterSection('ALL');
+          }}
+          yearOptions={yearOptions}
           section={filterSection}
           setSection={setFilterSection}
+          sectionOptions={sectionOptions}
           searchQuery={filterSearch}
           setSearchQuery={setFilterSearch}
-          onSearchSubmit={() => {}}
+          onSearchSubmit={(e) => e.preventDefault()}
           totalCount={gridData.rows ? gridData.rows.length : 0}
           filteredCount={filteredRows.length}
           onClear={handleClearFilters}
@@ -269,9 +358,11 @@ export default function TeacherSubmissionsPage() {
         ) : gridData.weeks.length === 0 && (!gridData.rows || gridData.rows.length === 0) ? (
           <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
             <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📋</div>
-            <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>No Evaluations Uploaded Yet</h3>
+            <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>
+              No Evaluations Uploaded Yet{activeSemester ? ` for Semester ${activeSemester}` : ''}
+            </h3>
             <p style={{ color: '#64748b', maxWidth: '520px', margin: '0 auto', lineHeight: '1.5' }}>
-              No evaluation reports have been uploaded yet. Evaluation records will appear once an administrator uploads evaluation JSON batches in the Administrator Console.
+              No evaluation reports have been uploaded for {activeSemester ? `Semester ${activeSemester}` : 'this semester'} yet. Evaluation records will appear once an administrator uploads evaluation JSON batches in the Administrator Console.
             </p>
           </div>
         ) : (

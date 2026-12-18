@@ -58,9 +58,12 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
         String getEmail();
         String getName();
         String getProfilePicture();
+        String getBranch();
+        String getAcademicYear();
+        String getSection();
     }
 
-    @Query("SELECT u.email as email, u.name as name, u.profilePicture as profilePicture FROM User u WHERE u.role = 'STUDENT'")
+    @Query("SELECT u.email as email, u.name as name, u.profilePicture as profilePicture, u.branch as branch, u.academicYear as academicYear, u.section as section FROM User u WHERE u.role = 'STUDENT'")
     List<StudentDirectoryProjection> findAllStudentDirectory();
 
     @Query("""

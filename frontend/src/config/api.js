@@ -34,6 +34,7 @@ export const API_ENDPOINTS = {
   ADMIN_USER_ROLE: (id) => `${API_BASE_URL}/api/admin/users/${id}/role`,
   ADMIN_USER_STATUS: (id) => `${API_BASE_URL}/api/admin/users/${id}/status`,
   ADMIN_SUBMISSIONS: `${API_BASE_URL}/api/admin/submissions`,
+  ADMIN_SUBMISSIONS_FILTERS: `${API_BASE_URL}/api/admin/submissions/filters`,
   ADMIN_SUBMISSION_DELETE: (id) => `${API_BASE_URL}/api/admin/submissions/${id}`,
   ADMIN_FEEDBACKS: `${API_BASE_URL}/api/admin/feedbacks`,
   ADMIN_FEEDBACK_DELETE: (id) => `${API_BASE_URL}/api/admin/feedbacks/${id}`,
@@ -47,8 +48,8 @@ export const API_ENDPOINTS = {
   TEACHER_EVALUATIONS_REPORT: `${API_BASE_URL}/api/teacher/evaluations/report`,
   TEACHER_EVALUATIONS_FEEDBACK: `${API_BASE_URL}/api/teacher/evaluations/feedback`,
   TEACHER_EVALUATIONS_SCORE: `${API_BASE_URL}/api/teacher/evaluations/score`,
-  TEACHER_EVALUATIONS_PDF: (studentId, week) =>
-    `${API_BASE_URL}/api/teacher/evaluations/pdf?studentId=${encodeURIComponent(studentId)}&week=${encodeURIComponent(week)}`,
+  TEACHER_EVALUATIONS_PDF: (studentId, week, semester = null) =>
+    `${API_BASE_URL}/api/teacher/evaluations/pdf?studentId=${encodeURIComponent(studentId)}&week=${encodeURIComponent(week)}${semester != null ? `&semester=${encodeURIComponent(semester)}` : ''}`,
   // Gmail SMTP Email Report endpoints
   EMAIL_STATUS: `${API_BASE_URL}/api/email/status`,
   EMAIL_SEND: `${API_BASE_URL}/api/email/send`,

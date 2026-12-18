@@ -87,6 +87,7 @@ function PdfPageCanvas({ pdfDoc, pageNumber, scale }) {
 export default function UploadedPdfViewer({
   studentId,
   week,
+  semester = null,
   report,
 }) {
   const [blobUrl, setBlobUrl] = useState(null);
@@ -103,11 +104,14 @@ export default function UploadedPdfViewer({
   const sourceFilename = report?.pdfFilename || report?.source?.filename || 'observation_report.pdf';
   const isAvailable = report?.pdfAvailable;
 
+  const effectiveSemester = semester ?? report?.semester ?? null;
+  const cacheWeekKey = effectiveSemester != null ? `${week}::sem${effectiveSemester}` : week;
+
   const loadPdfFromStorage = async (force = false) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await evaluationService.getStudentPdfData(studentId, week, force);
+      const data = await evaluationService.getStudentPdfData(studentId, week, force, effectiveSemester);
       if (data) {
         setBlobUrl(data.blobUrl);
       }
@@ -121,7 +125,7 @@ export default function UploadedPdfViewer({
 
   useEffect(() => {
     // If report specifically says no PDF and we don't have cache, show missing state but allow manual retry
-    if (isAvailable === false && !evaluationService.pdfCache.has(studentId, week)) {
+    if (isAvailable === false && !evaluationService.pdfCache.has(studentId, cacheWeekKey)) {
       setLoading(false);
       setError('Original PDF is not available for this submission.');
       return;
@@ -132,7 +136,7 @@ export default function UploadedPdfViewer({
     return () => {
       // NOTE: Do NOT revoke the blob URL here! pdfCache owns the blob URL and re-uses it across tab mounts.
     };
-  }, [studentId, week, isAvailable]);
+  }, [studentId, week, effectiveSemester, isAvailable]);
 
   // Load PDF with PDF.js for pure light canvas rendering
   useEffect(() => {
@@ -178,7 +182,7 @@ export default function UploadedPdfViewer({
   }, [blobUrl]);
 
   const handleDownload = () => {
-    evaluationService.downloadStudentPdf(studentId, week, sourceFilename);
+    evaluationService.downloadStudentPdf(studentId, week, sourceFilename, effectiveSemester);
   };
 
   const handleOpenInNewTab = () => {

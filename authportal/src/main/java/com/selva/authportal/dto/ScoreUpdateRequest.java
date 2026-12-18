@@ -21,6 +21,8 @@ public class ScoreUpdateRequest {
     @NotBlank(message = "Week is required")
     private String week;
 
+    private Integer semester;
+
     @NotBlank(message = "Final score is required")
     private String finalScore;
 

@@ -61,4 +61,10 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long>, J
 
     @EntityGraph(attributePaths = {"files"})
     List<Submission> findByStudentIdIgnoreCaseAndWeekAndSectionOrderByVersionDescUpdatedAtDesc(String studentId, Integer week, Integer section);
+
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT s.year FROM Submission s WHERE s.year IS NOT NULL ORDER BY s.year")
+    List<YearLevel> findDistinctYears();
+
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT s.section FROM Submission s WHERE s.section IS NOT NULL ORDER BY s.section")
+    List<Integer> findDistinctSections();
 }

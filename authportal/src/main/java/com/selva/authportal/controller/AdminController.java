@@ -143,6 +143,11 @@ public class AdminController {
         return ResponseEntity.ok(adminService.getSubmissionsPage(week, year, section, studentId, page, size));
     }
 
+    @GetMapping("/submissions/filters")
+    public ResponseEntity<java.util.Map<String, Object>> getSubmissionFilters() {
+        return ResponseEntity.ok(adminService.getSubmissionFilters());
+    }
+
     /**
      * Deletes a submission record and purges its stored files on disk.
      */

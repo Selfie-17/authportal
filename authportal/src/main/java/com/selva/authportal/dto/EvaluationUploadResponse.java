@@ -16,6 +16,7 @@ public class EvaluationUploadResponse {
     private boolean success;
     private String message;
     private int processedCount;
+    private Integer semester;
     @Builder.Default
     private List<String> weeks = new ArrayList<>();
 }

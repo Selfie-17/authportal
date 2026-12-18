@@ -39,23 +39,29 @@ public class TeacherEvaluationController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EvaluationUploadResponse> uploadEvaluationFile(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "provider", required = false) String provider
+            @RequestParam(value = "provider", required = false) String provider,
+            @RequestParam(value = "semester", required = false) Integer semester
     ) throws IOException {
-        EvaluationUploadResponse response = evaluationService.processJsonUpload(file, provider);
+        EvaluationUploadResponse response = semester != null
+                ? evaluationService.processJsonUpload(file, provider, semester)
+                : evaluationService.processJsonUpload(file, provider);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     /**
-     * Directly posts an evaluation JSON string (application/json) with optional provider.
+     * Directly posts an evaluation JSON string (application/json) with optional provider and semester.
      * Restricted strictly to administrators.
      */
     @PostMapping(value = "/upload-json", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EvaluationUploadResponse> uploadEvaluationJson(
             @RequestBody String jsonContent,
-            @RequestParam(value = "provider", required = false) String provider
+            @RequestParam(value = "provider", required = false) String provider,
+            @RequestParam(value = "semester", required = false) Integer semester
     ) throws IOException {
-        EvaluationUploadResponse response = evaluationService.processJsonString(jsonContent, provider);
+        EvaluationUploadResponse response = semester != null
+                ? evaluationService.processJsonString(jsonContent, provider, semester)
+                : evaluationService.processJsonString(jsonContent, provider);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -63,21 +69,28 @@ public class TeacherEvaluationController {
      * Fetches the dynamic evaluation table grid (all dynamic weeks, all dynamic students, and cells).
      */
     @GetMapping("/grid")
-    public ResponseEntity<TeacherEvaluationGridResponse> getEvaluationGrid() {
-        TeacherEvaluationGridResponse grid = evaluationService.getEvaluationGrid();
+    public ResponseEntity<TeacherEvaluationGridResponse> getEvaluationGrid(
+            @RequestParam(value = "semester", required = false) Integer semester
+    ) {
+        TeacherEvaluationGridResponse grid = semester != null
+                ? evaluationService.getEvaluationGrid(semester)
+                : evaluationService.getEvaluationGrid();
         return ResponseEntity.ok(grid);
     }
 
     /**
-     * Fetches the single-student detailed report for a specific Student ID, Week, and optional Provider.
+     * Fetches the single-student detailed report for a specific Student ID, Week, optional Provider, and optional Semester.
      */
     @GetMapping("/report")
     public ResponseEntity<SingleStudentReportResponse> getStudentReport(
             @RequestParam("studentId") String studentId,
             @RequestParam("week") String week,
-            @RequestParam(value = "provider", required = false) String provider
+            @RequestParam(value = "provider", required = false) String provider,
+            @RequestParam(value = "semester", required = false) Integer semester
     ) {
-        SingleStudentReportResponse report = evaluationService.getStudentReport(studentId, week, provider);
+        SingleStudentReportResponse report = semester != null
+                ? evaluationService.getStudentReport(studentId, week, provider, semester)
+                : evaluationService.getStudentReport(studentId, week, provider);
         return ResponseEntity.ok(report);
     }
 
@@ -88,9 +101,12 @@ public class TeacherEvaluationController {
     @GetMapping("/pdf")
     public ResponseEntity<StreamingResponseBody> getStudentPdf(
             @RequestParam("studentId") String studentId,
-            @RequestParam("week") String week
+            @RequestParam("week") String week,
+            @RequestParam(value = "semester", required = false) Integer semester
     ) {
-        com.selva.authportal.service.SubmissionService.DownloadableFile downloadable = evaluationService.loadStudentPdf(studentId, week);
+        com.selva.authportal.service.SubmissionService.DownloadableFile downloadable = semester != null
+                ? evaluationService.loadStudentPdf(studentId, week, semester)
+                : evaluationService.loadStudentPdf(studentId, week);
         return StreamingFileResponses.from(downloadable, false);
     }
 
@@ -128,10 +144,15 @@ public class TeacherEvaluationController {
     public ResponseEntity<ApiResponse> deleteStudentReport(
             @RequestParam("studentId") String studentId,
             @RequestParam(value = "week", required = false) String week,
-            @RequestParam(value = "provider", required = false) String provider
+            @RequestParam(value = "provider", required = false) String provider,
+            @RequestParam(value = "semester", required = false) Integer semester
     ) {
         if (week != null && !week.trim().isEmpty()) {
-            evaluationService.deleteStudentReport(studentId, week, provider);
+            if (semester != null) {
+                evaluationService.deleteStudentReport(studentId, week, provider, semester);
+            } else {
+                evaluationService.deleteStudentReport(studentId, week, provider);
+            }
             String msg = "Evaluation report for student " + studentId + " (" + week +
                     (provider != null ? " - " + provider : "") + ") deleted successfully.";
             return ResponseEntity.ok(ApiResponse.builder()

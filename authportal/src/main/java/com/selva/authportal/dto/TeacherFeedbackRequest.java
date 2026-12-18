@@ -18,6 +18,8 @@ public class TeacherFeedbackRequest {
     @NotBlank(message = "Week is required")
     private String week;
 
+    private Integer semester;
+
     private Boolean reviewed;
 
     private String feedbackText;

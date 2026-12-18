@@ -25,6 +25,7 @@ const UploadedPdfViewer = lazy(() => import('./teacher/UploadedPdfViewer'));
 export default function TeacherReportView({
   studentId,
   week,
+  semester = null,
   initialProvider = null,
   onBack,
   onFeedbackUpdated,
@@ -110,7 +111,7 @@ export default function TeacherReportView({
         clearTimeout(debounceTimerRef.current);
       }
     };
-  }, [studentId, week]);
+  }, [studentId, week, semester]);
 
   const extractNumericScore = (finalScoreStr) => {
     if (!finalScoreStr) return 0;
@@ -236,7 +237,7 @@ export default function TeacherReportView({
         setLoading(true);
       }
       setError(null);
-      const data = await evaluationService.getStudentReport(studentId, week, targetProvider);
+      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, false, semester);
       setReport(data);
 
       const activeProv = targetProvider || data.provider || 'gemini';
@@ -279,7 +280,7 @@ export default function TeacherReportView({
     // 2. Non-destructive background switch if not already present in memory
     try {
       setSwitchingProvider(true);
-      const data = await evaluationService.getStudentReport(studentId, week, prov);
+      const data = await evaluationService.getStudentReport(studentId, week, prov, false, semester);
       if (data) {
         setReport(data);
         const sub = data.reports?.[targetKey] || data;
@@ -304,6 +305,7 @@ export default function TeacherReportView({
     const payload = {
       studentId,
       week,
+      ...(semester != null ? { semester } : {}),
       objectiveScore: `${secs.objective.score} / ${secs.objective.max}`,
       problemUnderstandingScore: `${secs.problem.score} / ${secs.problem.max}`,
       logicScore: `${secs.logic.score} / ${secs.logic.max}`,
@@ -566,6 +568,7 @@ export default function TeacherReportView({
       await evaluationService.saveFeedback({
         studentId,
         week,
+        ...(semester != null ? { semester } : {}),
         reviewed,
         feedbackText,
         finalScore: formatted,
@@ -608,7 +611,7 @@ export default function TeacherReportView({
 
     try {
       setDeleting(true);
-      await evaluationService.deleteStudentReport(studentId, week, selectedProvider);
+      await evaluationService.deleteStudentReport(studentId, week, selectedProvider, semester);
       if (onReportDeleted) {
         onReportDeleted({ studentId, week, provider: selectedProvider });
       } else if (onBack) {
@@ -1346,7 +1349,7 @@ export default function TeacherReportView({
               setActiveTab('side-by-side');
               if (report.pdfAvailable !== false) {
                 // Let the file download run while the dynamically imported viewer loads.
-                void evaluationService.getStudentPdfData(report.studentId, report.week).catch(() => {});
+                void evaluationService.getStudentPdfData(report.studentId, report.week, false, semester ?? report.semester).catch(() => {});
               }
             }}
             title="Compare OCR extracted text and original PDF side by side"
@@ -1446,7 +1449,7 @@ export default function TeacherReportView({
 
           <div className="side-by-side-column pdf-column">
             <Suspense fallback={<p role="status">Loading PDF viewer…</p>}>
-              <UploadedPdfViewer studentId={report.studentId} week={report.week} report={report} />
+              <UploadedPdfViewer studentId={report.studentId} week={report.week} semester={semester ?? report.semester} report={report} />
             </Suspense>
           </div>
         </div>

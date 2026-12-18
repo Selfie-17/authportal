@@ -21,6 +21,7 @@ public class TeacherEvaluationRowDTO {
     private String studentId;
     private String studentName;
     private String profilePicture;
+    private String branch;
     private String year;
     private String section;
     private String sectionId;

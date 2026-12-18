@@ -1,16 +1,36 @@
 import React from 'react';
 
+const YEAR_LABELS = {
+  E1: 'Engineering 1 (E1)',
+  E2: 'Engineering 2 (E2)',
+  E3: 'Engineering 3 (E3)',
+  E4: 'Engineering 4 (E4)',
+  PG1: 'MTech Year 1 (PG1)',
+  PG2: 'MTech Year 2 (PG2)',
+};
+
 /**
- * Filter Section for Teacher Dashboard.
- * Matches the reference image layout:
- * [Engineering] [Section] [Search Student Input] [Search Button] [Clear Filters Button]
- * Showing X of Y students
+ * Search and Filter Bar for Teacher Evaluation Spreadsheet Table:
+ * - Semester (Semester 1 / Semester 2)
+ * - Branch (dynamic branches with students)
+ * - Engineering Year (dynamic years with students)
+ * - Section (dynamic sections with students)
+ * - Search by Student ID or Name
+ * - Filtered student count summary
  */
 export default function ReportFilters({
+  semester,
+  setSemester,
+  semesterOptions = [1, 2],
+  branch = 'ALL',
+  setBranch,
+  branchOptions = [],
   engineering,
   setEngineering,
+  yearOptions = [],
   section,
   setSection,
+  sectionOptions = [],
   searchQuery,
   setSearchQuery,
   onSearchSubmit,
@@ -19,97 +39,157 @@ export default function ReportFilters({
   onClear,
 }) {
   const hasActiveFilters =
+    (branch && branch !== 'ALL') ||
     engineering !== 'ALL' ||
     section !== 'ALL' ||
-    searchQuery.trim().length > 0;
+    searchQuery.trim() !== '';
 
-  const handleSubmit = (e) => {
+  const handleFormSubmit = (e) => {
     e.preventDefault();
-    if (onSearchSubmit) onSearchSubmit();
+    if (onSearchSubmit) onSearchSubmit(e);
   };
 
   return (
     <div className="teacher-filter-card">
-      <form onSubmit={handleSubmit} className="teacher-filter-row">
-        {/* Engineering Dropdown */}
+      <form className="teacher-filter-row" onSubmit={handleFormSubmit}>
+        {/* 1. Semester Dropdown */}
+        {setSemester && (
+          <div className="filter-group">
+            <label htmlFor="filter-semester" className="filter-field-label">
+              Semester
+            </label>
+            <select
+              id="filter-semester"
+              className="filter-field-select"
+              style={{ minWidth: '140px' }}
+              value={semester ?? ''}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                if (val) setSemester(val);
+              }}
+            >
+              {semesterOptions.map((sem) => (
+                <option key={sem} value={sem}>
+                  Semester {sem}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* 2. Branch Dropdown (shown when student branches exist) */}
+        {setBranch && branchOptions.length > 0 && (
+          <div className="filter-group">
+            <label htmlFor="filter-branch" className="filter-field-label">
+              Branch
+            </label>
+            <select
+              id="filter-branch"
+              className="filter-field-select"
+              style={{ minWidth: '145px' }}
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+            >
+              <option value="ALL">All Branches</option>
+              {branchOptions.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* 3. Engineering / Year Dropdown (dynamic) */}
         <div className="filter-group">
-          <label className="filter-field-label" htmlFor="filter-engineering">Engineering</label>
+          <label htmlFor="filter-engineering" className="filter-field-label">
+            Year
+          </label>
           <select
             id="filter-engineering"
             className="filter-field-select"
             value={engineering}
             onChange={(e) => setEngineering(e.target.value)}
           >
-            <option value="ALL">All Engineering</option>
-            <option value="E1">Engineering 1</option>
-            <option value="E2">Engineering 2</option>
-            <option value="E3">Engineering 3</option>
-            <option value="E4">Engineering 4</option>
+            <option value="ALL">All Years</option>
+            {yearOptions.map((yr) => (
+              <option key={yr} value={yr}>
+                {YEAR_LABELS[yr] || yr}
+              </option>
+            ))}
           </select>
         </div>
 
-        {/* Section Dropdown */}
+        {/* 4. Section Dropdown (dynamic) */}
         <div className="filter-group">
-          <label className="filter-field-label" htmlFor="filter-section">Section</label>
+          <label htmlFor="filter-section" className="filter-field-label">
+            Section
+          </label>
           <select
             id="filter-section"
             className="filter-field-select"
+            style={{ minWidth: '145px' }}
             value={section}
             onChange={(e) => setSection(e.target.value)}
           >
             <option value="ALL">All Sections</option>
-            {[1, 2, 3, 4, 5, 6].map((sec) => (
-              <option key={sec} value={String(sec)}>
+            {sectionOptions.map((sec) => (
+              <option key={sec} value={sec}>
                 Section {sec}
               </option>
             ))}
           </select>
         </div>
 
-        {/* Search Student Input */}
+        {/* 5. Student Search Input */}
         <div className="filter-group search-group">
-          <label className="filter-field-label" htmlFor="filter-search">Search Student</label>
+          <label htmlFor="filter-search" className="filter-field-label">
+            Search Student
+          </label>
           <div className="filter-search-box">
-            <span className="search-prefix-icon">🔍</span>
+            <span className="search-prefix-icon" aria-hidden="true">🔍</span>
             <input
               id="filter-search"
               type="text"
               className="filter-search-text"
-              placeholder="Search Student ID (e.g. N241003) or Name..."
+              placeholder="Search by Student ID (e.g. N240046) or Name..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
+            {searchQuery && (
+              <button
+                type="button"
+                className="btn-clear-search"
+                onClick={() => setSearchQuery('')}
+                title="Clear search"
+                aria-label="Clear search"
+              >
+                ✕
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Buttons: Search & Clear */}
+        {/* 6. Search & Clear Actions */}
         <div className="filter-buttons-group">
-          <button
-            type="submit"
-            className="btn-filter-search"
-            title="Apply search"
-          >
-            🔍 Search
+          <button type="submit" className="btn-filter-search">
+            Filter
           </button>
-
           {hasActiveFilters && (
             <button
               type="button"
               className="btn-filter-clear"
               onClick={onClear}
-              title="Reset all filters to default"
             >
-              Clear Filters
+              Clear
             </button>
           )}
         </div>
       </form>
 
-      {/* Showing count indicator underneath */}
       <div className="filter-status-row">
-        <span className="showing-students-text">
-          Showing <strong>{filteredCount}</strong> of <strong>{totalCount}</strong> students
-        </span>
+        Showing <strong>{filteredCount}</strong> of <strong>{totalCount}</strong> students
+        {semester ? ` in Semester ${semester}` : ''}
       </div>
     </div>
   );

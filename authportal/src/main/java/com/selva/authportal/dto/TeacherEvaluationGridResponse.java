@@ -21,4 +21,26 @@ public class TeacherEvaluationGridResponse {
     @Builder.Default
     private List<TeacherEvaluationRowDTO> rows = new ArrayList<>();
     private int totalStudents;
+    private Integer selectedSemester;
+    private Integer currentSemester;
+    @Builder.Default
+    private List<Integer> semesters = new ArrayList<>();
+    @Builder.Default
+    private List<String> branches = new ArrayList<>();
+    @Builder.Default
+    private List<String> years = new ArrayList<>();
+    @Builder.Default
+    private List<String> sections = new ArrayList<>();
+    @Builder.Default
+    private List<CohortOption> cohorts = new ArrayList<>();
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CohortOption {
+        private String branch;
+        private String year;
+        private String section;
+    }
 }
