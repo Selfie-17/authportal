@@ -45,11 +45,24 @@ public class AcademicWorkController {
         return work.lab(principal.getUser(), lab);
     }
 
+    @GetMapping("/faculty/labs/{lab}/weeks/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Object> teacherWeek(@AuthenticationPrincipal CustomUserDetails principal,
+                                           @PathVariable long lab, @PathVariable long id) {
+        return work.teacherWeek(principal.getUser(), lab, id);
+    }
+
     @PostMapping("/faculty/labs/{lab}/weeks")
     @PreAuthorize("hasRole('TEACHER')")
     public Map<String, Long> create(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long lab,
             @RequestPart AcademicWorkService.WorkInput details, @RequestPart(required = false) MultipartFile workbook) throws IOException {
         return Map.of("id", work.save(principal.getUser(), lab, null, details, workbook));
+    }
+
+    @PostMapping("/faculty/labs/{lab}/weeks/next")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Object> createNextWeek(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long lab) {
+        return work.createNextWeek(principal.getUser(), lab);
     }
 
     @PutMapping("/faculty/labs/{lab}/weeks/{id}")
@@ -58,6 +71,36 @@ public class AcademicWorkController {
             @PathVariable long id, @RequestPart AcademicWorkService.WorkInput details,
             @RequestPart(required = false) MultipartFile workbook) throws IOException {
         return Map.of("id", work.save(principal.getUser(), lab, id, details, workbook));
+    }
+
+    @PatchMapping("/faculty/labs/{lab}/weeks/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Object> updateWeekTitle(@AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable long lab, @PathVariable long id, @RequestBody AcademicWorkService.TitleInput input) {
+        return work.updateWeekTitle(principal.getUser(), lab, id, input);
+    }
+
+    @PutMapping("/faculty/labs/{lab}/weeks/{id}/publish")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Object> publishWeek(@AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable long lab, @PathVariable long id,
+            @RequestBody(required = false) AcademicWorkService.TitleInput input) {
+        return work.publishWeek(principal.getUser(), lab, id, input);
+    }
+
+    @PutMapping("/faculty/labs/{lab}/weeks/{id}/unpublish")
+    @PreAuthorize("hasRole('TEACHER')")
+    public Map<String, Object> unpublishWeek(@AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable long lab, @PathVariable long id) {
+        return work.unpublishWeek(principal.getUser(), lab, id);
+    }
+
+    @DeleteMapping("/faculty/labs/{lab}/weeks/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteWeek(@AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable long lab, @PathVariable long id) throws IOException {
+        work.deleteWeek(principal.getUser(), lab, id);
     }
 
     @PostMapping("/faculty/weeks/{id}/copy/{lab}")

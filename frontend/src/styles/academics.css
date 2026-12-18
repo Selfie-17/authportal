@@ -1521,6 +1521,355 @@
   font-weight: 500;
 }
 
+/* 3-Level Student Lab Navigation Cards & Multi-File Upload */
+.student-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #2563eb;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  margin-bottom: 0.25rem;
+}
+
+.student-back-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.student-labs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1.15rem;
+}
+
+.student-lab-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.student-lab-card:hover {
+  transform: translateY(-2px);
+  border-color: #93c5fd;
+  box-shadow: 0 10px 22px -10px rgba(37, 99, 235, 0.22);
+}
+
+.student-lab-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.student-lab-card-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.student-lab-card-sub {
+  margin: 0.25rem 0 0;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.student-progress-wrap {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.student-progress-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.student-progress-track {
+  width: 100%;
+  height: 7px;
+  background: #e2e8f0;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.student-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6 0%, #2563eb 100%);
+  border-radius: 9999px;
+  transition: width 240ms ease;
+}
+
+.student-lab-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.student-lab-metric {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.student-lab-metric span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.student-lab-metric strong {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.student-lab-card-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.85rem;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.student-lab-card:hover .student-lab-card-cta {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+/* Lab Workspace Summary Bar + Weekly Cards Grid */
+.student-workspace-overview {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.15rem 1.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+}
+
+.student-workspace-progress {
+  flex: 1 1 240px;
+  max-width: 380px;
+}
+
+.student-workspace-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.student-workspace-stat {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.student-workspace-stat span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.student-workspace-stat strong {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.student-weeks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.student-week-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 1.15rem 1.25rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.student-week-card:hover {
+  transform: translateY(-2px);
+  border-color: #93c5fd;
+  box-shadow: 0 8px 18px -10px rgba(37, 99, 235, 0.22);
+}
+
+.student-week-card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.student-week-card-desc {
+  margin: 0;
+  font-size: 0.83rem;
+  color: #475569;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.student-week-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #f1f5f9;
+  font-size: 0.8rem;
+}
+
+/* Multi-File Separate Dropzones on Week Assignment Page */
+.student-multi-dropzone {
+  border: 1.5px dashed #93c5fd;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 1rem 1.1rem;
+  display: grid;
+  gap: 0.75rem;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.student-multi-dropzone.dragging {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.student-multi-dropzone.has-files {
+  border-style: solid;
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.student-multi-dropzone-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.student-multi-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.student-file-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.student-file-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.84rem;
+}
+
+.student-file-chip-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.student-file-chip-name {
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.student-file-chip-size {
+  color: #64748b;
+  font-size: 0.76rem;
+  flex-shrink: 0;
+}
+
+.student-file-remove-btn {
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.student-file-remove-btn:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.student-submission-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem 1.25rem;
+  padding: 1rem 1.25rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.student-submission-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.student-submission-counts strong {
+  color: #0f172a;
+}
+
 /* Focus & Accessibility */
 :is(.academics, .roster-page) :is(a, button, summary, input, select, textarea, [tabindex="0"]):focus-visible {
   outline: 2px solid #2563eb;
@@ -1605,7 +1954,301 @@
   .academic-panel,
   .student-lab-row,
   .student-week-item,
-  .student-file-slot {
+  .student-file-slot,
+  .teacher-week-card,
+  .teacher-dropzone {
     transition: none;
   }
+}
+
+/* ==============================================================================
+   Teacher Weekly Lab Management (3-Level Navigation & Minimal Editor)
+   ============================================================================== */
+.teacher-labs-section,
+.teacher-workspace-stack {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.teacher-labs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.teacher-labs-toolbar .academic-search {
+  flex: 1 1 300px;
+}
+
+.teacher-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.teacher-lab-card {
+  justify-content: space-between;
+}
+
+.teacher-lab-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.teacher-card-cta {
+  color: #2563eb;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.teacher-weeks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 1rem;
+}
+
+.teacher-week-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.1rem 1.2rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.teacher-week-card:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.08);
+}
+
+.teacher-week-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.teacher-week-card-title {
+  margin: 0;
+  color: #0f172a;
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.35;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.teacher-week-card-title.untitled {
+  color: #94a3b8;
+  font-weight: 500;
+  font-style: italic;
+}
+
+.teacher-week-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.teacher-week-edit-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.teacher-week-delete-btn {
+  padding: 0.45rem 0.75rem;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #dc2626;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.teacher-week-delete-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.teacher-week-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+
+/* Minimal Week Editor (/teacher/labs/:labId/weeks/:weekId) */
+.teacher-editor-shell {
+  max-width: 760px;
+  margin-inline: auto;
+  display: grid;
+  gap: 1rem;
+}
+
+.teacher-editor-body {
+  display: grid;
+  gap: 1.5rem;
+  padding: 1.65rem;
+}
+
+.teacher-editor-section {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.teacher-editor-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.teacher-required-mark {
+  color: #dc2626;
+}
+
+.teacher-title-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.teacher-title-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+
+.teacher-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.45rem;
+  padding: 1.75rem 1.25rem;
+  border: 1.5px dashed #93c5fd;
+  border-radius: 12px;
+  background: #f8fafc;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.teacher-dropzone.dragging {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+.teacher-dropzone-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.teacher-dropzone-hint {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.teacher-material-list {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.teacher-material-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.95rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.teacher-material-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.teacher-material-name {
+  color: #0f172a;
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.teacher-material-size {
+  color: #64748b;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.teacher-material-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.teacher-material-remove-btn {
+  padding: 0.42rem 0.72rem;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #dc2626;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.teacher-material-remove-btn:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.teacher-editor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.teacher-editor-footer-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
 }

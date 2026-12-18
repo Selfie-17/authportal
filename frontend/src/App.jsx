@@ -8,7 +8,6 @@ import './styles/portal.css';
 // Route-level code splitting: lazy load pages on demand
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
-const StudentSubmissionPage = lazy(() => import('./pages/StudentSubmissionPage'));
 const CseCareerCompassPage = lazy(() => import('./pages/CseCareerCompassPage'));
 const CseCareerCompassAnalyticsPage = lazy(() => import('./pages/CseCareerCompassAnalyticsPage'));
 const TeacherSubmissionsPage = lazy(() => import('./pages/TeacherSubmissionsPage'));
@@ -63,7 +62,7 @@ function ProtectedRoute({ children, allowedRoles }) {
     // If unauthorized for this specific view, redirect to their primary role page
     if (user.role === 'ADMIN') return <Navigate to="/admin" replace />;
     if (user.role === 'TEACHER') return <Navigate to="/teacher" replace />;
-    return <Navigate to="/student" replace />;
+    return <Navigate to="/student/labs" replace />;
   }
 
   return children;
@@ -79,7 +78,7 @@ function RootRedirect() {
   const user = authService.getAuthUser();
   if (user?.role === 'ADMIN') return <Navigate to="/admin" replace />;
   if (user?.role === 'TEACHER') return <Navigate to="/teacher" replace />;
-  return <Navigate to="/student" replace />;
+  return <Navigate to="/student/labs" replace />;
 }
 
 /**
@@ -95,15 +94,8 @@ export default function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/oauth2/callback" element={<OAuthCallbackPage />} />
 
-          {/* Student Portal */}
-          <Route
-            path="/student"
-            element={
-              <ProtectedRoute allowedRoles={['STUDENT', 'ADMIN']}>
-                <StudentSubmissionPage />
-              </ProtectedRoute>
-            }
-          />
+          {/* Student Portal (redirect legacy /student directly to Assigned Labs) */}
+          <Route path="/student" element={<Navigate to="/" replace />} />
           <Route
             path="/cse-career-compass"
             element={
@@ -198,7 +190,11 @@ export default function App() {
           <Route path="/admin/coding-analytics" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminCodingAnalyticsPage /></ProtectedRoute>} />
           <Route path="/compiler" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}><OnlineCompilerPage /></ProtectedRoute>} />
           <Route path="/teacher/labs" element={<ProtectedRoute allowedRoles={['TEACHER']}><FacultyAcademicsPage /></ProtectedRoute>} />
+          <Route path="/teacher/labs/:labId" element={<ProtectedRoute allowedRoles={['TEACHER']}><FacultyAcademicsPage /></ProtectedRoute>} />
+          <Route path="/teacher/labs/:labId/weeks/:weekId" element={<ProtectedRoute allowedRoles={['TEACHER']}><FacultyAcademicsPage /></ProtectedRoute>} />
           <Route path="/student/labs" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
+          <Route path="/student/labs/:labId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
+          <Route path="/student/labs/:labId/weeks/:weekId" element={<ProtectedRoute allowedRoles={['STUDENT']}><StudentAcademicsPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

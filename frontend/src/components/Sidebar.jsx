@@ -76,7 +76,7 @@ export default function Sidebar() {
               <span className="hamburger-bar bottom-bar"></span>
             </button>
 
-            <Link to={isTeacher ? '/teacher' : '/student'} className="hamburger-brand-mini">
+            <Link to={isAdmin ? '/admin' : isTeacher ? '/teacher' : '/student/labs'} className="hamburger-brand-mini">
               <div className="portal-logo-icon mini">C</div>
               <div className="hamburger-brand-mini-text">
                 <span className="brand-title">RGUKT Lab Portal</span>
@@ -110,7 +110,7 @@ export default function Sidebar() {
         {/* Sidebar Header */}
         <div className="sidebar-header">
           <Link
-            to={isTeacher ? '/teacher' : '/student'}
+            to={isAdmin ? '/admin' : isTeacher ? '/teacher' : '/student/labs'}
             className="sidebar-brand"
             onClick={() => setIsOpen(false)}
           >
@@ -155,7 +155,7 @@ export default function Sidebar() {
 
           <Link
             to={isAdmin ? '/admin/academics' : isTeacher ? '/teacher/labs' : '/student/labs'}
-            className={`sidebar-nav-item ${['/admin/academics', '/teacher/labs', '/student/labs'].includes(location.pathname) ? 'active' : ''}`}
+            className={`sidebar-nav-item ${location.pathname === '/admin/academics' || location.pathname.startsWith('/teacher/labs') || location.pathname.startsWith('/student/labs') ? 'active' : ''}`}
             onClick={() => setIsOpen(false)}
           >
             <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
