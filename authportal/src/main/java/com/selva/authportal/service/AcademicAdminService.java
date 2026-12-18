@@ -65,16 +65,19 @@ public class AcademicAdminService {
     public List<Map<String, Object>> activeBranches() {
         var rows = jdbc.queryForList("""
                 SELECT branch, COUNT(*) AS students FROM (
-                    SELECT s.branch AS branch, e.student_id AS student_id
+                    SELECT CONVERT(s.branch USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AS branch,
+                           CONVERT(e.student_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AS student_id
                     FROM academic_sections s
                     JOIN academic_enrollments e ON e.section_id = s.id
                     WHERE s.branch IS NOT NULL AND TRIM(s.branch) <> ''
                     UNION
-                    SELECT r.branch AS branch, r.student_id AS student_id
+                    SELECT CONVERT(r.branch USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AS branch,
+                           CONVERT(r.student_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AS student_id
                     FROM student_roster r
                     WHERE r.branch IS NOT NULL AND TRIM(r.branch) <> ''
                     UNION
-                    SELECT u.branch AS branch, UPPER(TRIM(SUBSTRING(u.email, 1, LOCATE('@', u.email) - 1))) AS student_id
+                    SELECT CONVERT(u.branch USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AS branch,
+                           CONVERT(UPPER(TRIM(SUBSTRING(u.email, 1, LOCATE('@', u.email) - 1))) USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AS student_id
                     FROM users u
                     WHERE u.role = 'STUDENT' AND u.branch IS NOT NULL AND TRIM(u.email) <> '' AND LOCATE('@', u.email) > 1
                 ) active_students
