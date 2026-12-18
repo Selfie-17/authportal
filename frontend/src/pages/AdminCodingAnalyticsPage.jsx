@@ -41,6 +41,9 @@ export default function AdminCodingAnalyticsPage() {
     status: 'ALL',
   });
   const [overview, setOverview] = useState(null);
+  const [trackingEnabled, setTrackingEnabled] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusNotice, setStatusNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -58,12 +61,36 @@ export default function AdminCodingAnalyticsPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await adminCodingAnalyticsService.getOverview(filters);
+      const [data, status] = await Promise.all([
+        adminCodingAnalyticsService.getOverview(filters),
+        adminCodingAnalyticsService.getStatus(),
+      ]);
       setOverview(data);
+      setTrackingEnabled(Boolean(status?.enabled ?? data?.trackingEnabled));
     } catch (err) {
       setError(err.message || 'Failed to load coding analytics.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const toggleTracking = async () => {
+    const next = !trackingEnabled;
+    setStatusBusy(true);
+    setError('');
+    setStatusNotice('');
+    try {
+      const updated = await adminCodingAnalyticsService.setStatus(next);
+      setTrackingEnabled(Boolean(updated?.enabled));
+      setStatusNotice(
+        updated?.enabled
+          ? 'Code tracking and snapshots are now enabled.'
+          : 'Code tracking and snapshots are now paused (disabled).'
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to update tracking status.');
+    } finally {
+      setStatusBusy(false);
     }
   };
 
@@ -145,15 +172,98 @@ export default function AdminCodingAnalyticsPage() {
 
       <main className="portal-container" style={{ maxWidth: 1400, margin: '0 auto', padding: '24px 20px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <h1 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800, color: '#0F172A' }}>
               Coding Behaviour Analytics
             </h1>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 10px',
+                borderRadius: 9999,
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                background: trackingEnabled ? '#DCFCE7' : '#FEF3C7',
+                color: trackingEnabled ? '#166534' : '#92400E',
+                border: `1px solid ${trackingEnabled ? '#86EFAC' : '#FCD34D'}`,
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: trackingEnabled ? '#16A34A' : '#D97706',
+                }}
+              />
+              {trackingEnabled ? 'Tracking Enabled' : 'Tracking Disabled (Paused)'}
+            </span>
           </div>
-          <button type="button" className="ide-btn" onClick={loadOverview}>
-            Refresh
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              disabled={statusBusy}
+              onClick={toggleTracking}
+              style={{
+                padding: '8px 14px',
+                borderRadius: 8,
+                fontSize: '0.84rem',
+                fontWeight: 700,
+                cursor: statusBusy ? 'not-allowed' : 'pointer',
+                border: trackingEnabled ? '1px solid #FECACA' : '1px solid #2563EB',
+                background: trackingEnabled ? '#FEF2F2' : '#2563EB',
+                color: trackingEnabled ? '#DC2626' : '#FFFFFF',
+                opacity: statusBusy ? 0.65 : 1,
+              }}
+            >
+              {statusBusy
+                ? 'Updating...'
+                : trackingEnabled
+                  ? 'Disable Tracking'
+                  : 'Enable Tracking'}
+            </button>
+            <button type="button" className="ide-btn" onClick={loadOverview}>
+              Refresh
+            </button>
+          </div>
         </div>
+
+        {!trackingEnabled && (
+          <div
+            style={{
+              marginBottom: 16,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: '#FFFBEB',
+              border: '1px solid #FDE68A',
+              color: '#92400E',
+              fontSize: '0.86rem',
+              fontWeight: 500,
+            }}
+          >
+            Code behaviour tracking and snapshot capture are currently paused (disabled). New compiler sessions and code snapshots will not be recorded until enabled.
+          </div>
+        )}
+
+        {statusNotice && (
+          <div
+            style={{
+              marginBottom: 16,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: '#EFF6FF',
+              border: '1px solid #BFDBFE',
+              color: '#1D4ED8',
+              fontSize: '0.86rem',
+              fontWeight: 600,
+            }}
+          >
+            {statusNotice}
+          </div>
+        )}
 
         {error && (
           <div className="alert-error" style={{ marginBottom: 16 }}>

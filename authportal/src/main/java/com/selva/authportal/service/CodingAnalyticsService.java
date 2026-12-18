@@ -6,6 +6,7 @@ import com.selva.authportal.dto.CodingAnalyticsDto.*;
 import com.selva.authportal.model.User;
 import com.selva.authportal.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
@@ -48,12 +50,21 @@ public class CodingAnalyticsService {
     private final Path snapshotsDir;
     private final Path analyticsDir;
     private final Path auditLogFile;
+    private final Path settingsFile;
     private final ObjectMapper mapper;
     private final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
+    private final Object settingsLock = new Object();
+    private final AtomicBoolean trackingEnabled = new AtomicBoolean(false);
 
+    public CodingAnalyticsService(String basePath, ObjectMapper objectMapper) throws IOException {
+        this(basePath, objectMapper, false);
+    }
+
+    @Autowired
     public CodingAnalyticsService(
             @Value("${app.coding-analytics.base-path:coding-analytics}") String basePath,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            @Value("${app.coding-analytics.enabled:false}") boolean defaultEnabled
     ) throws IOException {
         this.baseDir = Path.of(basePath).toAbsolutePath().normalize();
         this.sessionsDir = baseDir.resolve("sessions");
@@ -61,6 +72,7 @@ public class CodingAnalyticsService {
         this.snapshotsDir = baseDir.resolve("snapshots");
         this.analyticsDir = baseDir.resolve("analytics");
         this.auditLogFile = baseDir.resolve("audit.jsonl");
+        this.settingsFile = baseDir.resolve("settings.json");
         this.mapper = objectMapper.copy().enable(SerializationFeature.INDENT_OUTPUT);
 
         Files.createDirectories(sessionsDir);
@@ -72,10 +84,69 @@ public class CodingAnalyticsService {
         restrictDirectoryPermissions(eventsDir);
         restrictDirectoryPermissions(snapshotsDir);
         restrictDirectoryPermissions(analyticsDir);
-        log.info("Initialized CodingAnalyticsService private store at: {}", baseDir);
+        this.trackingEnabled.set(loadInitialTrackingEnabled(defaultEnabled));
+        log.info("Initialized CodingAnalyticsService private store at: {} (trackingEnabled={})", baseDir, this.trackingEnabled.get());
+    }
+
+    private boolean loadInitialTrackingEnabled(boolean defaultEnabled) {
+        synchronized (settingsLock) {
+            if (Files.exists(settingsFile)) {
+                try {
+                    TrackingStatusResponse saved = mapper.readValue(settingsFile.toFile(), TrackingStatusResponse.class);
+                    return saved.isEnabled();
+                } catch (IOException ex) {
+                    log.warn("Unable to read {}, falling back to default={}", settingsFile, defaultEnabled);
+                }
+            }
+            return defaultEnabled;
+        }
+    }
+
+    public boolean isTrackingEnabled() {
+        return trackingEnabled.get();
+    }
+
+    public TrackingStatusResponse getTrackingStatus() {
+        synchronized (settingsLock) {
+            if (Files.exists(settingsFile)) {
+                try {
+                    TrackingStatusResponse saved = mapper.readValue(settingsFile.toFile(), TrackingStatusResponse.class);
+                    saved.setEnabled(trackingEnabled.get());
+                    return saved;
+                } catch (IOException ignored) {
+                }
+            }
+            return TrackingStatusResponse.builder()
+                    .enabled(trackingEnabled.get())
+                    .build();
+        }
+    }
+
+    public TrackingStatusResponse setTrackingEnabled(User admin, boolean enabled) {
+        synchronized (settingsLock) {
+            long now = System.currentTimeMillis();
+            TrackingStatusResponse updated = TrackingStatusResponse.builder()
+                    .enabled(enabled)
+                    .updatedAt(now)
+                    .updatedBy(admin != null ? admin.getEmail() : null)
+                    .build();
+            writeJson(settingsFile, updated);
+            trackingEnabled.set(enabled);
+            if (admin != null) {
+                logAdminAudit(admin, enabled ? "ENABLE_TRACKING" : "DISABLE_TRACKING", "settings", null);
+            }
+            return updated;
+        }
     }
 
     public SessionStartResponse startSession(User actor, SessionStartRequest request) {
+        if (!trackingEnabled.get()) {
+            return SessionStartResponse.builder()
+                    .sessionId(null)
+                    .startedAt(0L)
+                    .enabled(false)
+                    .build();
+        }
         String sessionId = UUID.randomUUID().toString();
         long now = System.currentTimeMillis();
         String studentId = extractStudentId(actor.getEmail());
@@ -114,10 +185,14 @@ public class CodingAnalyticsService {
         return SessionStartResponse.builder()
                 .sessionId(sessionId)
                 .startedAt(now)
+                .enabled(true)
                 .build();
     }
 
     public void appendEvents(User actor, String sessionId, EventBatchRequest request) {
+        if (!trackingEnabled.get()) {
+            return;
+        }
         validateSessionId(sessionId);
         Object lock = lockFor(sessionId);
         synchronized (lock) {
@@ -155,6 +230,9 @@ public class CodingAnalyticsService {
     }
 
     public void saveSnapshot(User actor, String sessionId, SnapshotRequest request) {
+        if (!trackingEnabled.get()) {
+            return;
+        }
         validateSessionId(sessionId);
         Object lock = lockFor(sessionId);
         synchronized (lock) {
@@ -188,6 +266,9 @@ public class CodingAnalyticsService {
     }
 
     public void endSession(User actor, String sessionId, SessionEndRequest request) {
+        if (!trackingEnabled.get()) {
+            return;
+        }
         validateSessionId(sessionId);
         Object lock = lockFor(sessionId);
         synchronized (lock) {
@@ -247,6 +328,7 @@ public class CodingAnalyticsService {
         }
 
         return OverviewResponse.builder()
+                .trackingEnabled(trackingEnabled.get())
                 .totalSessions(filtered.size())
                 .activeSessions(activeCount)
                 .totalStudents(uniqueStudents.size())

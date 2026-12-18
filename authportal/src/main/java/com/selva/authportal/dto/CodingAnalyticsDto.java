@@ -43,6 +43,25 @@ public final class CodingAnalyticsDto {
     public static class SessionStartResponse {
         private String sessionId;
         private long startedAt;
+        @Builder.Default
+        private boolean enabled = true;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TrackingStatusResponse {
+        private boolean enabled;
+        private Long updatedAt;
+        private String updatedBy;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TrackingStatusRequest {
+        private boolean enabled;
     }
 
     @Data
@@ -186,6 +205,7 @@ public final class CodingAnalyticsDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class OverviewResponse {
+        private boolean trackingEnabled;
         private long totalSessions;
         private long activeSessions;
         private long totalStudents;

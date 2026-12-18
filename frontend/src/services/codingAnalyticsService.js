@@ -15,6 +15,7 @@ function authHeaders() {
 export class CodingTracker {
   constructor() {
     this.sessionId = null;
+    this.enabled = false;
     this.sequence = 0;
     this.snapshotSeq = 0;
     this.queue = [];
@@ -31,17 +32,25 @@ export class CodingTracker {
       });
       if (!res.ok) return null;
       const data = await res.json();
+      if (data.enabled === false || !data.sessionId) {
+        this.enabled = false;
+        this.sessionId = null;
+        this.queue = [];
+        return null;
+      }
+      this.enabled = true;
       this.sessionId = data.sessionId;
       this.ended = false;
       this.enqueue('SESSION_STARTED', null, language, { projectName });
       return this.sessionId;
     } catch {
+      this.enabled = false;
       return null;
     }
   }
 
   enqueue(type, filePath = null, language = null, metadata = null) {
-    if (this.ended) return;
+    if (!this.enabled || !this.sessionId || this.ended) return;
     this.sequence += 1;
     const eventId = `${this.sessionId || 'pending'}-${this.sequence}-${Math.random().toString(36).slice(2, 8)}`;
     this.queue.push({
@@ -59,7 +68,7 @@ export class CodingTracker {
   }
 
   async flush() {
-    if (!this.sessionId || this.flushing || this.queue.length === 0) return;
+    if (!this.enabled || !this.sessionId || this.flushing || this.queue.length === 0) return;
     this.flushing = true;
     const batch = this.queue.slice(0, 100);
     try {
@@ -82,7 +91,7 @@ export class CodingTracker {
   }
 
   async snapshot({ snapshotType, activeFile, files }) {
-    if (!this.sessionId || !files || files.length === 0) return;
+    if (!this.enabled || !this.sessionId || !files || files.length === 0) return;
     this.snapshotSeq += 1;
     const seq = this.snapshotSeq;
     try {
@@ -107,7 +116,7 @@ export class CodingTracker {
   }
 
   async end(activeDurationMs) {
-    if (!this.sessionId || this.ended) return;
+    if (!this.enabled || !this.sessionId || this.ended) return;
     this.enqueue('SESSION_ENDED', null, null, { activeDurationMs });
     await this.flush();
     this.ended = true;
@@ -128,6 +137,28 @@ export class CodingTracker {
 }
 
 export const adminCodingAnalyticsService = {
+  async getStatus() {
+    const res = await fetch(`${API_BASE_URL}/api/admin/coding-analytics/status`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) {
+      throw new Error(res.status === 403 ? 'Access denied: ADMIN role required.' : `Failed to load tracking status (${res.status})`);
+    }
+    return res.json();
+  },
+
+  async setStatus(enabled) {
+    const res = await fetch(`${API_BASE_URL}/api/admin/coding-analytics/status`, {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ enabled: Boolean(enabled) }),
+    });
+    if (!res.ok) {
+      throw new Error(res.status === 403 ? 'Access denied: ADMIN role required.' : `Failed to update tracking status (${res.status})`);
+    }
+    return res.json();
+  },
+
   async getOverview(filters = {}) {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => {
