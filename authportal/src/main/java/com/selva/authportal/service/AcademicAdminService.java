@@ -195,10 +195,32 @@ public class AcademicAdminService {
         try {
             jdbc.update("INSERT INTO academic_labs(section_id,course_id) VALUES (:section,:course)",
                     Map.of("section", section, "course", course));
+            Long labId = jdbc.queryForObject(
+                    "SELECT id FROM academic_labs WHERE section_id=:section AND course_id=:course",
+                    Map.of("section", section, "course", course),
+                    Long.class
+            );
+            if (labId != null) {
+                jdbc.update(SEED_DEFAULT_WEEKS_BY_LAB, Map.of("lab", labId));
+            }
         } catch (DuplicateKeyException e) {
             throw new UserAlreadyExistsException("This lab already exists for the selected section.");
         }
     }
+
+    private static final String SEED_DEFAULT_WEEKS_BY_LAB = """
+            INSERT IGNORE INTO academic_work(
+                lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
+            )
+            SELECT l.id,seq.w,'','',TRUE,TRUE,TRUE,NULL,NULL
+            FROM academic_labs l
+            CROSS JOIN (
+                SELECT 1 AS w UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
+                UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
+            ) seq
+            WHERE l.id=:lab AND NOT EXISTS (SELECT 1 FROM academic_work w WHERE w.lab_id=l.id)
+            """;
 
     private static final String INSERT_COURSE = """
             INSERT INTO academic_lab_courses(session_year,semester,branch,lab_name)
@@ -249,6 +271,20 @@ public class AcademicAdminService {
                 SELECT s.id,:course FROM academic_sections s WHERE s.id IN (:sections) ORDER BY s.id
                 ON DUPLICATE KEY UPDATE course_id=academic_labs.course_id
                 """, params);
+        jdbc.update("""
+                INSERT IGNORE INTO academic_work(
+                    lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
+                )
+                SELECT l.id,seq.w,'','',TRUE,TRUE,TRUE,NULL,NULL
+                FROM academic_labs l
+                CROSS JOIN (
+                    SELECT 1 AS w UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                    UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
+                    UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
+                ) seq
+                WHERE l.course_id=:course AND l.section_id IN (:sections)
+                  AND NOT EXISTS (SELECT 1 FROM academic_work w WHERE w.lab_id=l.id)
+                """, params);
         if (!faculty.isEmpty()) {
             jdbc.update("""
                     INSERT INTO academic_lab_faculty(lab_id,faculty_id)
@@ -256,20 +292,6 @@ public class AcademicAdminService {
                     WHERE l.course_id=:course AND l.section_id IN (:sections) AND u.id IN (:faculty)
                     ORDER BY l.id,u.id
                     ON DUPLICATE KEY UPDATE faculty_id=academic_lab_faculty.faculty_id
-                    """, params);
-            jdbc.update("""
-                    INSERT IGNORE INTO academic_work(
-                        lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
-                    )
-                    SELECT l.id,seq.w,'','',TRUE,TRUE,TRUE,NULL,NULL
-                    FROM academic_labs l
-                    CROSS JOIN (
-                        SELECT 1 AS w UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
-                        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
-                        UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
-                    ) seq
-                    WHERE l.course_id=:course AND l.section_id IN (:sections)
-                      AND NOT EXISTS (SELECT 1 FROM academic_work w WHERE w.lab_id=l.id)
                     """, params);
         }
     }
@@ -297,19 +319,7 @@ public class AcademicAdminService {
             jdbc.update("""
                     INSERT INTO academic_lab_faculty(lab_id,faculty_id) SELECT :lab,id FROM users WHERE id IN (:faculty)
                     """, Map.of("lab", labId, "faculty", added));
-            jdbc.update("""
-                    INSERT IGNORE INTO academic_work(
-                        lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
-                    )
-                    SELECT l.id,seq.w,'','',TRUE,TRUE,TRUE,NULL,NULL
-                    FROM academic_labs l
-                    CROSS JOIN (
-                        SELECT 1 AS w UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
-                        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
-                        UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12
-                    ) seq
-                    WHERE l.id=:lab AND NOT EXISTS (SELECT 1 FROM academic_work w WHERE w.lab_id=l.id)
-                    """, lab);
+            jdbc.update(SEED_DEFAULT_WEEKS_BY_LAB, lab);
         }
     }
 
