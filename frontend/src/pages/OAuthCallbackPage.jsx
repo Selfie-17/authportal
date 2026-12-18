@@ -43,14 +43,13 @@ export default function OAuthCallbackPage() {
         authService.saveAuth(authData);
 
         const role = authData.user?.role;
-        const resumeLabs = sessionStorage.getItem('resume_assigned_labs') === 'true';
         sessionStorage.removeItem('resume_assigned_labs');
         if (role === 'ADMIN') {
           navigate('/admin', { replace: true });
         } else if (role === 'TEACHER') {
           navigate('/teacher', { replace: true });
         } else {
-          navigate(resumeLabs ? '/student/labs' : '/student', { replace: true });
+          navigate('/student/labs', { replace: true });
         }
       } catch (err) {
         setError(err.message || 'OAuth code exchange failed. The code may have expired.');

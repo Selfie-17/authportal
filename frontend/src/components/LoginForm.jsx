@@ -70,7 +70,7 @@ export default function LoginForm() {
       } else if (response.user?.role === 'TEACHER') {
         navigate('/teacher');
       } else {
-        navigate('/student');
+        navigate('/student/labs');
       }
     } catch (err) {
       if (err.status === 401 || err.code === 'INVALID_CREDENTIALS') {
