@@ -60,12 +60,15 @@ function StudentScoreRow({
 
   // Week-aware Action Chevron handler:
   // 1. If a week is currently expanded: collapse it.
-  // 2. If no week is expanded: expand the first available evaluated week.
+  // 2. If evaluated weeks exist: expand the first available evaluated week.
+  // 3. If no evaluations exist yet: open the friendly unavailable-report view.
   const handleActionClick = () => {
     if (isAnyExpanded) {
       onToggleWeek(studentId, expandedWeek); // collapse
     } else if (evaluatedWeeks.length > 0) {
       onToggleWeek(studentId, evaluatedWeeks[0]); // expand first evaluated week
+    } else if (onViewReport) {
+      onViewReport({ studentId, unavailable: true });
     }
   };
 
@@ -120,10 +123,9 @@ function StudentScoreRow({
             type="button"
             className={`btn-row-chevron ${isAnyExpanded ? 'open' : ''}`}
             onClick={handleActionClick}
-            disabled={evaluatedWeeks.length === 0}
             title={
               evaluatedWeeks.length === 0
-                ? 'No evaluations available for this student'
+                ? 'View report status'
                 : isAnyExpanded
                 ? 'Collapse student week report'
                 : 'Expand student week report'

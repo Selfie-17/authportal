@@ -26,7 +26,9 @@ export default function TeacherReportView({
   studentId,
   week,
   semester = null,
+  sessionYear = null,
   initialProvider = null,
+  unavailable = false,
   onBack,
   onFeedbackUpdated,
   onReportDeleted,
@@ -105,13 +107,19 @@ export default function TeacherReportView({
   sectionsRef.current = sections;
 
   useEffect(() => {
+    if (unavailable) {
+      setLoading(false);
+      setError(null);
+      setReport(null);
+      return undefined;
+    }
     loadReport(selectedProvider);
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
     };
-  }, [studentId, week, semester]);
+  }, [studentId, week, semester, sessionYear, unavailable]);
 
   const extractNumericScore = (finalScoreStr) => {
     if (!finalScoreStr) return 0;
@@ -237,7 +245,7 @@ export default function TeacherReportView({
         setLoading(true);
       }
       setError(null);
-      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, false, semester);
+      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, false, semester, sessionYear);
       setReport(data);
 
       const activeProv = targetProvider || data.provider || 'gemini';
@@ -624,6 +632,21 @@ export default function TeacherReportView({
     }
   };
 
+  if (unavailable) {
+    return (
+      <div className="portal-card" style={{ padding: '3rem', textAlign: 'center' }}>
+        <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📋</div>
+        <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>Report Not Available Yet</h3>
+        <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>
+          No report has been uploaded for this student yet. Please check again later.
+        </p>
+        <button type="button" className="btn-secondary" onClick={onBack}>
+          ← Back to Table
+        </button>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
@@ -637,11 +660,18 @@ export default function TeacherReportView({
   }
 
   if (error || !report) {
+    const isNotFound = /not found|no evaluation/i.test(error || '');
     return (
       <div className="portal-card" style={{ padding: '3rem', textAlign: 'center' }}>
-        <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>⚠️</div>
-        <h3 style={{ color: '#ef4444', marginBottom: '0.5rem' }}>Failed to Load Report</h3>
-        <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>{error || 'Report data not found.'}</p>
+        <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>{isNotFound ? '📋' : '⚠️'}</div>
+        <h3 style={{ color: isNotFound ? '#0f172a' : '#ef4444', marginBottom: '0.5rem' }}>
+          {isNotFound ? 'Report Not Available Yet' : 'Failed to Load Report'}
+        </h3>
+        <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>
+          {isNotFound
+            ? 'No report has been uploaded for this student yet. Please check again later.'
+            : (error || 'Report data not found.')}
+        </p>
         <button type="button" className="btn-secondary" onClick={onBack}>
           ← Back to Table
         </button>

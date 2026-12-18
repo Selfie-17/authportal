@@ -15,11 +15,12 @@ export default function TeacherSubmissionsPage() {
   // ==============================================================================
   // Evaluation Table State
   // ==============================================================================
-  const [gridData, setGridData] = useState({ weeks: [], rows: [], totalStudents: 0, semesters: [1, 2] });
+  const [gridData, setGridData] = useState({ weeks: [], rows: [], totalStudents: 0, semesters: [1, 2], sessionYears: [] });
   const [gridLoading, setGridLoading] = useState(false);
   const [providerFilter] = useState('all');
   const [pageAlert, setPageAlert] = useState(null);
   const [selectedSemester, setSelectedSemester] = useState(null);
+  const [selectedSessionYear, setSelectedSessionYear] = useState(null);
 
   const studentMetaMap = useMemo(() => Object.fromEntries((gridData.rows || []).filter((row) => row.studentId).map((row) => [
     row.studentId.toUpperCase(),
@@ -32,26 +33,40 @@ export default function TeacherSubmissionsPage() {
   const [filterSearch, setFilterSearch] = useState('');
 
   const activeSemester = selectedSemester ?? gridData.selectedSemester ?? null;
+  const activeSessionYear = selectedSessionYear ?? gridData.selectedSessionYear ?? null;
 
   useEffect(() => {
-    loadGrid(false, null);
+    loadGrid(false, null, null);
   }, []);
 
-  const loadGrid = async (forceRefresh = false, targetSemester = selectedSemester) => {
-    const cached = forceRefresh ? null : evaluationService.gridCache.get(targetSemester);
+  const loadGrid = async (
+    forceRefresh = false,
+    targetSemester = selectedSemester,
+    targetSessionYear = selectedSessionYear,
+  ) => {
+    const cacheKey = targetSemester != null || targetSessionYear != null
+      ? `${targetSemester ?? 'def'}:${targetSessionYear ?? 'def'}`
+      : null;
+    const cached = forceRefresh ? null : evaluationService.gridCache.get(cacheKey);
     if (cached) {
       setGridData(cached);
       if (targetSemester == null && cached.selectedSemester != null) {
         setSelectedSemester(cached.selectedSemester);
       }
+      if (targetSessionYear == null && cached.selectedSessionYear != null) {
+        setSelectedSessionYear(cached.selectedSessionYear);
+      }
     } else {
       setGridLoading(true);
     }
     try {
-      const data = await evaluationService.getGrid(forceRefresh, targetSemester);
+      const data = await evaluationService.getGrid(forceRefresh, targetSemester, targetSessionYear);
       setGridData(data);
       if (targetSemester == null && data?.selectedSemester != null) {
         setSelectedSemester(data.selectedSemester);
+      }
+      if (targetSessionYear == null && data?.selectedSessionYear != null) {
+        setSelectedSessionYear(data.selectedSessionYear);
       }
     } catch (err) {
       console.error('Failed to load evaluation grid:', err);
@@ -66,7 +81,15 @@ export default function TeacherSubmissionsPage() {
     setFilterBranch('ALL');
     setFilterEngineering('ALL');
     setFilterSection('ALL');
-    loadGrid(false, nextSem);
+    loadGrid(false, nextSem, activeSessionYear);
+  };
+
+  const handleSessionYearChange = (nextSessionYear) => {
+    setSelectedSessionYear(nextSessionYear);
+    setFilterBranch('ALL');
+    setFilterEngineering('ALL');
+    setFilterSection('ALL');
+    loadGrid(false, activeSemester, nextSessionYear);
   };
 
   const handleFeedbackUpdated = (sId, w, reviewed, text, scoreInfo) => {
@@ -288,7 +311,9 @@ export default function TeacherSubmissionsPage() {
               studentId={selectedReport.studentId}
               week={selectedReport.week}
               semester={activeSemester}
+              sessionYear={activeSessionYear}
               initialProvider={selectedReport.provider}
+              unavailable={Boolean(selectedReport.unavailable)}
               onBack={() => setSelectedReport(null)}
               onFeedbackUpdated={handleFeedbackUpdated}
               onReportDeleted={handleReportDeletedFromView}
@@ -321,6 +346,9 @@ export default function TeacherSubmissionsPage() {
 
         {/* Observation Reports — Filter and Table */}
         <ReportFilters
+          sessionYear={activeSessionYear}
+          setSessionYear={handleSessionYearChange}
+          sessionOptions={gridData.sessionYears || []}
           semester={activeSemester}
           setSemester={handleSemesterChange}
           semesterOptions={gridData.semesters?.length ? gridData.semesters : [1, 2]}
@@ -355,16 +383,49 @@ export default function TeacherSubmissionsPage() {
             <h3 style={{ color: '#0f172a' }}>Loading Student Evaluations...</h3>
             <p style={{ color: '#64748b' }}>Retrieving student evaluations and teacher feedback.</p>
           </div>
-        ) : gridData.weeks.length === 0 && (!gridData.rows || gridData.rows.length === 0) ? (
-          <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
-            <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📋</div>
-            <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>
-              No Evaluations Uploaded Yet{activeSemester ? ` for Semester ${activeSemester}` : ''}
-            </h3>
-            <p style={{ color: '#64748b', maxWidth: '520px', margin: '0 auto', lineHeight: '1.5' }}>
-              No evaluation reports have been uploaded for {activeSemester ? `Semester ${activeSemester}` : 'this semester'} yet. Evaluation records will appear once an administrator uploads evaluation JSON batches in the Administrator Console.
-            </p>
-          </div>
+        ) : (!gridData.rows || gridData.rows.length === 0) ? (
+          pageAlert?.type === 'error' ? (
+            <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>⚠️</div>
+              <h3 style={{ color: '#ef4444', marginBottom: '0.5rem' }}>Unable to Load Student List</h3>
+              <p style={{ color: '#64748b', maxWidth: '520px', margin: '0 auto 1.25rem', lineHeight: '1.5' }}>
+                {pageAlert.message}
+              </p>
+              <button type="button" className="btn-primary" onClick={() => loadGrid(true, activeSemester)}>
+                Retry
+              </button>
+            </div>
+          ) : gridData.teacherScoped && gridData.assignedClassCount === 0 ? (
+            <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📋</div>
+              <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>
+                No Classes Assigned{activeSemester ? ` for Semester ${activeSemester}` : ''}
+              </h3>
+              <p style={{ color: '#64748b', maxWidth: '520px', margin: '0 auto', lineHeight: '1.5' }}>
+                No classes are assigned to your account for Semester {activeSemester}.
+              </p>
+            </div>
+          ) : gridData.teacherScoped && gridData.assignedStudentCount === 0 ? (
+            <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>👥</div>
+              <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>
+                No Enrolled Students{activeSemester ? ` for Semester ${activeSemester}` : ''}
+              </h3>
+              <p style={{ color: '#64748b', maxWidth: '520px', margin: '0 auto', lineHeight: '1.5' }}>
+                Your assigned classes do not have any enrolled students for Semester {activeSemester} yet.
+              </p>
+            </div>
+          ) : (
+            <div className="portal-card" style={{ padding: '3.5rem', textAlign: 'center' }}>
+              <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📋</div>
+              <h3 style={{ color: '#0f172a', marginBottom: '0.5rem' }}>
+                No Evaluations Uploaded Yet{activeSemester ? ` for Semester ${activeSemester}` : ''}
+              </h3>
+              <p style={{ color: '#64748b', maxWidth: '520px', margin: '0 auto', lineHeight: '1.5' }}>
+                No evaluation reports have been uploaded for {activeSemester ? `Semester ${activeSemester}` : 'this semester'} yet. Evaluation records will appear once an administrator uploads evaluation JSON batches in the Administrator Console.
+              </p>
+            </div>
+          )
         ) : (
           /* ONE Common Week 1 to Week 12 Table with Inline Expansion */
           <StudentScoreTable

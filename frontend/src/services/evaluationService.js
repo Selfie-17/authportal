@@ -40,21 +40,27 @@ export const evaluationService = {
    * Dynamic weeks, dynamic student rows, and compact score summaries.
    * Utilizes Stale-While-Revalidate caching for instant tab transitions.
    */
-  async getGrid(forceRefresh = false, semester = null) {
-    const semKey = semester != null ? semester : null;
+  async getGrid(forceRefresh = false, semester = null, sessionYear = null) {
+    const semKey = semester != null || sessionYear != null
+      ? `${semester ?? 'def'}:${sessionYear ?? 'def'}`
+      : null;
     if (!forceRefresh && gridCache.has(semKey)) {
       return gridCache.get(semKey);
     }
 
-    const cacheKey = semester != null ? `grid:sem${semester}` : 'grid';
+    const cacheKey = `grid:sem${semester ?? 'def'}:sess${sessionYear ?? 'def'}`;
     if (pendingRequests.has(cacheKey)) {
       return pendingRequests.get(cacheKey);
     }
 
     const fetchPromise = (async () => {
       try {
-        const url = semester != null
-          ? `${API_ENDPOINTS.TEACHER_EVALUATIONS_GRID}?semester=${encodeURIComponent(semester)}`
+        const params = new URLSearchParams();
+        if (semester != null) params.append('semester', String(semester));
+        if (sessionYear != null) params.append('sessionYear', String(sessionYear));
+        const qs = params.toString();
+        const url = qs
+          ? `${API_ENDPOINTS.TEACHER_EVALUATIONS_GRID}?${qs}`
           : API_ENDPOINTS.TEACHER_EVALUATIONS_GRID;
         const response = await fetch(url, {
           method: 'GET',
@@ -68,7 +74,7 @@ export const evaluationService = {
         const data = await response.json();
         gridCache.set(semKey, data);
         if (semKey === null && data?.selectedSemester != null) {
-          gridCache.set(data.selectedSemester, data);
+          gridCache.set(`${data.selectedSemester}:${data.selectedSessionYear ?? 'def'}`, data);
         }
         return data;
       } finally {
@@ -149,7 +155,7 @@ export const evaluationService = {
    * Fetches the detailed multi-provider student report for a specific Student ID, Week, optional Provider, and optional Semester.
    * Caches response in memory so switching between Gemini & Ollama takes 0ms with zero network requests.
    */
-  async getStudentReport(studentId, week, provider = null, forceRefresh = false, semester = null) {
+  async getStudentReport(studentId, week, provider = null, forceRefresh = false, semester = null, sessionYear = null) {
     if (!studentId || !week) {
       throw new Error('Student ID and week are required.');
     }
@@ -186,6 +192,9 @@ export const evaluationService = {
         }
         if (semester != null) {
           params.append('semester', String(semester));
+        }
+        if (sessionYear != null) {
+          params.append('sessionYear', String(sessionYear));
         }
         const url = `${API_ENDPOINTS.TEACHER_EVALUATIONS_REPORT}?${params.toString()}`;
 
@@ -279,11 +288,12 @@ export const evaluationService = {
   /**
    * Deletes a student's evaluation report for a specific week (optionally provider-scoped), or all reports if week is omitted.
    */
-  async deleteStudentReport(studentId, week, provider = null, semester = null) {
+  async deleteStudentReport(studentId, week, provider = null, semester = null, sessionYear = null) {
     const params = new URLSearchParams({ studentId });
     if (week) params.append('week', week);
     if (provider) params.append('provider', provider);
     if (semester != null) params.append('semester', String(semester));
+    if (sessionYear != null) params.append('sessionYear', String(sessionYear));
     const url = `${API_ENDPOINTS.TEACHER_EVALUATIONS_REPORT}?${params.toString()}`;
 
     const response = await fetch(url, {

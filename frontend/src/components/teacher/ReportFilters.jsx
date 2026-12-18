@@ -19,6 +19,9 @@ const YEAR_LABELS = {
  * - Filtered student count summary
  */
 export default function ReportFilters({
+  sessionYear,
+  setSessionYear,
+  sessionOptions = [],
   semester,
   setSemester,
   semesterOptions = [1, 2],
@@ -52,6 +55,31 @@ export default function ReportFilters({
   return (
     <div className="teacher-filter-card">
       <form className="teacher-filter-row" onSubmit={handleFormSubmit}>
+        {/* 0. Academic Session Dropdown */}
+        {setSessionYear && sessionOptions.length > 0 && (
+          <div className="filter-group">
+            <label htmlFor="filter-session" className="filter-field-label">
+              Academic Year
+            </label>
+            <select
+              id="filter-session"
+              className="filter-field-select"
+              style={{ minWidth: '145px' }}
+              value={sessionYear ?? ''}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                if (val) setSessionYear(val);
+              }}
+            >
+              {sessionOptions.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}–{yr + 1}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* 1. Semester Dropdown */}
         {setSemester && (
           <div className="filter-group">
