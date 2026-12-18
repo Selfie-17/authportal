@@ -33,11 +33,24 @@ function ReviewForm({ revision, onSaved }) {
   </form>;
 }
 
+function parseValidWorkId(workId) {
+  if (workId === null || workId === undefined || workId === '') return null;
+  const parsed = Number(workId);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function SubmissionHistory({ workId, studentId, canReview, revision = 0, onReviewed }) {
   const [refresh, setRefresh] = useState(0);
   const [message, setMessage] = useState('');
+  const validWorkId = parseValidWorkId(workId);
   const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
-  const result = useAcademicResource(`${ACADEMIC_API}/weeks/${workId}/history${query}`, refresh + revision);
+  const result = useAcademicResource(
+    validWorkId ? `${ACADEMIC_API}/weeks/${validWorkId}/history${query}` : null,
+    refresh + revision,
+  );
+  if (!validWorkId) {
+    return <p className="academic-muted">Select a valid week to view submission history.</p>;
+  }
   return <div className="academic-detail">
     <Notice>{message}</Notice>
     <Resource result={result}>{(items) => items.length ? items.map((item, index) => (
@@ -79,7 +92,8 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
   const [selected, setSelected] = useState(null);
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
-  const result = useAcademicResource(`${ACADEMIC_API}/weeks/${workId}/tracker`, revision);
+  const validWorkId = parseValidWorkId(workId);
+  const result = useAcademicResource(validWorkId ? `${ACADEMIC_API}/weeks/${validWorkId}/tracker` : null, revision);
   return <Panel
     title="Weekly submissions"
     actions={onClose && <button type="button" className="btn-secondary" onClick={onClose}>Close</button>}
