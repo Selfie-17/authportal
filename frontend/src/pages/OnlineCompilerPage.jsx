@@ -191,9 +191,12 @@ export default function OnlineCompilerPage() {
 
   // Workbench UI state
   const [activityTab, setActivityTab] = useState('explorer');
-  const [sidebarWidth, setSidebarWidth] = useState(240);
+  const [sidebarWidth, setSidebarWidth] = useState(224);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 900 : false
+  );
   const [bottomHeight, setBottomHeight] = useState(() =>
-    typeof window !== 'undefined' ? Math.min(360, Math.max(220, Math.round(window.innerHeight * 0.28))) : 260
+    typeof window !== 'undefined' ? Math.min(280, Math.max(175, Math.round(window.innerHeight * 0.24))) : 210
   );
   const [bottomCollapsed, setBottomCollapsed] = useState(false);
   const [bottomTab, setBottomTab] = useState('terminal');
@@ -202,6 +205,7 @@ export default function OnlineCompilerPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
   const [contextMenu, setContextMenu] = useState(null);
+  const workbenchRef = useRef(null);
 
   // Multiple terminal tabs & run history
   const [terminals, setTerminals] = useState([{ id: 1, name: 'Terminal 1', result: null, error: '' }]);
@@ -263,42 +267,53 @@ export default function OnlineCompilerPage() {
     }
   }, [storageKey, projectName, language, entryFile, files, savedMap, folders, openTabs, activeFile, stdin]);
 
-  // Initialize CodingTracker & 5s checkpoint / 30s snapshot timers
+  // Initialize CodingTracker & 5s checkpoint / 30s snapshot timers only when tracking is enabled
   useEffect(() => {
+    let cancelled = false;
+    let fiveSecTimer = null;
+    let thirtySecTimer = null;
+    let unloadAttached = false;
+
     const tracker = new CodingTracker();
     trackerRef.current = tracker;
-    tracker.start({ language, projectName });
-
-    const fiveSecTimer = setInterval(() => {
-      if (Date.now() - lastEditAtRef.current <= 15000) {
-        activeMsRef.current += 5000;
-        tracker.enqueue('ACTIVE_CHECKPOINT', activeFileRef.current, language, {
-          activeDurationMs: activeMsRef.current,
-        });
-      }
-      tracker.flush();
-    }, 5000);
-
-    const thirtySecTimer = setInterval(() => {
-      if (dirtySinceSnapRef.current) {
-        dirtySinceSnapRef.current = false;
-        tracker.snapshot({
-          snapshotType: 'PERIODIC_30S',
-          activeFile: activeFileRef.current,
-          files: filesRef.current,
-        });
-      }
-    }, 30000);
 
     const handleUnload = () => {
       tracker.end(activeMsRef.current);
     };
-    window.addEventListener('beforeunload', handleUnload);
+
+    tracker.start({ language, projectName }).then((sessionId) => {
+      if (cancelled || !sessionId) return;
+
+      fiveSecTimer = setInterval(() => {
+        if (Date.now() - lastEditAtRef.current <= 15000) {
+          activeMsRef.current += 5000;
+          tracker.enqueue('ACTIVE_CHECKPOINT', activeFileRef.current, language, {
+            activeDurationMs: activeMsRef.current,
+          });
+        }
+        tracker.flush();
+      }, 5000);
+
+      thirtySecTimer = setInterval(() => {
+        if (dirtySinceSnapRef.current) {
+          dirtySinceSnapRef.current = false;
+          tracker.snapshot({
+            snapshotType: 'PERIODIC_30S',
+            activeFile: activeFileRef.current,
+            files: filesRef.current,
+          });
+        }
+      }, 30000);
+
+      window.addEventListener('beforeunload', handleUnload);
+      unloadAttached = true;
+    });
 
     return () => {
-      clearInterval(fiveSecTimer);
-      clearInterval(thirtySecTimer);
-      window.removeEventListener('beforeunload', handleUnload);
+      cancelled = true;
+      if (fiveSecTimer) clearInterval(fiveSecTimer);
+      if (thirtySecTimer) clearInterval(thirtySecTimer);
+      if (unloadAttached) window.removeEventListener('beforeunload', handleUnload);
       tracker.end(activeMsRef.current);
     };
   }, []);
@@ -687,7 +702,7 @@ export default function OnlineCompilerPage() {
     setActiveTermId(nextId);
   };
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts & viewport resize clamping
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -699,11 +714,33 @@ export default function OnlineCompilerPage() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSaveCurrent();
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setBottomCollapsed((prev) => !prev);
+      } else if (e.key === 'Escape' && isFullscreen) {
+        setIsFullscreen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRun, handleSaveAll, handleSaveCurrent]);
+  }, [handleRun, handleSaveAll, handleSaveCurrent, isFullscreen]);
+
+  useEffect(() => {
+    const clampToViewport = () => {
+      if (workbenchRef.current) {
+        const maxBottom = Math.max(130, workbenchRef.current.clientHeight - 210);
+        setBottomHeight((prev) => Math.min(maxBottom, Math.max(130, prev)));
+      }
+      if (window.innerWidth <= 900) {
+        setSidebarCollapsed(true);
+      }
+    };
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, []);
 
   // Dismiss context menu & breadcrumb dropdown on click outside
   useEffect(() => {
@@ -735,7 +772,8 @@ export default function OnlineCompilerPage() {
     e.preventDefault();
     const startX = e.clientX;
     const startW = sidebarWidth;
-    const onMove = (ev) => setSidebarWidth(Math.min(420, Math.max(190, startW + (ev.clientX - startX))));
+    const maxW = Math.min(420, Math.round(window.innerWidth * 0.4));
+    const onMove = (ev) => setSidebarWidth(Math.min(maxW, Math.max(170, startW + (ev.clientX - startX))));
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
@@ -748,13 +786,27 @@ export default function OnlineCompilerPage() {
     e.preventDefault();
     const startY = e.clientY;
     const startH = bottomHeight;
-    const onMove = (ev) => setBottomHeight(Math.min(460, Math.max(150, startH - (ev.clientY - startY))));
+    const workbenchH = workbenchRef.current?.clientHeight || window.innerHeight - 106;
+    const maxH = Math.max(140, workbenchH - 210);
+    const onMove = (ev) => {
+      setBottomCollapsed(false);
+      setBottomHeight(Math.min(maxH, Math.max(120, startH - (ev.clientY - startY))));
+    };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+  };
+
+  const handleActivityClick = (tabId) => {
+    if (activityTab === tabId && !sidebarCollapsed) {
+      setSidebarCollapsed(true);
+    } else {
+      setActivityTab(tabId);
+      setSidebarCollapsed(false);
+    }
   };
 
   const statusPillClass = !runResult
@@ -778,31 +830,43 @@ export default function OnlineCompilerPage() {
     : 'Runtime Error';
 
   const activeParts = activeFile.split('/');
+  const formattedTime =
+    runResult?.executionTimeMs != null ? `${(runResult.executionTimeMs / 1000).toFixed(3)}s` : '—';
+  const formattedMemory =
+    runResult?.memoryKb != null ? `${(runResult.memoryKb / 1024).toFixed(2)} MB` : 'N/A';
 
   return (
-    <div className="portal-layout">
+    <div className="portal-layout ide-portal-shell">
       {!isFullscreen && <Navbar />}
 
       <div className={`ide-page-wrap ${isFullscreen ? 'ide-fullscreen' : ''}`}>
-        {/* Toolbar Header */}
-        <header className="ide-header">
-          <div className="ide-header-left">
-            <div className="ide-brand-badge">&lt;/&gt;</div>
-            <div className="ide-title-block">
-              <h1>Online Compiler</h1>
-              <p>VS Code Light+ Environment • C (GCC 13.3.0) &amp; Java (OpenJDK 21)</p>
+        {/* Compact Single-Row IDE Command Toolbar */}
+        <header className="ide-toolbar" aria-label="Online Compiler Toolbar">
+          <div className="ide-toolbar-left">
+            <button
+              type="button"
+              className={`ide-btn ${!sidebarCollapsed ? 'active' : ''}`}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title="Toggle Explorer Sidebar (Ctrl+B)"
+              aria-label="Toggle Explorer Sidebar"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+              </svg>
+            </button>
+
+            <div className="ide-toolbar-brand" title={`Workspace: ${projectName} • Entry: ${entryFile}`}>
+              <span className="ide-toolbar-badge">&lt;/&gt;</span>
+              <span>Online Compiler</span>
             </div>
-            <div className="ide-launch-meta" title="Active Workspace & Entry Point">
-              <span>{projectName}</span>
-              <span>/</span>
-              <strong>{entryFile}</strong>
-            </div>
+
             <span className={`ide-autosave-pill ${modifiedFiles.length === 0 ? 'saved' : 'dirty'}`}>
               {modifiedFiles.length === 0 ? 'Saved' : `${modifiedFiles.length} unsaved`}
             </span>
           </div>
 
-          <div className="ide-header-actions">
+          <div className="ide-toolbar-actions">
             <select
               className="ide-lang-select"
               aria-label="Programming Language"
@@ -827,26 +891,43 @@ export default function OnlineCompilerPage() {
               ))}
             </select>
 
-            <button type="button" className="ide-btn" onClick={handleSaveCurrent} title="Save (Ctrl+S)">
-              Save
+            <span className="ide-toolbar-divider" aria-hidden="true" />
+
+            <button type="button" className="ide-btn" onClick={handleSaveCurrent} title="Save current file (Ctrl+S)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
+              <span>Save</span>
             </button>
-            <button type="button" className="ide-btn" onClick={handleSaveAll} title="Save All (Ctrl+Shift+S)">
-              Save All
+            <button type="button" className="ide-btn" onClick={handleSaveAll} title="Save all files (Ctrl+Shift+S)">
+              <span>Save All</span>
             </button>
             <button type="button" className="ide-btn" onClick={handleResetWorkspace} title="Reset starter workspace">
-              Reset
+              <span>Reset</span>
             </button>
+
+            <span className="ide-toolbar-divider" aria-hidden="true" />
 
             {isRunning ? (
               <button type="button" className="ide-btn ide-btn-stop" onClick={handleStop}>
-                Stop
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="1" />
+                </svg>
+                <span>Stop</span>
               </button>
             ) : (
               <button type="button" className="ide-btn ide-btn-run" onClick={handleRun} title="Compile & Run (Ctrl+Enter)">
-                <span>▶ Run</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <polygon points="5 3 19 12 5 21 5 3" />
+                </svg>
+                <span>Run</span>
                 <span className="ide-kbd">Ctrl+↵</span>
               </button>
             )}
+
+            <span className="ide-toolbar-divider" aria-hidden="true" />
 
             <button
               type="button"
@@ -854,7 +935,11 @@ export default function OnlineCompilerPage() {
               onClick={() => setSplitEditor((v) => !v)}
               title="Toggle Split Editor"
             >
-              Split
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <line x1="12" y1="3" x2="12" y2="21" />
+              </svg>
+              <span>Split</span>
             </button>
             <button
               type="button"
@@ -862,342 +947,516 @@ export default function OnlineCompilerPage() {
               onClick={triggerMonacoFind}
               title="Find & Replace (Ctrl+F / Ctrl+H)"
             >
-              Find
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>Find</span>
             </button>
             <button
               type="button"
-              className="ide-btn"
+              className={`ide-btn ${isFullscreen ? 'active' : ''}`}
               onClick={() => setIsFullscreen((v) => !v)}
-              title="Toggle Fullscreen"
+              title="Toggle Fullscreen (Esc to exit)"
             >
-              {isFullscreen ? 'Exit Full' : 'Fullscreen'}
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {isFullscreen ? (
+                  <>
+                    <polyline points="4 14 10 14 10 20" />
+                    <polyline points="20 10 14 10 14 4" />
+                    <line x1="14" y1="10" x2="21" y2="3" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </>
+                ) : (
+                  <>
+                    <polyline points="15 3 21 3 21 9" />
+                    <polyline points="9 21 3 21 3 15" />
+                    <line x1="21" y1="3" x2="14" y2="10" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </>
+                )}
+              </svg>
+              <span>{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
             </button>
           </div>
         </header>
 
-        {/* VS Code Light+ Workbench */}
-        <div className="ide-workbench">
+        {/* Full-Viewport IDE Workbench */}
+        <div className="ide-workbench" ref={workbenchRef}>
           <div className="ide-main-row">
-            {/* Activity Bar */}
+            {/* Left Activity Bar */}
             <nav className="ide-activity-bar" aria-label="IDE Activity Bar">
-              {[
-                { id: 'explorer', label: 'Explorer', icon: '📁' },
-                { id: 'search', label: 'Search', icon: '🔍' },
-                { id: 'scm', label: 'Source Control', icon: '⎇' },
-                { id: 'run', label: 'Run & Launch Config', icon: '▶' },
-                { id: 'settings', label: 'Editor Settings', icon: '⚙' },
-              ].map((item) => (
+              <div className="ide-activity-group">
                 <button
-                  key={item.id}
                   type="button"
-                  className={`ide-act-btn ${activityTab === item.id ? 'active' : ''}`}
-                  onClick={() => setActivityTab(item.id)}
-                  title={item.label}
-                  aria-label={item.label}
+                  className={`ide-act-btn ${!sidebarCollapsed && activityTab === 'explorer' ? 'active' : ''}`}
+                  onClick={() => handleActivityClick('explorer')}
+                  title="Explorer (Ctrl+B)"
+                  aria-label="Explorer"
                 >
-                  <span aria-hidden="true">{item.icon}</span>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+                    <polyline points="13 2 13 9 20 9" />
+                  </svg>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  className={`ide-act-btn ${!sidebarCollapsed && activityTab === 'search' ? 'active' : ''}`}
+                  onClick={() => handleActivityClick('search')}
+                  title="Search across workspace"
+                  aria-label="Search"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`ide-act-btn ${!sidebarCollapsed && activityTab === 'scm' ? 'active' : ''}`}
+                  onClick={() => handleActivityClick('scm')}
+                  title={`Modified Files (${modifiedFiles.length})`}
+                  aria-label="Source Control"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="6" y1="3" x2="6" y2="15" />
+                    <circle cx="18" cy="6" r="3" />
+                    <circle cx="6" cy="18" r="3" />
+                    <path d="M18 9a9 9 0 0 1-9 9" />
+                  </svg>
+                  {modifiedFiles.length > 0 && (
+                    <span className="ide-act-badge">{modifiedFiles.length}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={`ide-act-btn ${!sidebarCollapsed && activityTab === 'run' ? 'active' : ''}`}
+                  onClick={() => handleActivityClick('run')}
+                  title="Run & Launch Config"
+                  aria-label="Run & Launch Config"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <polygon points="5 3 19 12 5 21 5 3" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`ide-act-btn ${!sidebarCollapsed && activityTab === 'settings' ? 'active' : ''}`}
+                  onClick={() => handleActivityClick('settings')}
+                  title="Editor Settings"
+                  aria-label="Editor Settings"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="ide-activity-group">
+                <button
+                  type="button"
+                  className={`ide-act-btn ${!bottomCollapsed ? 'active' : ''}`}
+                  onClick={() => setBottomCollapsed((c) => !c)}
+                  title="Toggle Bottom Panel (Ctrl+J)"
+                  aria-label="Toggle Bottom Panel"
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                    <line x1="3" y1="15" x2="21" y2="15" />
+                  </svg>
+                </button>
+              </div>
             </nav>
 
-            {/* Left Sidebar Pane */}
-            <aside className="ide-sidebar-pane" style={{ width: sidebarWidth }}>
-              {activityTab === 'explorer' && (
-                <>
-                  <div className="ide-pane-header">
-                    <span>Explorer</span>
-                    <div className="ide-pane-actions">
-                      <button type="button" className="ide-icon-sm" onClick={() => handleCreateFile('')} title="New File">
-                        +
-                      </button>
-                      <button type="button" className="ide-icon-sm" onClick={handleCreateFolder} title="New Folder">
-                        📁
-                      </button>
-                    </div>
-                  </div>
-                  <div className="ide-tree">
-                    <div
-                      className={`ide-tree-row folder-row ${dragOverFolder === '' ? 'drag-over' : ''}`}
-                      style={{ fontSize: '0.75rem', color: '#475569' }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setDragOverFolder('');
-                      }}
-                      onDragLeave={() => setDragOverFolder(null)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        handleDropFileToFolder('');
-                      }}
-                      onClick={() => {
-                        const next = window.prompt('Rename project:', projectName);
-                        if (next && next.trim()) setProjectName(next.trim());
-                      }}
-                      title="Click to rename project or drop file here for root"
-                    >
-                      <span>▾ {projectName.toUpperCase()}</span>
-                    </div>
+            {/* Collapsible Left Sidebar Pane */}
+            {!sidebarCollapsed && (
+              <>
+                <aside className="ide-sidebar-pane" style={{ width: sidebarWidth }} aria-label="Workspace Sidebar">
+                  {activityTab === 'explorer' && (
+                    <>
+                      <div className="ide-pane-header">
+                        <span>Explorer</span>
+                        <div className="ide-pane-actions">
+                          <button type="button" className="ide-icon-sm" onClick={() => handleCreateFile('')} title="New File" aria-label="New File">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                              <polyline points="14 2 14 8 20 8" />
+                              <line x1="12" y1="18" x2="12" y2="12" />
+                              <line x1="9" y1="15" x2="15" y2="15" />
+                            </svg>
+                          </button>
+                          <button type="button" className="ide-icon-sm" onClick={handleCreateFolder} title="New Folder" aria-label="New Folder">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                              <line x1="12" y1="11" x2="12" y2="17" />
+                              <line x1="9" y1="14" x2="15" y2="14" />
+                            </svg>
+                          </button>
+                          <button type="button" className="ide-icon-sm" onClick={() => setSidebarCollapsed(true)} title="Collapse Sidebar (Ctrl+B)" aria-label="Collapse Sidebar">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <polyline points="15 18 9 12 15 6" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="ide-tree">
+                        <div
+                          className={`ide-tree-row folder-row ${dragOverFolder === '' ? 'drag-over' : ''}`}
+                          style={{ fontSize: '0.73rem', color: '#475569' }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            setDragOverFolder('');
+                          }}
+                          onDragLeave={() => setDragOverFolder(null)}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleDropFileToFolder('');
+                          }}
+                          onClick={() => {
+                            const next = window.prompt('Rename project:', projectName);
+                            if (next && next.trim()) setProjectName(next.trim());
+                          }}
+                          title="Click to rename project or drop file here for root"
+                        >
+                          <span className="ide-tree-name">▾ {projectName.toUpperCase()}</span>
+                        </div>
 
-                    {tree.folders.map((folder) => {
-                      const isExp = expandedFolders[folder] !== false;
-                      const folderFiles = tree.files.filter(
-                        (f) => f.path.startsWith(`${folder}/`) && !f.path.slice(folder.length + 1).includes('/')
-                      );
-                      return (
-                        <div key={folder}>
-                          <div
-                            className={`ide-tree-row folder-row ${dragOverFolder === folder ? 'drag-over' : ''}`}
-                            style={{ paddingLeft: 14 }}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setDragOverFolder(folder);
-                            }}
-                            onDragLeave={() => setDragOverFolder(null)}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              handleDropFileToFolder(folder);
-                            }}
-                            onClick={() => setExpandedFolders((prev) => ({ ...prev, [folder]: !isExp }))}
+                        {tree.folders.map((folder) => {
+                          const isExp = expandedFolders[folder] !== false;
+                          const folderFiles = tree.files.filter(
+                            (f) => f.path.startsWith(`${folder}/`) && !f.path.slice(folder.length + 1).includes('/')
+                          );
+                          return (
+                            <div key={folder}>
+                              <div
+                                className={`ide-tree-row folder-row ${dragOverFolder === folder ? 'drag-over' : ''}`}
+                                style={{ paddingLeft: 12 }}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  setDragOverFolder(folder);
+                                }}
+                                onDragLeave={() => setDragOverFolder(null)}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  handleDropFileToFolder(folder);
+                                }}
+                                onClick={() => setExpandedFolders((prev) => ({ ...prev, [folder]: !isExp }))}
+                              >
+                                <span aria-hidden="true" style={{ fontSize: '0.72rem', width: 10 }}>
+                                  {isExp ? '▾' : '▸'}
+                                </span>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="#F59E0B" stroke="#D97706" strokeWidth="1.4" aria-hidden="true">
+                                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                                </svg>
+                                <span className="ide-tree-name">{folder}</span>
+                                <span className="ide-tree-row-actions">
+                                  <button
+                                    type="button"
+                                    className="ide-tree-mini-btn"
+                                    title={`New file in ${folder}`}
+                                    aria-label={`New file in ${folder}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCreateFile(folder);
+                                    }}
+                                  >
+                                    +
+                                  </button>
+                                </span>
+                              </div>
+                              {isExp &&
+                                folderFiles.map((f) => {
+                                  const ext = getExt(f.path);
+                                  const isDirty = savedMap[f.path] !== f.content;
+                                  return (
+                                    <div
+                                      key={f.path}
+                                      draggable
+                                      onDragStart={() => setDraggedFile(f.path)}
+                                      className={`ide-tree-row ${activeFile === f.path ? 'active' : ''}`}
+                                      style={{ paddingLeft: 26 }}
+                                      onClick={() => openFile(f.path)}
+                                      onContextMenu={(e) => {
+                                        e.preventDefault();
+                                        setContextMenu({ x: e.clientX, y: e.clientY, path: f.path });
+                                      }}
+                                    >
+                                      <span className={`ide-file-badge ${ext}`}>{ext.toUpperCase()}</span>
+                                      <span className="ide-tree-name">{f.path.slice(folder.length + 1)}</span>
+                                      {isDirty && <span className="ide-dirty-dot" title="Unsaved changes" />}
+                                      <span className="ide-tree-row-actions">
+                                        <button
+                                          type="button"
+                                          className="ide-tree-mini-btn"
+                                          title={`Rename ${f.path}`}
+                                          aria-label={`Rename ${f.path}`}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleRenameFile(f.path);
+                                          }}
+                                        >
+                                          ✎
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="ide-tree-mini-btn danger"
+                                          title={`Delete ${f.path}`}
+                                          aria-label={`Delete ${f.path}`}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleDeleteFile(f.path);
+                                          }}
+                                        >
+                                          ×
+                                        </button>
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                            </div>
+                          );
+                        })}
+
+                        {tree.files
+                          .filter((f) => !f.path.includes('/'))
+                          .map((f) => {
+                            const ext = getExt(f.path);
+                            const isDirty = savedMap[f.path] !== f.content;
+                            return (
+                              <div
+                                key={f.path}
+                                draggable
+                                onDragStart={() => setDraggedFile(f.path)}
+                                className={`ide-tree-row ${activeFile === f.path ? 'active' : ''}`}
+                                style={{ paddingLeft: 12 }}
+                                onClick={() => openFile(f.path)}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  setContextMenu({ x: e.clientX, y: e.clientY, path: f.path });
+                                }}
+                              >
+                                <span className={`ide-file-badge ${ext}`}>{ext.toUpperCase()}</span>
+                                <span className="ide-tree-name">{f.path}</span>
+                                {isDirty && <span className="ide-dirty-dot" title="Unsaved changes" />}
+                                <span className="ide-tree-row-actions">
+                                  <button
+                                    type="button"
+                                    className="ide-tree-mini-btn"
+                                    title={`Rename ${f.path}`}
+                                    aria-label={`Rename ${f.path}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRenameFile(f.path);
+                                    }}
+                                  >
+                                    ✎
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ide-tree-mini-btn danger"
+                                    title={`Delete ${f.path}`}
+                                    aria-label={`Delete ${f.path}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteFile(f.path);
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </>
+                  )}
+
+                  {activityTab === 'search' && (
+                    <>
+                      <div className="ide-pane-header">
+                        <span>Search</span>
+                      </div>
+                      <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', flex: 1, minHeight: 0 }}>
+                        <input
+                          type="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search across workspace..."
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 5,
+                            border: '1px solid #CBD5E1',
+                            fontSize: '0.8rem',
+                          }}
+                        />
+                        {searchResults.map((m, idx) => (
+                          <button
+                            key={`${m.path}-${m.line}-${idx}`}
+                            type="button"
+                            className="ide-problem-item"
+                            onClick={() => jumpToProblem({ file: m.path, line: m.line, column: 1 })}
                           >
-                            <span>{isExp ? '▾' : '▸'} 📁 {folder}</span>
-                          </div>
-                          {isExp &&
-                            folderFiles.map((f) => {
-                              const ext = getExt(f.path);
-                              const isDirty = savedMap[f.path] !== f.content;
-                              return (
-                                <div
-                                  key={f.path}
-                                  draggable
-                                  onDragStart={() => setDraggedFile(f.path)}
-                                  className={`ide-tree-row ${activeFile === f.path ? 'active' : ''}`}
-                                  style={{ paddingLeft: 28 }}
-                                  onClick={() => openFile(f.path)}
-                                  onContextMenu={(e) => {
-                                    e.preventDefault();
-                                    setContextMenu({ x: e.clientX, y: e.clientY, path: f.path });
-                                  }}
-                                >
-                                  <span className={`ide-file-badge ${ext}`}>{ext.toUpperCase()}</span>
-                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {f.path.slice(folder.length + 1)}
-                                  </span>
-                                  {isDirty && <span className="ide-dirty-dot" title="Unsaved changes" />}
-                                </div>
-                              );
-                            })}
-                        </div>
-                      );
-                    })}
-
-                    {tree.files
-                      .filter((f) => !f.path.includes('/'))
-                      .map((f) => {
-                        const ext = getExt(f.path);
-                        const isDirty = savedMap[f.path] !== f.content;
-                        return (
-                          <div
-                            key={f.path}
-                            draggable
-                            onDragStart={() => setDraggedFile(f.path)}
-                            className={`ide-tree-row ${activeFile === f.path ? 'active' : ''}`}
-                            style={{ paddingLeft: 14 }}
-                            onClick={() => openFile(f.path)}
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              setContextMenu({ x: e.clientX, y: e.clientY, path: f.path });
-                            }}
-                          >
-                            <span className={`ide-file-badge ${ext}`}>{ext.toUpperCase()}</span>
-                            <span>{f.path}</span>
-                            {isDirty && <span className="ide-dirty-dot" title="Unsaved changes" />}
-                          </div>
-                        );
-                      })}
-                  </div>
-                </>
-              )}
-
-              {activityTab === 'search' && (
-                <>
-                  <div className="ide-pane-header">
-                    <span>Search</span>
-                  </div>
-                  <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search across workspace..."
-                      style={{
-                        padding: '6px 8px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        fontSize: '0.8rem',
-                      }}
-                    />
-                    {searchResults.map((m, idx) => (
-                      <button
-                        key={`${m.path}-${m.line}-${idx}`}
-                        type="button"
-                        className="ide-problem-item"
-                        onClick={() => jumpToProblem({ file: m.path, line: m.line, column: 1 })}
-                      >
-                        <div style={{ overflow: 'hidden' }}>
-                          <div style={{ fontWeight: 600, color: '#2563EB', fontSize: '0.75rem' }}>
-                            {m.path}:{m.line}
-                          </div>
-                          <div style={{ color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {m.text}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                    {searchQuery && searchResults.length === 0 && (
-                      <span style={{ fontSize: '0.78rem', color: '#64748B' }}>No matches found.</span>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {activityTab === 'scm' && (
-                <>
-                  <div className="ide-pane-header">
-                    <span>Modified ({modifiedFiles.length})</span>
-                    {modifiedFiles.length > 0 && (
-                      <button type="button" className="ide-icon-sm" onClick={handleSaveAll} title="Save All">
-                        ✓
-                      </button>
-                    )}
-                  </div>
-                  <div className="ide-tree" style={{ padding: 8 }}>
-                    {modifiedFiles.length === 0 ? (
-                      <p style={{ fontSize: '0.78rem', color: '#64748B', margin: 4 }}>All files saved.</p>
-                    ) : (
-                      modifiedFiles.map((f) => (
-                        <div key={f.path} className="ide-tree-row" onClick={() => openFile(f.path)}>
-                          <span style={{ color: '#D97706', fontWeight: 700 }}>M</span>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.path}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-
-              {activityTab === 'run' && (
-                <>
-                  <div className="ide-pane-header">
-                    <span>Launch Config</span>
-                  </div>
-                  <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.8rem' }}>
-                    <label style={{ fontWeight: 600, color: '#334155' }}>
-                      Compiler
-                      <select
-                        value={language}
-                        onChange={(e) => handleLanguageChange(e.target.value)}
-                        style={{ width: '100%', marginTop: 4, padding: '6px 8px', borderRadius: 6, border: '1px solid #CBD5E1' }}
-                      >
-                        <option value="c">C (GCC 13.3.0)</option>
-                        <option value="java">Java (OpenJDK 21)</option>
-                      </select>
-                    </label>
-                    <label style={{ fontWeight: 600, color: '#334155' }}>
-                      Entry File
-                      <select
-                        value={entryFile}
-                        onChange={(e) => setEntryFile(e.target.value)}
-                        style={{ width: '100%', marginTop: 4, padding: '6px 8px', borderRadius: 6, border: '1px solid #CBD5E1' }}
-                      >
-                        {entryCandidates.map((f) => (
-                          <option key={f.path} value={f.path}>
-                            {f.path}
-                          </option>
+                            <div style={{ overflow: 'hidden' }}>
+                              <div style={{ fontWeight: 600, color: '#2563EB', fontSize: '0.75rem' }}>
+                                {m.path}:{m.line}
+                              </div>
+                              <div style={{ color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {m.text}
+                              </div>
+                            </div>
+                          </button>
                         ))}
-                      </select>
-                    </label>
-                    <button type="button" className="ide-btn ide-btn-run" onClick={handleRun} disabled={isRunning}>
-                      {isRunning ? 'Running...' : 'Compile & Run'}
-                    </button>
-                  </div>
-                </>
-              )}
+                        {searchQuery && searchResults.length === 0 && (
+                          <span style={{ fontSize: '0.78rem', color: '#64748B' }}>No matches found.</span>
+                        )}
+                      </div>
+                    </>
+                  )}
 
-              {activityTab === 'settings' && (
-                <>
-                  <div className="ide-pane-header">
-                    <span>Settings</span>
-                  </div>
-                  <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.8rem' }}>
-                    <label>
-                      Font Size: {editorSettings.fontSize}px
-                      <input
-                        type="range"
-                        min="13"
-                        max="18"
-                        step="0.5"
-                        value={editorSettings.fontSize}
-                        onChange={(e) =>
-                          setEditorSettings((s) => ({ ...s, fontSize: Number(e.target.value) }))
-                        }
-                        style={{ width: '100%' }}
-                      />
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={editorSettings.minimap}
-                        onChange={(e) => setEditorSettings((s) => ({ ...s, minimap: e.target.checked }))}
-                      />
-                      Show Minimap
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={editorSettings.wordWrap === 'on'}
-                        onChange={(e) =>
-                          setEditorSettings((s) => ({ ...s, wordWrap: e.target.checked ? 'on' : 'off' }))
-                        }
-                      />
-                      Word Wrap
-                    </label>
-                  </div>
-                </>
-              )}
-            </aside>
+                  {activityTab === 'scm' && (
+                    <>
+                      <div className="ide-pane-header">
+                        <span>Modified ({modifiedFiles.length})</span>
+                        {modifiedFiles.length > 0 && (
+                          <button type="button" className="ide-icon-sm" onClick={handleSaveAll} title="Save All">
+                            ✓
+                          </button>
+                        )}
+                      </div>
+                      <div className="ide-tree" style={{ padding: 8 }}>
+                        {modifiedFiles.length === 0 ? (
+                          <p style={{ fontSize: '0.78rem', color: '#64748B', margin: 4 }}>All files saved.</p>
+                        ) : (
+                          modifiedFiles.map((f) => (
+                            <div key={f.path} className="ide-tree-row" onClick={() => openFile(f.path)}>
+                              <span style={{ color: '#D97706', fontWeight: 700 }}>M</span>
+                              <span className="ide-tree-name">{f.path}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
 
-            <div className="ide-resizer-v" onMouseDown={startSidebarResize} />
+                  {activityTab === 'run' && (
+                    <>
+                      <div className="ide-pane-header">
+                        <span>Launch Config</span>
+                      </div>
+                      <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.8rem', overflowY: 'auto' }}>
+                        <label style={{ fontWeight: 600, color: '#334155' }}>
+                          Compiler
+                          <select
+                            value={language}
+                            onChange={(e) => handleLanguageChange(e.target.value)}
+                            style={{ width: '100%', marginTop: 4, padding: '6px 8px', borderRadius: 5, border: '1px solid #CBD5E1' }}
+                          >
+                            <option value="c">C (GCC 13.3.0)</option>
+                            <option value="java">Java (OpenJDK 21)</option>
+                          </select>
+                        </label>
+                        <label style={{ fontWeight: 600, color: '#334155' }}>
+                          Entry File
+                          <select
+                            value={entryFile}
+                            onChange={(e) => setEntryFile(e.target.value)}
+                            style={{ width: '100%', marginTop: 4, padding: '6px 8px', borderRadius: 5, border: '1px solid #CBD5E1' }}
+                          >
+                            {entryCandidates.map((f) => (
+                              <option key={f.path} value={f.path}>
+                                {f.path}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button type="button" className="ide-btn ide-btn-run" onClick={handleRun} disabled={isRunning}>
+                          {isRunning ? 'Running...' : 'Compile & Run'}
+                        </button>
+                      </div>
+                    </>
+                  )}
 
-            {/* Center Editor & Bottom Panel */}
+                  {activityTab === 'settings' && (
+                    <>
+                      <div className="ide-pane-header">
+                        <span>Settings</span>
+                      </div>
+                      <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.8rem', overflowY: 'auto' }}>
+                        <label>
+                          Font Size: {editorSettings.fontSize}px
+                          <input
+                            type="range"
+                            min="13"
+                            max="18"
+                            step="0.5"
+                            value={editorSettings.fontSize}
+                            onChange={(e) =>
+                              setEditorSettings((s) => ({ ...s, fontSize: Number(e.target.value) }))
+                            }
+                            style={{ width: '100%' }}
+                          />
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input
+                            type="checkbox"
+                            checked={editorSettings.minimap}
+                            onChange={(e) => setEditorSettings((s) => ({ ...s, minimap: e.target.checked }))}
+                          />
+                          Show Minimap
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <input
+                            type="checkbox"
+                            checked={editorSettings.wordWrap === 'on'}
+                            onChange={(e) =>
+                              setEditorSettings((s) => ({ ...s, wordWrap: e.target.checked ? 'on' : 'off' }))
+                            }
+                          />
+                          Word Wrap
+                        </label>
+                      </div>
+                    </>
+                  )}
+                </aside>
+
+                <div className="ide-resizer-v" onMouseDown={startSidebarResize} title="Drag to resize sidebar" />
+              </>
+            )}
+
+            {/* Center Column: Tabs + Breadcrumb + Monaco Editor + Resizer + Bottom Panel */}
             <div className="ide-center-col">
               {/* Editor Tabs */}
-              <div className="ide-tabs-bar" role="tablist">
-                {openTabs.map((path) => {
-                  const f = files.find((item) => item.path === path);
-                  if (!f) return null;
-                  const ext = getExt(path);
-                  const isDirty = savedMap[path] !== f.content;
-                  return (
-                    <div
-                      key={path}
-                      role="tab"
-                      aria-selected={activeFile === path}
-                      className={`ide-tab ${activeFile === path ? 'active' : ''}`}
-                      onClick={() => openFile(path)}
-                    >
-                      <span className={`ide-file-badge ${ext}`}>{ext.toUpperCase()}</span>
-                      <span>{path.split('/').pop()}</span>
-                      {isDirty && <span className="ide-dirty-dot" />}
-                      <button
-                        type="button"
-                        className="ide-tab-close"
-                        onClick={(e) => closeTab(path, e)}
-                        aria-label={`Close ${path}`}
+              <div className="ide-tabs-row">
+                <div className="ide-tabs-bar" role="tablist">
+                  {openTabs.map((path) => {
+                    const f = files.find((item) => item.path === path);
+                    if (!f) return null;
+                    const ext = getExt(path);
+                    const isDirty = savedMap[path] !== f.content;
+                    return (
+                      <div
+                        key={path}
+                        role="tab"
+                        aria-selected={activeFile === path}
+                        className={`ide-tab ${activeFile === path ? 'active' : ''}`}
+                        onClick={() => openFile(path)}
                       >
-                        ×
-                      </button>
-                    </div>
-                  );
-                })}
+                        <span className={`ide-file-badge ${ext}`}>{ext.toUpperCase()}</span>
+                        <span>{path.split('/').pop()}</span>
+                        {isDirty && <span className="ide-dirty-dot" />}
+                        <button
+                          type="button"
+                          className="ide-tab-close"
+                          onClick={(e) => closeTab(path, e)}
+                          aria-label={`Close ${path}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Clickable Breadcrumbs */}
@@ -1236,6 +1495,10 @@ export default function OnlineCompilerPage() {
                   })}
                 </div>
 
+                <span className="ide-crumb-right">
+                  {getMonacoLang(activeFile).toUpperCase()}
+                </span>
+
                 {crumbMenuFolder !== null && (
                   <div className="ide-crumb-dropdown" onClick={(e) => e.stopPropagation()}>
                     {files
@@ -1253,48 +1516,50 @@ export default function OnlineCompilerPage() {
                 )}
               </div>
 
-              {/* Primary + Split Monaco Editor */}
+              {/* Primary + Optional Split Monaco Editor */}
               <div className="ide-editors-split">
                 <div className="ide-editor-host">
-                  <Editor
-                    height="100%"
-                    theme="vs"
-                    path={activeFile}
-                    language={getMonacoLang(activeFile)}
-                    value={currentFileObj?.content ?? ''}
-                    onChange={(val) => handleCodeChange(activeFile, val)}
-                    onMount={(editor, monaco) => {
-                      editorRef.current = editor;
-                      monacoRef.current = monaco;
-                      editor.onDidChangeCursorPosition((ev) => {
-                        setCursorPos({ line: ev.position.lineNumber, column: ev.position.column });
-                      });
-                      editor.onDidPaste(() => {
-                        trackerRef.current?.enqueue('PASTE_METADATA', activeFileRef.current, language);
-                      });
-                    }}
-                    options={{
-                      fontSize: editorSettings.fontSize,
-                      lineHeight: 22,
-                      tabSize: editorSettings.tabSize,
-                      insertSpaces: true,
-                      minimap: {
-                        enabled: editorSettings.minimap,
-                        scale: 1,
-                        maxColumn: 80,
-                        renderCharacters: false,
-                      },
-                      renderLineHighlight: 'all',
-                      wordWrap: editorSettings.wordWrap,
-                      automaticLayout: true,
-                      scrollBeyondLastLine: false,
-                      lineNumbers: 'on',
-                      folding: true,
-                      matchBrackets: 'always',
-                      autoIndent: 'full',
-                      smoothScrolling: true,
-                    }}
-                  />
+                  <div className="ide-editor-mount">
+                    <Editor
+                      height="100%"
+                      theme="vs"
+                      path={activeFile}
+                      language={getMonacoLang(activeFile)}
+                      value={currentFileObj?.content ?? ''}
+                      onChange={(val) => handleCodeChange(activeFile, val)}
+                      onMount={(editor, monaco) => {
+                        editorRef.current = editor;
+                        monacoRef.current = monaco;
+                        editor.onDidChangeCursorPosition((ev) => {
+                          setCursorPos({ line: ev.position.lineNumber, column: ev.position.column });
+                        });
+                        editor.onDidPaste(() => {
+                          trackerRef.current?.enqueue('PASTE_METADATA', activeFileRef.current, language);
+                        });
+                      }}
+                      options={{
+                        fontSize: editorSettings.fontSize,
+                        lineHeight: 22,
+                        tabSize: editorSettings.tabSize,
+                        insertSpaces: true,
+                        minimap: {
+                          enabled: editorSettings.minimap,
+                          scale: 1,
+                          maxColumn: 80,
+                          renderCharacters: false,
+                        },
+                        renderLineHighlight: 'all',
+                        wordWrap: editorSettings.wordWrap,
+                        automaticLayout: true,
+                        scrollBeyondLastLine: false,
+                        lineNumbers: 'on',
+                        folding: true,
+                        matchBrackets: 'always',
+                        autoIndent: 'full',
+                        smoothScrolling: true,
+                      }}
+                    />
+                  </div>
                 </div>
 
                 {splitEditor && (
@@ -1303,7 +1568,7 @@ export default function OnlineCompilerPage() {
                       <select
                         value={secondaryFile}
                         onChange={(e) => setSecondaryFile(e.target.value)}
-                        style={{ border: '1px solid #CBD5E1', borderRadius: 4, padding: '2px 6px', fontSize: '0.75rem' }}
+                        style={{ border: '1px solid #CBD5E1', borderRadius: 4, padding: '1px 6px', fontSize: '0.74rem' }}
                       >
                         {files.map((f) => (
                           <option key={f.path} value={f.path}>
@@ -1320,7 +1585,7 @@ export default function OnlineCompilerPage() {
                         ×
                       </button>
                     </div>
-                    <div style={{ flex: 1 }}>
+                    <div className="ide-editor-mount">
                       <Editor
                         height="100%"
                         theme="vs"
@@ -1343,12 +1608,12 @@ export default function OnlineCompilerPage() {
                 )}
               </div>
 
-              <div className="ide-resizer-h" onMouseDown={startBottomResize} />
+              <div className="ide-resizer-h" onMouseDown={startBottomResize} title="Drag to resize bottom panel" />
 
-              {/* Bottom Panel (~30% workspace height) */}
+              {/* Resizable Bottom Panel with Integrated Compact Execution Telemetry */}
               <section
                 className="ide-bottom-panel"
-                style={{ height: bottomCollapsed ? 35 : bottomHeight }}
+                style={{ height: bottomCollapsed ? 32 : bottomHeight }}
                 aria-label="Compiler Output Panel"
               >
                 <div className="ide-panel-tabs">
@@ -1398,32 +1663,66 @@ export default function OnlineCompilerPage() {
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div className="ide-panel-right-tools">
+                    {!metricsCollapsed && (
+                      <div className="ide-telemetry-inline" aria-label="Execution Metrics">
+                        <span className={`ide-telemetry-status ${statusPillClass}`}>
+                          {statusLabel}
+                        </span>
+                        <span className="ide-telemetry-item">
+                          Time <strong>{formattedTime}</strong>
+                        </span>
+                        <span className="ide-telemetry-item hide-md">
+                          Mem <strong>{formattedMemory}</strong>
+                        </span>
+                        <span className="ide-telemetry-item">
+                          Exit <strong>{runResult?.exitCode != null ? runResult.exitCode : '—'}</strong>
+                        </span>
+                        <span className="ide-telemetry-item hide-md">
+                          Last <strong>{lastRunAt || '—'}</strong>
+                        </span>
+                      </div>
+                    )}
+
                     {bottomTab === 'terminal' && !bottomCollapsed && (
                       <button
                         type="button"
                         className="ide-icon-sm"
                         onClick={() => updateActiveTerminal({ result: null, error: '' })}
-                        title="Clear Terminal"
+                        title="Clear Terminal Output"
+                        aria-label="Clear Terminal Output"
                       >
-                        🗑
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                        </svg>
                       </button>
                     )}
                     <button
                       type="button"
-                      className="ide-icon-sm"
+                      className={`ide-icon-sm ${!metricsCollapsed ? 'active' : ''}`}
                       onClick={() => setMetricsCollapsed((c) => !c)}
-                      title={metricsCollapsed ? 'Show Execution Metrics' : 'Hide Execution Metrics'}
+                      title={metricsCollapsed ? 'Show Execution Info' : 'Hide Execution Info'}
+                      aria-label={metricsCollapsed ? 'Show Execution Info' : 'Hide Execution Info'}
                     >
-                      📊
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <line x1="18" y1="20" x2="18" y2="10" />
+                        <line x1="12" y1="20" x2="12" y2="4" />
+                        <line x1="6" y1="20" x2="6" y2="14" />
+                      </svg>
                     </button>
                     <button
                       type="button"
                       className="ide-icon-sm"
                       onClick={() => setBottomCollapsed((c) => !c)}
-                      title={bottomCollapsed ? 'Expand Panel' : 'Collapse Panel'}
+                      title={bottomCollapsed ? 'Expand Panel (Ctrl+J)' : 'Collapse Panel (Ctrl+J)'}
+                      aria-label={bottomCollapsed ? 'Expand Panel' : 'Collapse Panel'}
                     >
-                      {bottomCollapsed ? '▴' : '▾'}
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {bottomCollapsed ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+                      </svg>
                     </button>
                   </div>
                 </div>
@@ -1432,69 +1731,82 @@ export default function OnlineCompilerPage() {
                   <div className="ide-panel-body">
                     <div className="ide-panel-content">
                       {bottomTab === 'terminal' && (
-                        <>
-                          <div className="ide-term-subtabs">
-                            {terminals.map((t) => (
-                              <button
-                                key={t.id}
-                                type="button"
-                                className={`ide-term-pill ${t.id === activeTermId ? 'active' : ''}`}
-                                onClick={() => setActiveTermId(t.id)}
-                              >
-                                {t.name}
+                        <div className="ide-terminal-split">
+                          <div className="ide-terminal-pane-left">
+                            <div className="ide-term-subtabs">
+                              {terminals.map((t) => (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  className={`ide-term-pill ${t.id === activeTermId ? 'active' : ''}`}
+                                  onClick={() => setActiveTermId(t.id)}
+                                >
+                                  {t.name}
+                                </button>
+                              ))}
+                              <button type="button" className="ide-term-pill" onClick={addTerminalTab} title="New Terminal Tab">
+                                +
                               </button>
-                            ))}
-                            <button type="button" className="ide-term-pill" onClick={addTerminalTab} title="New Terminal Tab">
-                              +
-                            </button>
-                          </div>
-
-                          <div className="ide-stdin-row">
-                            <label htmlFor="ide-stdin-box">Standard Input (stdin)</label>
-                            <textarea
-                              id="ide-stdin-box"
-                              className="ide-stdin-input"
-                              value={stdin}
-                              onChange={(e) => setStdin(e.target.value)}
-                              placeholder="Enter input passed to scanf / Scanner(System.in)..."
-                            />
-                          </div>
-
-                          {isRunning && <p>Compiling and running {entryFile} ({language.toUpperCase()})...</p>}
-                          {runError && (
-                            <div className="ide-stream-block err">
-                              <div className="ide-stream-label">System / Error</div>
-                              <pre className="ide-terminal-pre ide-terminal-err">{runError}</pre>
                             </div>
-                          )}
-                          {runResult && (
-                            <>
-                              {runResult.status === 'SUCCESS' && (
-                                <div className="ide-terminal-ok" style={{ marginBottom: 6 }}>
-                                  ✓ Compilation &amp; Execution Succeeded ({entryFile})
-                                </div>
-                              )}
-                              {runResult.stdout && (
-                                <div className="ide-stream-block">
-                                  <div className="ide-stream-label">stdout</div>
-                                  <pre className="ide-terminal-pre">{runResult.stdout}</pre>
-                                </div>
-                              )}
-                              {runResult.stderr && (
-                                <div className="ide-stream-block err">
-                                  <div className="ide-stream-label">stderr</div>
-                                  <pre className="ide-terminal-pre ide-terminal-err">{runResult.stderr}</pre>
-                                </div>
-                              )}
-                              {runResult.status === 'COMPILATION_ERROR' && runResult.compilerOutput && (
-                                <div className="ide-stream-block err">
-                                  <div className="ide-stream-label">Compiler Diagnostics</div>
-                                  <pre className="ide-terminal-pre ide-terminal-err">{runResult.compilerOutput}</pre>
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </>
+
+                            <div className="ide-stdin-row">
+                              <label htmlFor="ide-stdin-box">Standard Input (stdin)</label>
+                              <textarea
+                                id="ide-stdin-box"
+                                className="ide-stdin-input"
+                                value={stdin}
+                                onChange={(e) => setStdin(e.target.value)}
+                                placeholder="Enter input passed to scanf / Scanner(System.in)..."
+                              />
+                            </div>
+                          </div>
+
+                          <div className="ide-terminal-pane-right">
+                            {isRunning && (
+                              <div className="ide-terminal-empty">
+                                Compiling and running <strong>{entryFile}</strong> ({language.toUpperCase()})...
+                              </div>
+                            )}
+                            {runError && (
+                              <div className="ide-stream-block err">
+                                <div className="ide-stream-label">System / Error</div>
+                                <pre className="ide-terminal-pre ide-terminal-err">{runError}</pre>
+                              </div>
+                            )}
+                            {runResult && (
+                              <>
+                                {runResult.status === 'SUCCESS' && (
+                                  <div className="ide-terminal-ok">
+                                    ✓ Compilation &amp; Execution Succeeded ({entryFile})
+                                  </div>
+                                )}
+                                {runResult.stdout && (
+                                  <div className="ide-stream-block">
+                                    <div className="ide-stream-label">stdout</div>
+                                    <pre className="ide-terminal-pre">{runResult.stdout}</pre>
+                                  </div>
+                                )}
+                                {runResult.stderr && (
+                                  <div className="ide-stream-block err">
+                                    <div className="ide-stream-label">stderr</div>
+                                    <pre className="ide-terminal-pre ide-terminal-err">{runResult.stderr}</pre>
+                                  </div>
+                                )}
+                                {runResult.status === 'COMPILATION_ERROR' && runResult.compilerOutput && (
+                                  <div className="ide-stream-block err">
+                                    <div className="ide-stream-label">Compiler Diagnostics</div>
+                                    <pre className="ide-terminal-pre ide-terminal-err">{runResult.compilerOutput}</pre>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            {!isRunning && !runError && !runResult && (
+                              <div className="ide-terminal-empty">
+                                Ready — press <strong>Run</strong> (<code>Ctrl+Enter</code>) to compile and execute <code>{entryFile}</code>.
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       )}
 
                       {bottomTab === 'problems' && (
@@ -1526,77 +1838,52 @@ export default function OnlineCompilerPage() {
                       )}
 
                       {bottomTab === 'status' && (
-                        <div style={{ fontFamily: 'var(--font-family)', fontSize: '0.82rem' }}>
-                          {runResult && (
-                            <div style={{ marginBottom: 12 }}>
-                              <strong>Latest Run:</strong> {runResult.status} ({runResult.errorCategory || 'None'}) •
-                              Timed Out: {runResult.timedOut ? 'Yes' : 'No'} • Output Truncated:{' '}
-                              {runResult.outputTruncated ? 'Yes' : 'No'}
-                            </div>
-                          )}
-                          <strong>Run History ({runHistory.length})</strong>
-                          {runHistory.length === 0 ? (
-                            <p style={{ color: '#64748B' }}>No runs recorded yet.</p>
-                          ) : (
-                            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                              {runHistory.map((h) => (
-                                <div
-                                  key={h.id}
-                                  style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    padding: '4px 8px',
-                                    background: '#F8FAFC',
-                                    border: '1px solid #E2E8F0',
-                                    borderRadius: 5,
-                                  }}
-                                >
-                                  <span>
-                                    {h.time} — <strong>{h.entryFile}</strong> ({h.language.toUpperCase()})
-                                  </span>
-                                  <span>
-                                    {h.status} • {h.executionTimeMs != null ? `${(h.executionTimeMs / 1000).toFixed(3)}s` : '—'} • exit {h.exitCode}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                        <div style={{ fontFamily: 'var(--font-family)', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '6px 10px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 5 }}>
+                            <span>Status: <strong>{statusLabel}</strong></span>
+                            <span>Time: <strong>{formattedTime}</strong></span>
+                            <span>Memory: <strong>{formattedMemory}</strong></span>
+                            <span>Exit Code: <strong>{runResult?.exitCode != null ? runResult.exitCode : '—'}</strong></span>
+                            <span>Last Run: <strong>{lastRunAt || '—'}</strong></span>
+                            {runResult && (
+                              <span>
+                                Timed Out: <strong>{runResult.timedOut ? 'Yes' : 'No'}</strong> · Output Truncated:{' '}
+                                <strong>{runResult.outputTruncated ? 'Yes' : 'No'}</strong>
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <strong>Run History ({runHistory.length})</strong>
+                            {runHistory.length === 0 ? (
+                              <p style={{ color: '#64748B', margin: '4px 0 0' }}>No runs recorded yet.</p>
+                            ) : (
+                              <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                {runHistory.map((h) => (
+                                  <div
+                                    key={h.id}
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      padding: '4px 8px',
+                                      background: '#F8FAFC',
+                                      border: '1px solid #E2E8F0',
+                                      borderRadius: 4,
+                                    }}
+                                  >
+                                    <span>
+                                      {h.time} — <strong>{h.entryFile}</strong> ({h.language.toUpperCase()})
+                                    </span>
+                                    <span>
+                                      {h.status} • {h.executionTimeMs != null ? `${(h.executionTimeMs / 1000).toFixed(3)}s` : '—'} • exit {h.exitCode}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
-
-                    {/* Collapsible Execution Metrics Card */}
-                    {!metricsCollapsed && (
-                      <aside className="ide-status-card" aria-label="Execution Metrics">
-                        <div className={`ide-status-pill ${statusPillClass}`}>
-                          <span>{statusLabel}</span>
-                        </div>
-                        <div className="ide-metric-row">
-                          <span>Time</span>
-                          <strong>
-                            {runResult?.executionTimeMs != null
-                              ? `${(runResult.executionTimeMs / 1000).toFixed(3)} s`
-                              : '—'}
-                          </strong>
-                        </div>
-                        <div className="ide-metric-row">
-                          <span>Memory</span>
-                          <strong>
-                            {runResult?.memoryKb != null
-                              ? `${(runResult.memoryKb / 1024).toFixed(2)} MB`
-                              : 'Unavailable'}
-                          </strong>
-                        </div>
-                        <div className="ide-metric-row">
-                          <span>Exit Code</span>
-                          <strong>{runResult?.exitCode != null ? runResult.exitCode : '—'}</strong>
-                        </div>
-                        <div className="ide-metric-row">
-                          <span>Last Run</span>
-                          <strong>{lastRunAt || '—'}</strong>
-                        </div>
-                      </aside>
-                    )}
                   </div>
                 )}
               </section>
@@ -1608,12 +1895,31 @@ export default function OnlineCompilerPage() {
             <div className="ide-status-group">
               <span>{projectName}</span>
               <span>{language === 'c' ? 'C (GCC 13.3.0)' : 'Java (OpenJDK 21)'}</span>
-              <span>Entry: {entryFile}</span>
-              <span>
+              <span className="hide-sm">Entry: {entryFile}</span>
+              <button
+                type="button"
+                className="ide-status-btn"
+                onClick={() => {
+                  setBottomTab('problems');
+                  setBottomCollapsed(false);
+                }}
+              >
                 {runResult?.problems?.length ? `${runResult.problems.length} problem(s)` : 'No issues'}
-              </span>
+              </button>
+              {runResult && (
+                <button
+                  type="button"
+                  className="ide-status-btn"
+                  onClick={() => {
+                    setBottomTab('status');
+                    setBottomCollapsed(false);
+                  }}
+                >
+                  {formattedTime} · Exit {runResult.exitCode ?? '—'}
+                </button>
+              )}
             </div>
-            <div className="ide-status-group">
+            <div className="ide-status-group hide-sm">
               <span>Ln {cursorPos.line}, Col {cursorPos.column}</span>
               <span>Spaces: {editorSettings.tabSize}</span>
               <span>UTF-8</span>
