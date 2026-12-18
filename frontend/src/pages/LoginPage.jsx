@@ -13,8 +13,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      title="Sign in to your account"
-      description="Enter your institutional credentials to continue"
+      title="Sign in"
       footerText="Don't have an account?"
       footerLinkText="Register here"
       footerLinkTo="/register"

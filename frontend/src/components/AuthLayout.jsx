@@ -18,13 +18,12 @@ export default function AuthLayout({
       <div className="auth-card-wrapper">
         {/* Brand Header */}
         <header className="auth-header">
-          <Link to="/login" className="auth-brand" aria-label="AuthPortal Home">
+          <Link to="/login" className="auth-brand" aria-label="RGUKT Lab Portal Home">
             <div className="auth-logo-icon" aria-hidden="true">
-              AP
+              RL
             </div>
-            <span className="auth-brand-name">AuthPortal</span>
+            <span className="auth-brand-name">RGUKT Lab Portal</span>
           </Link>
-          <p className="auth-subtitle">RGUKT Nuzvid Institutional Gateway</p>
         </header>
 
         {/* Authentication Card */}

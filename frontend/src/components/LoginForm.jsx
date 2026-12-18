@@ -103,13 +103,13 @@ export default function LoginForm() {
       )}
 
       <InputField
-        label="Institutional Email"
+        label="Email"
         id="login-email"
         name="email"
         type="email"
         value={formData.email}
         onChange={handleChange}
-        placeholder="e.g., n260001@rguktn.ac.in or r260001@rguktrkv.ac.in"
+        placeholder="Enter your email"
         helperText=""
         error={errors.email}
         required

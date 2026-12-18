@@ -74,6 +74,11 @@
   margin-bottom: 0.25rem;
 }
 
+.auth-card-title + .auth-form,
+.auth-card-title + .alert {
+  margin-top: 1.25rem;
+}
+
 .auth-card-desc {
   font-size: 0.875rem;
   color: var(--color-text-muted);
