@@ -238,88 +238,53 @@ function LabWorkspacePage({ lab, weeksResult }) {
       )}
     >
       <Resource result={weeksResult} loadingText={`Loading ${lab.name} assignments…`}>
-        {(weeks) => {
-          const total = weeks.length;
-          const completed = weeks.filter((w) => Boolean(w.submitted)).length;
-          const pending = Math.max(0, total - completed);
-          const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-          return (
-            <div className="student-academics-stack">
-              {/* Lab Overall Progress & Stats */}
-              <section className="student-workspace-overview" aria-label="Lab progress overview">
-                <div className="student-workspace-progress">
-                  <div className="student-progress-label-row" style={{ marginBottom: '0.4rem' }}>
-                    <span>Overall Progress</span>
-                    <strong>{progress}%</strong>
-                  </div>
-                  <div className="student-progress-track" aria-hidden="true">
-                    <div className="student-progress-fill" style={{ width: `${progress}%` }} />
-                  </div>
-                </div>
-
-                <div className="student-workspace-stats">
-                  <div className="student-workspace-stat">
-                    <span>Assigned Weeks</span>
-                    <strong>{total}</strong>
-                  </div>
-                  <div className="student-workspace-stat">
-                    <span>Completed</span>
-                    <strong>{completed}</strong>
-                  </div>
-                  <div className="student-workspace-stat">
-                    <span>Pending</span>
-                    <strong>{pending}</strong>
-                  </div>
-                </div>
-              </section>
-
-              {!total ? (
-                <Panel>
-                  <p className="academic-state">No weekly assignments have been published for this lab yet.</p>
-                </Panel>
-              ) : (
-                <div className="student-weeks-grid" role="list">
-                  {weeks.map((week) => {
-                    const status = weekStatus(week);
-                    return (
-                      <Link
-                        key={week.id}
-                        to={`/student/labs/${lab.id}/weeks/${week.id}`}
-                        className="student-week-card"
-                        role="listitem"
-                      >
-                        <div style={{ display: 'grid', gap: '0.55rem' }}>
-                          <div className="student-week-item-top">
-                            <span className="student-week-badge">Week {week.week}</span>
-                            <Status dot tone={status.tone}>{status.label}</Status>
-                          </div>
-
-                          <h2 className="student-week-card-title">
-                            Week {week.week} – {week.title}
-                          </h2>
-
-                          <p className="student-week-card-desc">
-                            {week.instructions?.trim() || 'Open assignment to view instructions, reference files, and upload your work.'}
-                          </p>
+        {(weeks) => (
+          <div className="student-academics-stack">
+            {!weeks.length ? (
+              <Panel>
+                <p className="academic-state">No weekly assignments have been published for this lab yet.</p>
+              </Panel>
+            ) : (
+              <div className="student-weeks-grid" role="list">
+                {weeks.map((week) => {
+                  const status = weekStatus(week);
+                  return (
+                    <Link
+                      key={week.id}
+                      to={`/student/labs/${lab.id}/weeks/${week.id}`}
+                      className="student-week-card"
+                      role="listitem"
+                    >
+                      <div style={{ display: 'grid', gap: '0.5rem' }}>
+                        <div className="student-week-item-top">
+                          <span className="student-week-badge">Week {week.week}</span>
+                          <Status dot tone={status.tone}>{status.label}</Status>
                         </div>
 
-                        <div className="student-week-card-footer">
-                          <span className={`student-header-deadline ${status.pastDue ? 'overdue' : ''}`}>
-                            {week.deadline != null ? `Due ${istTime(week.deadline)} IST` : 'Open submission'}
-                          </span>
-                          <span style={{ color: '#2563eb', fontWeight: 700 }}>
-                            View Assignment →
-                          </span>
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        }}
+                        <h2 className="student-week-card-title">
+                          Week {week.week} – {week.title}
+                        </h2>
+
+                        <p className="student-week-card-desc">
+                          {week.instructions?.trim() || 'Open assignment to view instructions, reference files, and upload your work.'}
+                        </p>
+                      </div>
+
+                      <div className="student-week-card-footer">
+                        <span className={`student-header-deadline ${status.pastDue ? 'overdue' : ''}`}>
+                          {week.deadline != null ? `Due ${istTime(week.deadline)} IST` : 'Open submission'}
+                        </span>
+                        <span style={{ color: '#2563eb', fontWeight: 700 }}>
+                          View Assignment →
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </Resource>
     </AcademicLayout>
   );

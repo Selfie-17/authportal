@@ -61,14 +61,14 @@ function TeacherAssignedLabsPage({ labs }) {
           {labs.length > 3 && (
             <div className="teacher-labs-toolbar">
               <div className="academic-search">
-                <svg className="academic-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <svg className="academic-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <circle cx="11" cy="11" r="8" />
                   <path d="M21 21l-4.35-4.35" />
                 </svg>
                 <input
                   type="search"
                   aria-label="Filter assigned labs"
-                  placeholder="Filter assigned labs by course, branch, year, or section..."
+                  placeholder="Search labs by course, department, year, semester or section"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -82,7 +82,7 @@ function TeacherAssignedLabsPage({ labs }) {
               <p className="academic-empty">No assigned labs match "{query}".</p>
             </Panel>
           ) : (
-            <div className="student-lab-cards-grid">
+            <div className="teacher-labs-grid">
               {visibleLabs.map((lab) => {
                 const totalWeeks = Number(lab.weekCount || 0);
                 const publishedWeeks = Number(lab.publishedCount || 0);
@@ -92,17 +92,19 @@ function TeacherAssignedLabsPage({ labs }) {
                     to={`/teacher/labs/${lab.id}`}
                     className="student-lab-card teacher-lab-card"
                   >
-                    <div className="student-lab-card-top">
+                    <div className="teacher-lab-card-top">
                       <div className="academic-branch-icon">{getInitials(lab.name)}</div>
                       <div style={{ flex: '1 1 auto', minWidth: 0 }}>
                         <h2 className="student-lab-card-title">{lab.name}</h2>
-                        <p className="student-lab-card-meta">{labLabel(lab)}</p>
+                        <p className="teacher-lab-card-meta">{labLabel(lab)}</p>
                       </div>
                     </div>
 
                     <div className="teacher-lab-card-footer">
                       <span className="academic-muted" style={{ fontSize: '0.82rem' }}>
-                        {totalWeeks > 0 ? `${totalWeeks} weeks · ${publishedWeeks} published` : 'Open to initialize 12 default weeks'}
+                        {totalWeeks > 0
+                          ? `${totalWeeks === 1 ? '1 week' : `${totalWeeks} weeks`} · ${publishedWeeks} published`
+                          : 'Open to initialize 12 default weeks'}
                       </span>
                       <span className="teacher-card-cta">
                         Open Lab <span aria-hidden="true">→</span>
