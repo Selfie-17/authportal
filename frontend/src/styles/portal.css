@@ -7299,7 +7299,11 @@
 }
 
 /* Compact Brand Mini */
-.hamburger-brand-mini {
+.hamburger-brand-mini,
+.hamburger-brand-mini:hover,
+.hamburger-brand-mini:focus,
+.hamburger-brand-mini:active,
+.hamburger-brand-mini:visited {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -7362,7 +7366,11 @@
   transform: translateY(-1px);
 }
 
-.hamburger-user-pill {
+.hamburger-user-pill,
+.hamburger-user-pill:hover,
+.hamburger-user-pill:focus,
+.hamburger-user-pill:active,
+.hamburger-user-pill:visited {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -7448,7 +7456,11 @@
   border-bottom: 1px solid #f1f5f9;
 }
 
-.sidebar-brand {
+.sidebar-brand,
+.sidebar-brand:hover,
+.sidebar-brand:focus,
+.sidebar-brand:active,
+.sidebar-brand:visited {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -7497,7 +7509,11 @@
   border-bottom: 1px solid #f1f5f9;
 }
 
-.sidebar-user-link {
+.sidebar-user-link,
+.sidebar-user-link:hover,
+.sidebar-user-link:focus,
+.sidebar-user-link:active,
+.sidebar-user-link:visited {
   display: flex;
   align-items: center;
   gap: 0.85rem;
