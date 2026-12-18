@@ -196,6 +196,40 @@ public class AcademicWorkController {
         return download(work.file(actor(principal, auth), id));
     }
 
+    @GetMapping("/weeks/{id}/resources/zip")
+    @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
+    public ResponseEntity<StreamingResponseBody> downloadAllResources(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id) {
+        var files = work.resourceZip(actor(principal, auth), id);
+        StreamingResponseBody body = output -> {
+            try (var zip = new ZipOutputStream(output)) {
+                var usedNames = new java.util.HashSet<String>();
+                for (var file : files) {
+                    String entryName = uniqueZipEntryName(file.filename(), usedNames);
+                    zip.putNextEntry(new ZipEntry(entryName));
+                    try (var input = storage.openStream(file.key())) { input.transferTo(zip); }
+                    zip.closeEntry();
+                }
+            }
+        };
+        return attachment("week-" + id + "-materials.zip").body(body);
+    }
+
+    private static String uniqueZipEntryName(String rawName, java.util.Set<String> usedNames) {
+        String base = (rawName == null || rawName.isBlank()) ? "material" : rawName.replace('\\', '/');
+        int slash = base.lastIndexOf('/');
+        if (slash >= 0) base = base.substring(slash + 1);
+        if (usedNames.add(base)) return base;
+        int dot = base.lastIndexOf('.');
+        String stem = dot > 0 ? base.substring(0, dot) : base;
+        String ext = dot > 0 ? base.substring(dot) : "";
+        int suffix = 2;
+        while (!usedNames.add(stem + " (" + suffix + ")" + ext)) {
+            suffix++;
+        }
+        return stem + " (" + suffix + ")" + ext;
+    }
+
     @GetMapping("/weeks/{id}/zip")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<StreamingResponseBody> zip(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id) {

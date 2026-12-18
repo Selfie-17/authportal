@@ -203,7 +203,229 @@ function AssignedLabsDashboard({ labs, classContext }) {
 /* ============================================================================
    PAGE 2: Individual Lab Workspace (/student/labs/:labId)
    ============================================================================ */
-function LabWorkspacePage({ lab, weeksResult }) {
+function rowWeekStatus(week) {
+  if (week.marks != null || (week.feedback && week.feedback.trim())) {
+    return { label: 'Reviewed', tone: 'good', pastDue: false };
+  }
+  if (week.submitted) {
+    return week.late
+      ? { label: 'Submitted Late', tone: 'warn', pastDue: false }
+      : { label: 'Submitted', tone: 'info', pastDue: false };
+  }
+  const pastDue = week.deadline != null && Date.now() > week.deadline;
+  return pastDue
+    ? { label: 'Pending', tone: 'bad', pastDue: true }
+    : { label: 'Pending', tone: 'neutral', pastDue: false };
+}
+
+function MaterialFileIcon({ filename }) {
+  const isPdf = String(filename || '').toLowerCase().endsWith('.pdf');
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={isPdf ? '#dc2626' : '#64748b'}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="16" y1="13" x2="8" y2="13" />
+      <line x1="16" y1="17" x2="8" y2="17" />
+    </svg>
+  );
+}
+
+function LabMaterialsSection({ week, resources = [], loading = false }) {
+  const filenames = [
+    ...(week.workbookName ? [week.workbookName] : []),
+    ...resources.map((res) => res.originalFilename || res.displayName).filter(Boolean),
+  ];
+
+  return (
+    <div className="student-materials-card">
+      <div className="student-materials-heading">LAB MATERIALS</div>
+      {loading && filenames.length === 0 ? (
+        <p className="academic-muted" style={{ margin: 0 }}>Loading lab materials…</p>
+      ) : filenames.length === 0 ? (
+        <p className="academic-muted" style={{ margin: 0 }}>No lab materials available.</p>
+      ) : (
+        <>
+          <ul className="student-materials-list">
+            {filenames.map((name, idx) => (
+              <li key={`${name}-${idx}`} className="student-materials-item">
+                <MaterialFileIcon filename={name} />
+                <span>{name}</span>
+              </li>
+            ))}
+          </ul>
+          <DownloadButton
+            path={`${ACADEMIC_API}/weeks/${week.id}/resources/zip`}
+            filename={`week-${week.week}-materials.zip`}
+            className="student-download-all-btn"
+          >
+            ↓ Download All
+          </DownloadButton>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ExpandableWeekPanel({ week, onSubmitted }) {
+  const fileInputRef = useRef(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [detailRevision, setDetailRevision] = useState(0);
+
+  const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`, detailRevision);
+  const resources = Array.isArray(resourcesResult.data) ? resourcesResult.data : [];
+  const canSubmitWindow = week.deadline == null || Date.now() <= week.deadline || week.allowLate;
+
+  const handleAddFiles = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    setError('');
+    setNotice('');
+    setSelectedFiles((prev) => {
+      const existing = new Set(prev.map(getFileKey));
+      const next = [...prev];
+      for (const file of incoming) {
+        if (next.length >= MAX_HANDIN_FILES) break;
+        const key = getFileKey(file);
+        if (!existing.has(key)) {
+          existing.add(key);
+          next.push(file);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveFile = (key) => {
+    setSelectedFiles((prev) => prev.filter((f) => getFileKey(f) !== key));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedFiles.length) {
+      setError('Please select at least one file to upload.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const form = new FormData();
+      selectedFiles.forEach((f) => form.append('files', f));
+      await sendAcademic(`${ACADEMIC_API}/student/weeks/${week.id}/submission`, form, 'POST');
+      setSelectedFiles([]);
+      setNotice('Assignment submitted successfully.');
+      setDetailRevision((r) => r + 1);
+      onSubmitted();
+    } catch (failure) {
+      setError(failure.message || 'Submission failed.');
+    } finally {
+      setBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  return (
+    <div className="student-week-row-body">
+      {week.instructions?.trim() && (
+        <p className="student-week-row-instructions">{week.instructions}</p>
+      )}
+
+      <LabMaterialsSection
+        week={week}
+        resources={resources}
+        loading={Boolean(resourcesResult.loading)}
+      />
+
+      <Notice>{notice}</Notice>
+      <Notice error>{error}</Notice>
+
+      {canSubmitWindow ? (
+        <form className="student-week-upload-box" onSubmit={handleSubmit}>
+          <div className="student-week-upload-actions">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              disabled={busy}
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                handleAddFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Upload Files
+            </button>
+
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={busy || selectedFiles.length === 0}
+            >
+              {busy ? 'Submitting…' : week.submitted ? 'Resubmit Assignment' : 'Submit Assignment'}
+            </button>
+          </div>
+
+          {selectedFiles.length > 0 && (
+            <ul className="student-week-selected-files">
+              {selectedFiles.map((file) => {
+                const key = getFileKey(file);
+                return (
+                  <li key={key} className="student-week-selected-file">
+                    <span>
+                      <strong>{file.name}</strong>{' '}
+                      <span className="academic-muted">({formatBytes(file.size)})</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="student-week-remove-file"
+                      disabled={busy}
+                      onClick={() => handleRemoveFile(key)}
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </form>
+      ) : (
+        <Notice error>The submission deadline has passed and late submissions are disabled for this week.</Notice>
+      )}
+
+      {week.submitted && (
+        <div style={{ marginTop: '0.75rem' }}>
+          <SubmissionHistory workId={week.id} revision={detailRevision} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LabWorkspacePage({ lab, weeksResult, onRefreshWeeks }) {
+  const [expandedWeekId, setExpandedWeekId] = useState(null);
+
   return (
     <AcademicLayout
       title={lab.name}
@@ -216,7 +438,7 @@ function LabWorkspacePage({ lab, weeksResult }) {
       navigation={(
         <>
           <Link to="/student/labs">My Assigned Labs</Link>
-          <span aria-hidden="true">›</span>
+          <span aria-hidden="true">/</span>
           <span>{lab.name}</span>
         </>
       )}
@@ -229,41 +451,59 @@ function LabWorkspacePage({ lab, weeksResult }) {
                 <p className="academic-state">No weekly assignments have been published for this lab yet.</p>
               </Panel>
             ) : (
-              <div className="student-weeks-grid" role="list">
+              <div className="student-weeks-list" role="list">
                 {weeks.map((week) => {
-                  const status = weekStatus(week);
+                  const status = rowWeekStatus(week);
+                  const isExpanded = expandedWeekId === week.id;
                   return (
-                    <Link
-                      key={week.id}
-                      to={`/student/labs/${lab.id}/weeks/${week.id}`}
-                      className="student-week-card"
-                      role="listitem"
-                    >
-                      <div style={{ display: 'grid', gap: '0.5rem' }}>
-                        <div className="student-week-item-top">
-                          <span className="student-week-badge">Week {week.week}</span>
-                          <Status dot tone={status.tone}>{status.label}</Status>
+                    <div key={week.id} className={`student-week-row-card ${isExpanded ? 'expanded' : ''}`} role="listitem">
+                      <button
+                        type="button"
+                        className="student-week-row-btn"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedWeekId((prev) => (prev === week.id ? null : week.id))}
+                      >
+                        <div className="student-week-row-left">
+                          <span className="student-week-row-icon" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                            </svg>
+                          </span>
+                          <div className="student-week-row-text">
+                            <span className="student-week-row-title">
+                              Week {week.week} – {week.title || 'Lab Assignment'}
+                            </span>
+                            <span className="student-week-row-sub">
+                              {lab.name} · Week {week.week}
+                              {week.deadline != null ? ` · Due ${istTime(week.deadline)} IST` : ''}
+                            </span>
+                          </div>
                         </div>
 
-                        <h2 className="student-week-card-title">
-                          Week {week.week} – {week.title}
-                        </h2>
+                        <div className="student-week-row-right">
+                          <Status tone={status.tone}>{status.label}</Status>
+                          <svg
+                            className={`student-week-chevron ${isExpanded ? 'open' : ''}`}
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                        </div>
+                      </button>
 
-                        <p className="student-week-card-desc">
-                          {week.instructions?.trim() || 'Open assignment to view instructions, reference files, and upload your work.'}
-                        </p>
-                      </div>
-
-                      <div className="student-week-card-footer">
-                        <span className={`student-week-deadline ${status.pastDue ? 'overdue' : ''}`}>
-                          {week.deadline != null ? `Due ${istTime(week.deadline)} IST` : 'Open submission'}
-                        </span>
-                        <span className="student-week-card-cta">
-                          <span>View Assignment</span>
-                          <span aria-hidden="true">→</span>
-                        </span>
-                      </div>
-                    </Link>
+                      {isExpanded && (
+                        <ExpandableWeekPanel week={week} onSubmitted={onRefreshWeeks} />
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -544,38 +784,12 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
           </div>
         </Panel>
 
-        {/* Section 2: Reference Materials (Hidden when none exist) */}
-        {hasReferenceMaterials && (
-          <Panel title="Reference Materials" badge={`${resources.length + (week.workbookName ? 1 : 0)} files`}>
-            <div className="academic-panel-body academic-detail">
-              {week.workbookName && (
-                <div className="student-resource-box">
-                  <div>
-                    <strong>{week.workbookName}</strong>
-                    <p className="academic-muted" style={{ margin: '0.15rem 0 0' }}>Reference Excel Workbook</p>
-                  </div>
-                  <DownloadButton path={`${ACADEMIC_API}/weeks/${week.id}/workbook`} filename={week.workbookName}>
-                    Download
-                  </DownloadButton>
-                </div>
-              )}
-
-              {resources.map((res) => (
-                <div key={res.id} className="student-resource-box">
-                  <div>
-                    <strong>{res.displayName}</strong>
-                    <p className="academic-muted" style={{ margin: '0.15rem 0 0' }}>
-                      {res.originalFilename} · {res.resourceType} · {formatBytes(res.fileSize)}
-                    </p>
-                  </div>
-                  <DownloadButton path={`${ACADEMIC_API}/resources/${res.id}/download`} filename={res.originalFilename}>
-                    Download
-                  </DownloadButton>
-                </div>
-              ))}
-            </div>
-          </Panel>
-        )}
+        {/* Section 2: Lab Materials */}
+        <LabMaterialsSection
+          week={week}
+          resources={resources}
+          loading={Boolean(resourcesResult.loading)}
+        />
 
         {/* Sections 3, 4 & 5: Code Upload + PDF Upload + Submission */}
         <Panel title={week.submitted ? 'Resubmit Assignment' : 'Submit Assignment'}>
@@ -653,8 +867,9 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
    Route Controller: Level 1 -> Level 2 -> Level 3
    ============================================================================ */
 function LabWorkspaceRouteView({ lab }) {
-  const weeksResult = useAcademicResource(`${ACADEMIC_API}/student/labs/${lab.id}/weeks`);
-  return <LabWorkspacePage lab={lab} weeksResult={weeksResult} />;
+  const [weekRevision, setWeekRevision] = useState(0);
+  const weeksResult = useAcademicResource(`${ACADEMIC_API}/student/labs/${lab.id}/weeks`, weekRevision);
+  return <LabWorkspacePage lab={lab} weeksResult={weeksResult} onRefreshWeeks={() => setWeekRevision((r) => r + 1)} />;
 }
 
 export default function StudentAcademicsPage() {

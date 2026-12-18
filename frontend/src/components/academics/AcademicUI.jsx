@@ -142,7 +142,7 @@ export function Status({ children, tone = 'neutral', dot = false }) {
   );
 }
 
-export function DownloadButton({ path, filename, children }) {
+export function DownloadButton({ path, filename, className = 'btn-secondary', children }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function download() {
@@ -152,7 +152,7 @@ export function DownloadButton({ path, filename, children }) {
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
-  return <><button className="btn-secondary" type="button" disabled={busy} onClick={download}>
+  return <><button className={className} type="button" disabled={busy} onClick={download}>
     {busy ? 'Downloading…' : children}
   </button><Notice error>{error}</Notice></>;
 }

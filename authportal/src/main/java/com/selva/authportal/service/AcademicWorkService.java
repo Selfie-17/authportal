@@ -691,6 +691,33 @@ public class AcademicWorkService {
         }
     }
 
+    public List<Download> resourceZip(User actor, long workId) {
+        if (actor.getRole() == Role.STUDENT) {
+            studentWork(actor, workId);
+        } else {
+            staffWork(actor, workId);
+        }
+        var items = new java.util.ArrayList<Download>();
+        var workRow = one("SELECT workbook_key AS workbookKey, workbook_name AS workbookName FROM academic_work WHERE id=:work",
+                Map.of("work", workId));
+        String wbKey = workRow.get("workbookKey") != null ? workRow.get("workbookKey").toString() : null;
+        String wbName = workRow.get("workbookName") != null ? workRow.get("workbookName").toString() : null;
+        if (wbKey != null && !wbKey.isBlank() && wbName != null && !wbName.isBlank()) {
+            items.add(new Download(wbKey, wbName));
+        }
+        jdbc.query("""
+                SELECT storage_key, original_filename
+                FROM academic_work_resources
+                WHERE work_id=:work
+                ORDER BY display_order ASC, id ASC
+                """, Map.of("work", workId), (rs, i) -> new Download(rs.getString(1), rs.getString(2)))
+                .forEach(items::add);
+        if (items.isEmpty()) {
+            throw new ResourceNotFoundException("No lab materials available for this week.");
+        }
+        return items;
+    }
+
     public List<ZipFile> zip(User actor, long workId) {
         staffWork(actor, workId);
         return jdbc.query(LATEST_WEEK_HANDINS + """

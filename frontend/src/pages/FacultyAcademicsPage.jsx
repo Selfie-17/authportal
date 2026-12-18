@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import Navbar from '../components/Navbar';
 import { ACADEMIC_API, academicData, sendAcademic } from '../services/academicsService';
 import {
-  AcademicLayout,
   DownloadButton,
   Notice,
   Panel,
   Resource,
   Status,
   labLabel,
+  sessionLabel,
   useAcademicResource,
 } from '../components/academics/AcademicUI';
+import '../styles/academics.css';
 
 const MATERIAL_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.c,.h,.cpp,.java,.py,.js,.html,.css,.txt,.md,.zip';
 
@@ -20,126 +22,129 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function getInitials(name = '') {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase() || 'LB';
+function getFileExt(name = '') {
+  const idx = name.lastIndexOf('.');
+  return idx >= 0 ? name.slice(idx + 1).toUpperCase() : 'FILE';
+}
+
+function facultyWeekStatus(week) {
+  if (week.published != null) {
+    return {
+      label: 'Published',
+      tone: 'good',
+      desc: 'Materials available to students',
+    };
+  }
+  const hasTitle = Boolean(week.title && week.title.trim());
+  const hasMaterials = Boolean(week.workbookName) || Number(week.resourceCount || 0) > 0;
+  if (hasTitle || hasMaterials) {
+    return {
+      label: 'Draft',
+      tone: 'warn',
+      desc: 'Saved but not visible to students',
+    };
+  }
+  return {
+    label: 'Not configured',
+    tone: 'neutral',
+    desc: 'No material configured',
+  };
 }
 
 /* ============================================================================
-   PAGE 1: Assigned Labs (/teacher/labs)
+   Shared Two-Column Faculty Classroom Shell (Assigned Classes Sidebar + Main)
    ============================================================================ */
-function TeacherAssignedLabsPage({ labs }) {
-  const [query, setQuery] = useState('');
-  const normalized = query.trim().toLowerCase();
-  const visibleLabs = normalized
-    ? labs.filter((lab) => `${lab.name} ${labLabel(lab)}`.toLowerCase().includes(normalized))
-    : labs;
+function FacultyClassroomShell({ labs, selectedLabId, children }) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   return (
-    <AcademicLayout
-      title="My Labs"
-      description="Select an assigned laboratory course to manage weekly materials and publication status."
-      navigation={(
-        <>
-          <Link to="/teacher/dashboard">Teacher Dashboard</Link>
-          <span aria-hidden="true">›</span>
-          <span>My Labs</span>
-        </>
-      )}
-    >
-      {labs.length === 0 ? (
-        <Panel>
-          <p className="academic-empty">No lab courses are assigned to your account yet.</p>
-        </Panel>
-      ) : (
-        <div className="teacher-labs-section">
-          {labs.length > 3 && (
-            <div className="teacher-labs-toolbar">
-              <div className="academic-search">
-                <svg className="academic-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="M21 21l-4.35-4.35" />
-                </svg>
-                <input
-                  type="search"
-                  aria-label="Filter assigned labs"
-                  placeholder="Search labs by course, department, year, semester or section"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
+    <div className="portal-layout">
+      <Navbar />
+      <div className={`faculty-classroom-shell ${sidebarCollapsed ? 'collapsed' : ''}`}>
+        <aside className="faculty-classes-sidebar" aria-label="My Assigned Classes">
+          <div className="faculty-sidebar-head">
+            {!sidebarCollapsed && (
+              <div className="faculty-sidebar-title-wrap">
+                <span className="faculty-sidebar-kicker">FACULTY</span>
+                <h2 className="faculty-sidebar-title">My Assigned Classes</h2>
               </div>
-              <span className="student-count-pill">{visibleLabs.length} {visibleLabs.length === 1 ? 'Lab' : 'Labs'}</span>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              className="faculty-sidebar-toggle"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={sidebarCollapsed ? 'Expand classes sidebar' : 'Collapse classes sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand classes sidebar' : 'Collapse classes sidebar'}
+            >
+              {sidebarCollapsed ? '›' : '‹'}
+            </button>
+          </div>
 
-          {visibleLabs.length === 0 ? (
-            <Panel>
-              <p className="academic-empty">No assigned labs match "{query}".</p>
-            </Panel>
-          ) : (
-            <div className="teacher-labs-grid">
-              {visibleLabs.map((lab) => {
-                const totalWeeks = Number(lab.weekCount || 0);
-                const publishedWeeks = Number(lab.publishedCount || 0);
+          {!sidebarCollapsed && (
+            <nav className="faculty-classes-list" aria-label="Assigned lab classes">
+              {labs.map((item) => {
+                const isActive = Number(selectedLabId) === Number(item.id);
                 return (
                   <Link
-                    key={lab.id}
-                    to={`/teacher/labs/${lab.id}`}
-                    className="student-lab-card teacher-lab-card"
+                    key={item.id}
+                    to={`/teacher/labs/${item.id}`}
+                    className={`faculty-class-item ${isActive ? 'active' : ''}`}
+                    aria-current={isActive ? 'page' : undefined}
                   >
-                    <div className="teacher-lab-card-top">
-                      <div className="academic-branch-icon">{getInitials(lab.name)}</div>
-                      <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-                        <h2 className="student-lab-card-title">{lab.name}</h2>
-                        <p className="teacher-lab-card-meta">{labLabel(lab)}</p>
-                      </div>
-                    </div>
-
-                    <div className="teacher-lab-card-footer">
-                      <span className="academic-muted" style={{ fontSize: '0.82rem' }}>
-                        {totalWeeks > 0
-                          ? `${totalWeeks === 1 ? '1 week' : `${totalWeeks} weeks`} · ${publishedWeeks} published`
-                          : 'Open to initialize 12 default weeks'}
+                    <span className="faculty-class-icon" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                      </svg>
+                    </span>
+                    <span className="faculty-class-text">
+                      <span className="faculty-class-name">{item.name}</span>
+                      <span className="faculty-class-meta">
+                        {item.branch} · {item.year} · Sec {item.section}
                       </span>
-                      <span className="teacher-card-cta">
-                        Open Lab <span aria-hidden="true">→</span>
-                      </span>
-                    </div>
+                    </span>
                   </Link>
                 );
               })}
-            </div>
+            </nav>
           )}
-        </div>
-      )}
-    </AcademicLayout>
+        </aside>
+
+        <main className="faculty-classroom-main">{children}</main>
+      </div>
+    </div>
   );
 }
 
 /* ============================================================================
-   PAGE 2: Teacher Lab Workspace (/teacher/labs/:labId)
+   PAGE 1: Selected Class & Full-Width Week Rows (/teacher/labs/:labId)
    ============================================================================ */
-function TeacherLabWorkspacePage({ labId }) {
+function TeacherLabWeeksView({ labId }) {
+  const navigate = useNavigate();
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
   const result = useAcademicResource(`${ACADEMIC_API}/labs/${labId}`, revision);
   const refresh = () => setRevision((r) => r + 1);
 
-  async function handleCreateWeek() {
+  async function handleAddWeek() {
+    const enteredTitle = window.prompt('Enter title for the new week (optional — you can also edit it later):');
+    if (enteredTitle === null) return;
+
     setBusy(true);
     setNotice('');
     setError('');
     try {
       const created = await sendAcademic(`${ACADEMIC_API}/faculty/labs/${labId}/weeks/next`, {}, 'POST');
+      if (enteredTitle.trim()) {
+        await sendAcademic(
+          `${ACADEMIC_API}/faculty/labs/${labId}/weeks/${created.id}`,
+          { title: enteredTitle.trim(), version: created.version ?? 0 },
+          'PATCH',
+        );
+      }
       setNotice(`Week ${created.week} created as Draft.`);
       refresh();
     } catch (failure) {
@@ -149,123 +154,136 @@ function TeacherLabWorkspacePage({ labId }) {
     }
   }
 
-  async function handleDeleteWeek(week) {
-    if (Number(week.submissionCount) > 0) {
-      setError(`Cannot delete Week ${week.week} because students have already submitted work.`);
-      return;
-    }
-    const label = week.title?.trim() ? `Week ${week.week} (${week.title.trim()})` : `Week ${week.week}`;
-    if (!window.confirm(`Delete ${label}? Any uploaded material for this week will be removed.`)) {
-      return;
-    }
-    setDeletingId(week.id);
-    setNotice('');
-    setError('');
-    try {
-      await academicData(`${ACADEMIC_API}/faculty/labs/${labId}/weeks/${week.id}`, { method: 'DELETE' });
-      setNotice(`Deleted Week ${week.week}.`);
-      refresh();
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
   return (
     <Resource result={result} loadingText="Loading lab weeks…">
       {({ lab, weeks }) => (
-        <AcademicLayout
-          title={lab.name}
-          metaLine={labLabel(lab)}
-          actions={(
-            <div className="teacher-header-actions">
-              <Link className="btn-secondary" to="/teacher/labs">
-                ← Back to My Labs
-              </Link>
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={busy}
-                onClick={handleCreateWeek}
-              >
-                {busy ? 'Creating…' : '+ Create Week'}
-              </button>
-            </div>
-          )}
-          navigation={(
-            <>
-              <Link to="/teacher/labs">My Labs</Link>
-              <span aria-hidden="true">›</span>
-              <span>{lab.name}</span>
-            </>
-          )}
-        >
-          <div className="teacher-workspace-stack">
-            <Notice tone="bad" message={error} onClose={() => setError('')} />
-            <Notice tone="good" message={notice} onClose={() => setNotice('')} />
+        <div className="faculty-main-inner">
+          <nav className="academic-breadcrumb" aria-label="Faculty navigation">
+            <span>My Assigned Classes</span>
+            <span aria-hidden="true">/</span>
+            <span>{lab.name}</span>
+          </nav>
 
-            {weeks.length === 0 ? (
-              <Panel>
-                <div className="academic-empty">
-                  <p style={{ margin: '0 0 0.75rem' }}>No weeks found for this lab.</p>
-                  <button type="button" className="btn-primary" disabled={busy} onClick={handleCreateWeek}>
-                    + Create Week
-                  </button>
-                </div>
-              </Panel>
-            ) : (
-              <div className="teacher-weeks-grid">
+          <header className="faculty-class-header">
+            <div>
+              <h1 className="portal-title" style={{ margin: 0 }}>
+                {lab.name} – {lab.year} Section {lab.section}
+              </h1>
+              <p className="academic-meta-line" style={{ marginTop: '0.25rem' }}>
+                {lab.branch} · {sessionLabel(lab.sessionYear)} · Sem {lab.semester} · Manage weekly lab materials and publishing
+              </p>
+            </div>
+            <Status tone="info">{weeks.length} Weeks</Status>
+          </header>
+
+          <Notice tone="bad" message={error} onClose={() => setError('')} />
+          <Notice tone="good" message={notice} onClose={() => setNotice('')} />
+
+          {weeks.length === 0 ? (
+            <Panel>
+              <div className="academic-empty">
+                <p style={{ margin: 0 }}>No weeks found for this lab.</p>
+                <button type="button" className="btn-primary" disabled={busy} onClick={handleAddWeek}>
+                  + Add Week
+                </button>
+              </div>
+            </Panel>
+          ) : (
+            <>
+              <div className="student-weeks-list" role="list">
                 {weeks.map((week) => {
-                  const isPublished = week.published != null;
-                  const hasSubmissions = Number(week.submissionCount || 0) > 0;
+                  const status = facultyWeekStatus(week);
                   const hasTitle = Boolean(week.title && week.title.trim());
 
                   return (
-                    <article key={week.id} className="teacher-week-card">
-                      <div className="teacher-week-card-head">
-                        <span className="student-week-badge">Week {week.week}</span>
-                        <Status dot tone={isPublished ? 'good' : 'warn'}>
-                          {isPublished ? 'Published' : 'Draft'}
-                        </Status>
-                      </div>
+                    <div key={week.id} className="student-week-row-card" role="listitem">
+                      <button
+                        type="button"
+                        className="student-week-row-btn"
+                        onClick={() => navigate(`/teacher/labs/${lab.id}/weeks/${week.id}`)}
+                      >
+                        <div className="student-week-row-left">
+                          <span className="student-week-row-icon" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                            </svg>
+                          </span>
+                          <div className="student-week-row-text">
+                            <span className="student-week-row-title">
+                              Week {week.week} – {hasTitle ? week.title : 'Not configured'}
+                            </span>
+                            <span className="student-week-row-sub">{status.desc}</span>
+                          </div>
+                        </div>
 
-                      <h2 className={`teacher-week-card-title ${hasTitle ? '' : 'untitled'}`}>
-                        {hasTitle ? week.title : 'Not configured yet'}
-                      </h2>
-
-                      <div className="teacher-week-card-actions">
-                        <Link
-                          to={`/teacher/labs/${lab.id}/weeks/${week.id}`}
-                          className="btn-secondary teacher-week-edit-btn"
-                        >
-                          Edit
-                        </Link>
-                        <button
-                          type="button"
-                          className="teacher-week-delete-btn"
-                          disabled={hasSubmissions || deletingId === week.id}
-                          title={hasSubmissions ? 'Cannot delete a week with student submissions' : `Delete Week ${week.week}`}
-                          onClick={() => handleDeleteWeek(week)}
-                        >
-                          {deletingId === week.id ? 'Deleting…' : 'Delete'}
-                        </button>
-                      </div>
-                    </article>
+                        <div className="student-week-row-right">
+                          <Status tone={status.tone}>{status.label}</Status>
+                          <svg
+                            className="student-week-chevron"
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                        </div>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
-            )}
-          </div>
-        </AcademicLayout>
+
+              <div className="faculty-add-week-bar">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={handleAddWeek}
+                >
+                  {busy ? 'Adding…' : '+ Add Week'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       )}
     </Resource>
   );
 }
 
 /* ============================================================================
-   PAGE 3: Minimal Week Editor (/teacher/labs/:labId/weeks/:weekId)
+   PAGE 2: Minimal Week Editor (/teacher/labs/:labId/weeks/:weekId)
    ============================================================================ */
+function MaterialFileIcon({ filename }) {
+  const isPdf = String(filename || '').toLowerCase().endsWith('.pdf');
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={isPdf ? '#dc2626' : '#64748b'}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="16" y1="13" x2="8" y2="13" />
+      <line x1="16" y1="17" x2="8" y2="17" />
+    </svg>
+  );
+}
+
 function MinimalWeekEditorForm({ lab, week, resources: initialResources, submissionCount, onReload }) {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -274,6 +292,7 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
   const [title, setTitle] = useState(week.title || '');
   const [resources, setResources] = useState(initialResources || []);
   const [replacingId, setReplacingId] = useState(null);
+  const [openMenuId, setOpenMenuId] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -283,7 +302,15 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
   useEffect(() => {
     setTitle(week.title || '');
     setResources(initialResources || []);
+    setOpenMenuId(null);
   }, [week.id, week.title, week.version, initialResources]);
+
+  useEffect(() => {
+    if (openMenuId == null) return undefined;
+    const close = () => setOpenMenuId(null);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [openMenuId]);
 
   const isPublished = week.published != null;
   const hasSubmissions = Number(submissionCount || 0) > 0;
@@ -311,13 +338,16 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
   }
 
   async function handleRemoveResource(resource) {
+    if (!window.confirm(`Delete ${resource.originalFilename}?`)) {
+      return;
+    }
     setUploading(true);
     setError('');
     setNotice('');
     try {
       await academicData(`${ACADEMIC_API}/faculty/resources/${resource.id}`, { method: 'DELETE' });
       setResources((prev) => prev.filter((item) => item.id !== resource.id));
-      setNotice(`Removed ${resource.originalFilename}.`);
+      setNotice(`Deleted ${resource.originalFilename}.`);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -444,64 +474,58 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
   }
 
   return (
-    <AcademicLayout
-      title={`Week ${week.week}`}
-      metaLine={`${lab.name} · ${labLabel(lab)}`}
-      actions={(
+    <div className="faculty-main-inner">
+      <nav className="academic-breadcrumb" aria-label="Week editor navigation">
+        <Link to={`/teacher/labs/${lab.id}`}>{lab.name} – {lab.year} Sec {lab.section}</Link>
+        <span aria-hidden="true">/</span>
+        <span>Week {week.week}</span>
+      </nav>
+
+      <header className="faculty-class-header">
+        <div>
+          <h1 className="portal-title" style={{ margin: 0 }}>Week {week.week}</h1>
+          <p className="academic-meta-line" style={{ marginTop: '0.25rem' }}>{labLabel(lab)}</p>
+        </div>
         <div className="teacher-header-actions">
-          <Status dot tone={isPublished ? 'good' : 'warn'}>
-            {isPublished ? 'Published' : 'Draft'}
-          </Status>
+          <Status tone={isPublished ? 'good' : 'warn'}>{isPublished ? 'Published' : 'Draft'}</Status>
           <Link className="btn-secondary" to={`/teacher/labs/${lab.id}`}>
-            ← Back to Lab
+            ← Back to Weeks
           </Link>
         </div>
-      )}
-      navigation={(
-        <>
-          <Link to="/teacher/labs">My Labs</Link>
-          <span aria-hidden="true">›</span>
-          <Link to={`/teacher/labs/${lab.id}`}>{lab.name}</Link>
-          <span aria-hidden="true">›</span>
-          <span>Week {week.week}</span>
-        </>
-      )}
-    >
+      </header>
+
       <div className="teacher-editor-shell">
         <Notice tone="bad" message={error} onClose={() => setError('')} />
         <Notice tone="good" message={notice} onClose={() => setNotice('')} />
 
         <Panel className="teacher-editor-card">
           <div className="academic-panel-body teacher-editor-body">
-            {/* A. Week Title */}
+            {/* 1. Week Title */}
             <div className="teacher-editor-section">
               <label htmlFor="teacher-week-title" className="teacher-editor-label">
-                Week Title <span className="teacher-required-mark">*</span>
+                Week Title
               </label>
               <input
                 id="teacher-week-title"
                 type="text"
                 className="teacher-title-input"
                 maxLength={150}
-                required
-                placeholder={`Week ${week.week} – Introduction to Data Structures`}
+                placeholder="e.g., Introduction to Data Science"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                disabled={busy}
               />
             </div>
 
-            {/* B. Upload Lab Material */}
+            {/* 2. Upload Lab Materials */}
             <div className="teacher-editor-section">
-              <span className="teacher-editor-label">
-                Upload Lab Material <span className="teacher-required-mark">*</span>
-              </span>
+              <label className="teacher-editor-label">
+                Lab Materials
+              </label>
 
               <div
-                className={`teacher-dropzone ${dragging ? 'dragging' : ''}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (!uploading && !busy) setDragging(true);
-                }}
+                className={`teacher-dropzone teacher-dropzone-compact ${dragging ? 'dragging' : ''}`}
+                onDragOver={(e) => { e.preventDefault(); if (!uploading && !busy) setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -509,13 +533,30 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
                   if (!uploading && !busy) uploadFiles(e.dataTransfer?.files);
                 }}
               >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#64748b"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+                  <path d="M12 12v9" />
+                  <path d="m16 16-4-4-4 4" />
+                </svg>
+                <p className="teacher-dropzone-title">Upload Files</p>
+                <p className="teacher-dropzone-hint">Choose one or multiple files</p>
                 <input
                   ref={fileInputRef}
                   type="file"
                   multiple
                   accept={MATERIAL_ACCEPT}
                   disabled={uploading || busy}
-                  className="student-multi-file-input"
+                  style={{ display: 'none' }}
                   onChange={(e) => uploadFiles(e.target.files)}
                 />
                 <input
@@ -523,136 +564,158 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
                   type="file"
                   accept={MATERIAL_ACCEPT}
                   disabled={uploading || busy}
-                  className="student-multi-file-input"
+                  style={{ display: 'none' }}
                   onChange={handleReplaceSelected}
                 />
-
-                <p className="teacher-dropzone-title">
-                  {uploading ? 'Uploading lab material…' : 'Drag and drop lab material here'}
-                </p>
-                <p className="teacher-dropzone-hint">
-                  PDF, DOC, DOCX, PPT, PPTX, or approved lab files up to 25 MB
-                </p>
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className="teacher-choose-files-btn"
                   disabled={uploading || busy}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  Browse Files
+                  {uploading ? 'Uploading…' : 'Choose Files'}
                 </button>
               </div>
 
-              {resources.length > 0 && (
-                <ul className="teacher-material-list" aria-label="Uploaded lab materials">
-                  {resources.map((res) => (
-                    <li key={res.id} className="teacher-material-item">
-                      <div className="teacher-material-meta">
-                        <strong className="teacher-material-name">{res.originalFilename}</strong>
-                        <span className="teacher-material-size">{formatBytes(res.fileSize)}</span>
-                      </div>
-                      <div className="teacher-material-actions">
-                        <DownloadButton path={`${ACADEMIC_API}/resources/${res.id}/download`} filename={res.originalFilename}>
-                          Download
-                        </DownloadButton>
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          disabled={uploading || busy}
-                          onClick={() => startReplaceResource(res.id)}
-                        >
-                          Replace
-                        </button>
-                        <button
-                          type="button"
-                          className="teacher-material-remove-btn"
-                          disabled={uploading || busy}
-                          onClick={() => handleRemoveResource(res)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+              {/* 3. Uploaded Materials + Download All */}
+              <div className="teacher-uploaded-header">
+                <span className="student-week-row-subhead">Uploaded Materials ({resources.length})</span>
+                <span className="academic-muted" style={{ fontSize: '0.8rem' }}>
+                  {resources.length} {resources.length === 1 ? 'file' : 'files'}
+                </span>
+              </div>
+
+              {resources.length > 0 ? (
+                <>
+                  <ul className="teacher-material-minimal-list">
+                    {resources.map((res) => (
+                      <li key={res.id} className="teacher-material-minimal-row">
+                        <div className="teacher-material-minimal-name">
+                          <MaterialFileIcon filename={res.originalFilename} />
+                          <span>{res.originalFilename}</span>
+                        </div>
+
+                        <div className="teacher-material-menu-wrap" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="teacher-material-dots-btn"
+                            disabled={uploading || busy}
+                            aria-haspopup="menu"
+                            aria-expanded={openMenuId === res.id}
+                            aria-label={`Actions for ${res.originalFilename}`}
+                            onClick={() => setOpenMenuId((prev) => (prev === res.id ? null : res.id))}
+                          >
+                            ⋯
+                          </button>
+                          {openMenuId === res.id && (
+                            <div className="teacher-material-dropdown" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="teacher-material-dropdown-item"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  startReplaceResource(res.id);
+                                }}
+                              >
+                                Replace file
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="teacher-material-dropdown-item danger"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  handleRemoveResource(res);
+                                }}
+                              >
+                                Delete file
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <DownloadButton
+                    path={`${ACADEMIC_API}/weeks/${week.id}/resources/zip`}
+                    filename={`week-${week.week}-materials.zip`}
+                    className="student-download-all-btn"
+                  >
+                    ↓ Download All
+                  </DownloadButton>
+                </>
+              ) : (
+                <p className="academic-muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+                  No materials uploaded for this week yet.
+                </p>
               )}
             </div>
 
-            {/* C. Publish / Save / Unpublish / Delete Actions */}
-            <div className="teacher-editor-footer">
-              <div className="teacher-editor-footer-left">
+            {/* 4. Bottom Actions */}
+            <div className="teacher-editor-footer-stacked">
+              <div className="teacher-editor-secondary-row">
+                <div className="teacher-editor-secondary-left">
+                  <button
+                    type="button"
+                    className="teacher-pill-btn"
+                    disabled={busy || uploading}
+                    onClick={handleSaveDraft}
+                  >
+                    Save Draft
+                  </button>
+                  {isPublished && (
+                    <button
+                      type="button"
+                      className="teacher-pill-btn"
+                      disabled={busy || uploading}
+                      onClick={handleUnpublish}
+                    >
+                      Unpublish
+                    </button>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  className="teacher-week-delete-btn"
-                  disabled={hasSubmissions || busy || uploading}
-                  title={hasSubmissions ? 'Cannot delete a week that already has student submissions' : `Delete Week ${week.week}`}
+                  className="teacher-delete-link-btn"
+                  disabled={busy || uploading || hasSubmissions}
+                  title={hasSubmissions ? 'Cannot delete a week with student submissions' : 'Delete this week'}
                   onClick={handleDeleteWeek}
                 >
                   Delete Week
                 </button>
               </div>
 
-              <div className="teacher-editor-footer-right">
-                {isPublished ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={busy || uploading}
-                      onClick={handleUnpublish}
-                    >
-                      Unpublish
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      disabled={busy || uploading}
-                      onClick={handlePublish}
-                    >
-                      {busy ? 'Saving…' : 'Update & Republish'}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={busy || uploading}
-                      onClick={handleSaveDraft}
-                    >
-                      Save Draft
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      disabled={busy || uploading}
-                      onClick={handlePublish}
-                    >
-                      {busy ? 'Publishing…' : 'Publish'}
-                    </button>
-                  </>
-                )}
-              </div>
+              <button
+                type="button"
+                className="btn-primary teacher-primary-full-btn"
+                disabled={busy || uploading}
+                onClick={handlePublish}
+              >
+                {busy ? 'Saving…' : isPublished ? 'Update Published Week' : 'Publish Week'}
+              </button>
             </div>
           </div>
         </Panel>
       </div>
-    </AcademicLayout>
+    </div>
   );
 }
 
-function TeacherWeekEditorPage({ labId, weekId }) {
+function TeacherWeekEditorView({ labId, weekId }) {
   const [revision, setRevision] = useState(0);
   const result = useAcademicResource(`${ACADEMIC_API}/faculty/labs/${labId}/weeks/${weekId}`, revision);
 
   return (
     <Resource result={result} loadingText="Loading week editor…">
-      {({ lab, week, resources, submissionCount }) => (
+      {(data) => (
         <MinimalWeekEditorForm
-          lab={lab}
-          week={week}
-          resources={resources}
-          submissionCount={submissionCount}
+          lab={data.lab}
+          week={data.week}
+          resources={data.resources || []}
+          submissionCount={data.submissionCount || 0}
           onReload={() => setRevision((r) => r + 1)}
         />
       )}
@@ -661,29 +724,53 @@ function TeacherWeekEditorPage({ labId, weekId }) {
 }
 
 /* ============================================================================
-   MAIN ROUTER DISPATCHER
+   Main Router Entry for /teacher/labs, /teacher/labs/:labId, /teacher/labs/:labId/weeks/:weekId
    ============================================================================ */
 export default function FacultyAcademicsPage() {
   const { labId, weekId } = useParams();
-  const [searchParams] = useSearchParams();
   const labsResult = useAcademicResource(`${ACADEMIC_API}/faculty/labs`);
 
-  const legacyLabParam = searchParams.get('lab');
-  if (!labId && legacyLabParam && /^\d+$/.test(legacyLabParam)) {
-    return <Navigate to={`/teacher/labs/${legacyLabParam}`} replace />;
+  if (labsResult.loading || labsResult.error) {
+    return (
+      <div className="portal-layout">
+        <Navbar />
+        <main className="portal-container academics">
+          <Resource result={labsResult} loadingText="Loading assigned classes…">{() => null}</Resource>
+        </main>
+      </div>
+    );
   }
 
-  if (labId && weekId) {
-    return <TeacherWeekEditorPage labId={labId} weekId={weekId} />;
+  const labs = Array.isArray(labsResult.data) ? labsResult.data : [];
+  if (labs.length === 0) {
+    return (
+      <div className="portal-layout">
+        <Navbar />
+        <main className="portal-container academics">
+          <Panel>
+            <p className="academic-empty">No lab courses are assigned to your account yet.</p>
+          </Panel>
+        </main>
+      </div>
+    );
   }
 
-  if (labId) {
-    return <TeacherLabWorkspacePage labId={labId} />;
+  if (!labId) {
+    return <Navigate to={`/teacher/labs/${labs[0].id}`} replace />;
+  }
+
+  const parsedLabId = Number(labId);
+  if (!Number.isInteger(parsedLabId) || parsedLabId <= 0 || !labs.some((l) => l.id === parsedLabId)) {
+    return <Navigate to={`/teacher/labs/${labs[0].id}`} replace />;
   }
 
   return (
-    <Resource result={labsResult} loadingText="Loading your assigned labs…">
-      {(labs) => <TeacherAssignedLabsPage labs={labs} />}
-    </Resource>
+    <FacultyClassroomShell labs={labs} selectedLabId={parsedLabId}>
+      {weekId ? (
+        <TeacherWeekEditorView labId={parsedLabId} weekId={weekId} />
+      ) : (
+        <TeacherLabWeeksView labId={parsedLabId} />
+      )}
+    </FacultyClassroomShell>
   );
 }
