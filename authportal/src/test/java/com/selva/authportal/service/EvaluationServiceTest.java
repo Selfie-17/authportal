@@ -939,12 +939,12 @@ class EvaluationServiceTest {
         assertThat(nextSessionSem2Grid.getAssignedClassCount()).isEqualTo(0);
         assertThat(nextSessionSem2Grid.getRows()).isEmpty();
 
-        // 3. Semester 2 of 2099-2100 for ADMIN remains institution-wide
+        // 3. Semester 2 of 2099-2100 for ADMIN shows ALL enrolled students (including T990101 without a report)
         TeacherEvaluationGridResponse adminSem2Grid = evaluationService.getEvaluationGrid(2, 2099, admin);
         assertThat(adminSem2Grid.isTeacherScoped()).isFalse();
         assertThat(adminSem2Grid.getRows())
                 .extracting(TeacherEvaluationRowDTO::getStudentId)
-                .contains("T990102", "T990999");
+                .contains("T990101", "T990102", "T990999");
 
         // 4. Direct access to unassigned student in Semester 2 of 2099-2100 throws AccessDeniedException
         assertThatThrownBy(() -> evaluationService.getStudentReport("T990999", "Week 1", "gemini", 2, 2099, teacher))

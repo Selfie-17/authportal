@@ -520,6 +520,7 @@ public class EvaluationService {
         findAllAcademicSessionYears().stream().filter(Objects::nonNull).forEach(sessionYearOptions::add);
 
         boolean teacherScoped = isTeacher && selectedSem == 2;
+        boolean adminAllEnrolledSem2 = actor != null && actor.getRole() == Role.ADMIN && selectedSem == 2;
         int assignedClassCount = 0;
         List<AssignedStudent> assignedStudents = List.of();
         Set<String> allowedStudentIds = Set.of();
@@ -530,6 +531,8 @@ public class EvaluationService {
             allowedStudentIds = assignedStudents.stream()
                     .map(AssignedStudent::studentId)
                     .collect(Collectors.toSet());
+        } else if (adminAllEnrolledSem2) {
+            assignedStudents = findAllEnrolledStudents(selectedSessionYear, selectedSem);
         }
 
         List<StudentEvaluationRepository.EvaluationSummaryProjection> allSummaries =
@@ -631,7 +634,7 @@ public class EvaluationService {
 
         Map<String, TeacherEvaluationRowDTO> rowMap = new LinkedHashMap<>();
 
-        if (teacherScoped) {
+        if (teacherScoped || adminAllEnrolledSem2) {
             for (AssignedStudent assigned : assignedStudents) {
                 String key = assigned.studentId();
                 UserRepository.StudentDirectoryProjection matchedUser = userMap.get(key);
@@ -658,9 +661,13 @@ public class EvaluationService {
                 }
                 rowMap.put(key, row);
             }
-        } else {
+        }
+        if (!teacherScoped) {
             for (Map.Entry<String, Map<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>>> studentEntry : studentWeekProviderMap.entrySet()) {
                 String studentId = studentEntry.getKey();
+                if (rowMap.containsKey(studentId)) {
+                    continue;
+                }
                 String key = studentId.toUpperCase();
                 UserRepository.StudentDirectoryProjection matchedUser = userMap.get(key);
                 StudentCohort cohort = cohortMap.get(key);
@@ -899,6 +906,29 @@ public class EvaluationService {
                   AND s.semester = :semester
                 ORDER BY s.branch, s.year_level, s.section_name, studentId
                 """, Map.of("teacherId", teacherId, "sessionYear", sessionYear, "semester", semester));
+        return deduplicateStudents(rows);
+    }
+
+    private List<AssignedStudent> findAllEnrolledStudents(int sessionYear, int semester) {
+        if (jdbc == null) return List.of();
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT DISTINCT
+                       UPPER(e.student_id) AS studentId,
+                       r.name AS rosterName,
+                       s.branch,
+                       s.year_level AS year,
+                       s.section_name AS section
+                FROM academic_enrollments e
+                JOIN academic_sections s ON s.id = e.section_id AND e.session_year = s.session_year AND e.semester = s.semester
+                LEFT JOIN student_roster r ON UPPER(r.student_id) = UPPER(e.student_id)
+                WHERE s.session_year = :sessionYear
+                  AND s.semester = :semester
+                ORDER BY s.branch, s.year_level, s.section_name, studentId
+                """, Map.of("sessionYear", sessionYear, "semester", semester));
+        return deduplicateStudents(rows);
+    }
+
+    private List<AssignedStudent> deduplicateStudents(List<Map<String, Object>> rows) {
         Map<String, AssignedStudent> deduplicated = new LinkedHashMap<>();
         for (Map<String, Object> r : rows) {
             String studentId = cleanOrNull(strVal(r.get("studentId")));
