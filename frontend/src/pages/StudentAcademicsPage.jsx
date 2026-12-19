@@ -169,6 +169,11 @@ function AssignedLabsDashboard({ labs, classContext }) {
                   <div>
                     <h2 className="student-lab-card-title">{lab.name}</h2>
                     <p className="student-lab-card-sub">{labLabel(lab)}</p>
+                    {lab.facultyLabel && (
+                      <p className="student-lab-card-sub" style={{ marginTop: '0.2rem', fontSize: '0.8rem', color: '#475569' }}>
+                        Faculty: {lab.facultyLabel}
+                      </p>
+                    )}
                   </div>
                 </div>
 

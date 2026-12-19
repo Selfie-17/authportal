@@ -19,10 +19,12 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.zip.ZipInputStream;
 
@@ -416,14 +418,14 @@ public class AcademicWorkService {
 
     public List<Map<String, Object>> studentLabs(User actor) {
         var labs = jdbc.queryForList("""
-                SELECT l.id,c.lab_name AS name,s.branch,s.session_year AS sessionYear,s.semester,s.year_level AS year,
+                SELECT l.id,c.id AS courseId,c.lab_name AS name,s.branch,s.session_year AS sessionYear,s.semester,s.year_level AS year,
                        s.section_name AS section,r.name AS studentName,r.student_id AS studentId
                 FROM student_roster r JOIN academic_enrollments e ON e.student_id=r.student_id
                 JOIN academic_sections s ON s.id=e.section_id LEFT JOIN academic_labs l ON l.section_id=s.id
                 LEFT JOIN academic_lab_courses c ON c.id=l.course_id
                 WHERE r.email=:email
                 UNION
-                SELECT l.id,c.lab_name,s.branch,s.session_year,s.semester,s.year_level,
+                SELECT l.id,c.id AS courseId,c.lab_name,s.branch,s.session_year,s.semester,s.year_level,
                        s.section_name,r.name,r.student_id
                 FROM student_roster r JOIN academic_work_audience a ON a.student_id=r.student_id
                 JOIN academic_work w ON w.id=a.work_id JOIN academic_labs l ON l.id=w.lab_id
@@ -431,6 +433,33 @@ public class AcademicWorkService {
                 WHERE r.email=:email
                 ORDER BY sessionYear DESC,semester DESC,name
                 """, Map.of("email", actor.getEmail()));
+
+        var facultyByLab = new HashMap<Long, List<String>>();
+        if (!labs.isEmpty()) {
+            List<Long> labIds = labs.stream()
+                    .map(l -> l.get("id"))
+                    .filter(Objects::nonNull)
+                    .map(id -> ((Number) id).longValue())
+                    .distinct()
+                    .toList();
+            if (!labIds.isEmpty()) {
+                var facRows = jdbc.queryForList("""
+                        SELECT alf.lab_id AS labId, COALESCE(af.name, u.name) AS facultyName
+                        FROM academic_lab_faculty alf
+                        JOIN users u ON u.id = alf.faculty_id
+                        LEFT JOIN academic_faculty af ON af.user_id = u.id
+                        WHERE alf.lab_id IN (:labIds)
+                        ORDER BY alf.lab_id, facultyName
+                        """, Map.of("labIds", labIds));
+                for (var fr : facRows) {
+                    long lid = number(fr, "labId");
+                    String fname = fr.get("facultyName") == null ? "" : fr.get("facultyName").toString().trim();
+                    if (!fname.isEmpty()) {
+                        facultyByLab.computeIfAbsent(lid, k -> new ArrayList<>()).add(fname);
+                    }
+                }
+            }
+        }
 
         var counts = jdbc.queryForList("""
                 SELECT w.lab_id AS labId,
@@ -453,16 +482,22 @@ public class AcademicWorkService {
         return labs.stream().<Map<String, Object>>map(lab -> {
             Map<String, Object> copy = new HashMap<>(lab);
             if (lab.get("id") != null) {
-                var c = byLab.get(number(lab, "id"));
+                long lid = number(lab, "id");
+                var c = byLab.get(lid);
                 long assigned = c != null ? number(c, "assignedWeeks") : 0L;
                 long completed = c != null ? number(c, "completedWeeks") : 0L;
                 copy.put("assignedWeeks", assigned);
                 copy.put("completedWeeks", completed);
                 copy.put("pendingWeeks", Math.max(0L, assigned - completed));
+                List<String> facNames = facultyByLab.getOrDefault(lid, List.of());
+                copy.put("faculty", facNames);
+                copy.put("facultyLabel", facNames.isEmpty() ? "Unassigned" : String.join(", ", facNames));
             } else {
                 copy.put("assignedWeeks", 0L);
                 copy.put("completedWeeks", 0L);
                 copy.put("pendingWeeks", 0L);
+                copy.put("faculty", List.of());
+                copy.put("facultyLabel", "Unassigned");
             }
             return copy;
         }).toList();
