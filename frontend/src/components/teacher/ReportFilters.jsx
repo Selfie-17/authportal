@@ -25,6 +25,10 @@ export default function ReportFilters({
   semester,
   setSemester,
   semesterOptions = [1, 2],
+  courseId = 'ALL',
+  setCourseId,
+  subjectOptions = [],
+  teacherScoped = false,
   branch = 'ALL',
   setBranch,
   branchOptions = [],
@@ -42,6 +46,7 @@ export default function ReportFilters({
   onClear,
 }) {
   const hasActiveFilters =
+    (courseId && courseId !== 'ALL') ||
     (branch && branch !== 'ALL') ||
     engineering !== 'ALL' ||
     section !== 'ALL' ||
@@ -102,6 +107,43 @@ export default function ReportFilters({
                 </option>
               ))}
             </select>
+          </div>
+        )}
+
+        {/* 1b. Subject / Lab Dropdown (Semester 2+ dynamic allocations) */}
+        {setCourseId && (semester === 2 || subjectOptions.length > 0) && (
+          <div className="filter-group">
+            <label htmlFor="filter-subject" className="filter-field-label">
+              Subject / Lab
+            </label>
+            {teacherScoped && subjectOptions.length === 0 ? (
+              <select
+                id="filter-subject"
+                className="filter-field-select"
+                style={{ minWidth: '210px' }}
+                disabled
+                value=""
+              >
+                <option value="">No labs assigned for this term</option>
+              </select>
+            ) : (
+              <select
+                id="filter-subject"
+                className="filter-field-select"
+                style={{ minWidth: '210px' }}
+                value={courseId ?? 'ALL'}
+                onChange={(e) => setCourseId(e.target.value)}
+              >
+                <option value="ALL">
+                  {teacherScoped ? 'All My Labs' : 'All Subjects / Labs'}
+                </option>
+                {subjectOptions.map((subj) => (
+                  <option key={subj.courseId} value={String(subj.courseId)}>
+                    {subj.branch ? `${subj.labName} — ${subj.branch}` : subj.labName}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         )}
 

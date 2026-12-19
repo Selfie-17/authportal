@@ -27,6 +27,7 @@ export default function TeacherReportView({
   week,
   semester = null,
   sessionYear = null,
+  courseId = null,
   initialProvider = null,
   unavailable = false,
   onBack,
@@ -245,7 +246,7 @@ export default function TeacherReportView({
         setLoading(true);
       }
       setError(null);
-      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, false, semester, sessionYear);
+      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, false, semester, sessionYear, courseId);
       setReport(data);
 
       const activeProv = targetProvider || data.provider || 'gemini';
@@ -288,7 +289,7 @@ export default function TeacherReportView({
     // 2. Non-destructive background switch if not already present in memory
     try {
       setSwitchingProvider(true);
-      const data = await evaluationService.getStudentReport(studentId, week, prov, false, semester);
+      const data = await evaluationService.getStudentReport(studentId, week, prov, false, semester, sessionYear, courseId);
       if (data) {
         setReport(data);
         const sub = data.reports?.[targetKey] || data;
@@ -314,6 +315,8 @@ export default function TeacherReportView({
       studentId,
       week,
       ...(semester != null ? { semester } : {}),
+      ...(sessionYear != null ? { sessionYear } : {}),
+      ...(courseId != null ? { courseId } : {}),
       objectiveScore: `${secs.objective.score} / ${secs.objective.max}`,
       problemUnderstandingScore: `${secs.problem.score} / ${secs.problem.max}`,
       logicScore: `${secs.logic.score} / ${secs.logic.max}`,
@@ -577,6 +580,8 @@ export default function TeacherReportView({
         studentId,
         week,
         ...(semester != null ? { semester } : {}),
+        ...(sessionYear != null ? { sessionYear } : {}),
+        ...(courseId != null ? { courseId } : {}),
         reviewed,
         feedbackText,
         finalScore: formatted,

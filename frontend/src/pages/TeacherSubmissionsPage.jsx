@@ -21,6 +21,7 @@ export default function TeacherSubmissionsPage() {
   const [pageAlert, setPageAlert] = useState(null);
   const [selectedSemester, setSelectedSemester] = useState(null);
   const [selectedSessionYear, setSelectedSessionYear] = useState(null);
+  const [selectedCourseId, setSelectedCourseId] = useState('ALL');
 
   const studentMetaMap = useMemo(() => Object.fromEntries((gridData.rows || []).filter((row) => row.studentId).map((row) => [
     row.studentId.toUpperCase(),
@@ -34,18 +35,21 @@ export default function TeacherSubmissionsPage() {
 
   const activeSemester = selectedSemester ?? gridData.selectedSemester ?? null;
   const activeSessionYear = selectedSessionYear ?? gridData.selectedSessionYear ?? null;
+  const subjectOptions = gridData.subjects || [];
 
   useEffect(() => {
-    loadGrid(false, null, null);
+    loadGrid(false, null, null, null);
   }, []);
 
   const loadGrid = async (
     forceRefresh = false,
     targetSemester = selectedSemester,
     targetSessionYear = selectedSessionYear,
+    targetCourseId = selectedCourseId !== 'ALL' ? Number(selectedCourseId) : null,
   ) => {
-    const cacheKey = targetSemester != null || targetSessionYear != null
-      ? `${targetSemester ?? 'def'}:${targetSessionYear ?? 'def'}`
+    const normalizedCourseId = targetCourseId != null && !Number.isNaN(targetCourseId) ? targetCourseId : null;
+    const cacheKey = targetSemester != null || targetSessionYear != null || normalizedCourseId != null
+      ? `${targetSemester ?? 'def'}:${targetSessionYear ?? 'def'}:${normalizedCourseId ?? 'all'}`
       : null;
     const cached = forceRefresh ? null : evaluationService.gridCache.get(cacheKey);
     if (cached) {
@@ -60,13 +64,16 @@ export default function TeacherSubmissionsPage() {
       setGridLoading(true);
     }
     try {
-      const data = await evaluationService.getGrid(forceRefresh, targetSemester, targetSessionYear);
+      const data = await evaluationService.getGrid(forceRefresh, targetSemester, targetSessionYear, normalizedCourseId);
       setGridData(data);
       if (targetSemester == null && data?.selectedSemester != null) {
         setSelectedSemester(data.selectedSemester);
       }
       if (targetSessionYear == null && data?.selectedSessionYear != null) {
         setSelectedSessionYear(data.selectedSessionYear);
+      }
+      if (normalizedCourseId == null && data?.teacherScoped && Array.isArray(data?.subjects) && data.subjects.length === 1) {
+        setSelectedCourseId(String(data.subjects[0].courseId));
       }
     } catch (err) {
       console.error('Failed to load evaluation grid:', err);
@@ -77,19 +84,33 @@ export default function TeacherSubmissionsPage() {
   };
 
   const handleSemesterChange = (nextSem) => {
+    setSelectedReport(null);
     setSelectedSemester(nextSem);
+    setSelectedCourseId('ALL');
     setFilterBranch('ALL');
     setFilterEngineering('ALL');
     setFilterSection('ALL');
-    loadGrid(false, nextSem, activeSessionYear);
+    loadGrid(false, nextSem, activeSessionYear, null);
   };
 
   const handleSessionYearChange = (nextSessionYear) => {
+    setSelectedReport(null);
     setSelectedSessionYear(nextSessionYear);
+    setSelectedCourseId('ALL');
     setFilterBranch('ALL');
     setFilterEngineering('ALL');
     setFilterSection('ALL');
-    loadGrid(false, activeSemester, nextSessionYear);
+    loadGrid(false, activeSemester, nextSessionYear, null);
+  };
+
+  const handleCourseChange = (nextCourseVal) => {
+    setSelectedReport(null);
+    setSelectedCourseId(nextCourseVal);
+    setFilterBranch('ALL');
+    setFilterEngineering('ALL');
+    setFilterSection('ALL');
+    const numericId = nextCourseVal && nextCourseVal !== 'ALL' ? Number(nextCourseVal) : null;
+    loadGrid(false, activeSemester, activeSessionYear, numericId);
   };
 
   const handleFeedbackUpdated = (sId, w, reviewed, text, scoreInfo) => {
@@ -265,10 +286,15 @@ export default function TeacherSubmissionsPage() {
   }, [gridData.rows, studentMetaMap, filterBranch, filterEngineering, filterSection, filterSearch]);
 
   const handleClearFilters = () => {
+    const resetCourse = gridData.teacherScoped && subjectOptions.length === 1
+      ? String(subjectOptions[0].courseId)
+      : 'ALL';
+    setSelectedCourseId(resetCourse);
     setFilterBranch('ALL');
     setFilterEngineering('ALL');
     setFilterSection('ALL');
     setFilterSearch('');
+    loadGrid(false, activeSemester, activeSessionYear, resetCourse === 'ALL' ? null : Number(resetCourse));
   };
 
   // Compute aggregated statistics across all evaluation rows
@@ -312,6 +338,7 @@ export default function TeacherSubmissionsPage() {
               week={selectedReport.week}
               semester={activeSemester}
               sessionYear={activeSessionYear}
+              courseId={selectedCourseId !== 'ALL' ? Number(selectedCourseId) : null}
               initialProvider={selectedReport.provider}
               unavailable={Boolean(selectedReport.unavailable)}
               onBack={() => setSelectedReport(null)}
@@ -352,6 +379,10 @@ export default function TeacherSubmissionsPage() {
           semester={activeSemester}
           setSemester={handleSemesterChange}
           semesterOptions={gridData.semesters?.length ? gridData.semesters : [1, 2]}
+          courseId={selectedCourseId}
+          setCourseId={handleCourseChange}
+          subjectOptions={subjectOptions}
+          teacherScoped={Boolean(gridData.teacherScoped)}
           branch={filterBranch}
           setBranch={(nextBranch) => {
             setFilterBranch(nextBranch);
