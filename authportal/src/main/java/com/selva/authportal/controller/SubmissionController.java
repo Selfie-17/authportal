@@ -171,15 +171,17 @@ public class SubmissionController {
     public ResponseEntity<StreamingResponseBody> downloadSubmissionsZip(
             @RequestParam("week") Integer week,
             @RequestParam(value = "year", required = false) com.selva.authportal.model.YearLevel year,
-            @RequestParam(value = "section", required = false) Integer section
+            @RequestParam(value = "section", required = false) Integer section,
+            @RequestParam(value = "semester", required = false) Integer semester,
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
     ) {
-        List<Submission> submissions = submissionService.getSubmissionsForZip(week, year, section);
+        List<Submission> submissions = submissionService.getSubmissionsForZip(week, year, section, semester, sessionYear);
         List<ZipArchiveService.ZipSourceFile> sources = zipArchiveService.snapshotSourceFiles(submissions);
         String zipFilename = zipArchiveService.getArchiveFilename(week, section);
         int submissionCount = submissions.size();
 
-        log.info("ZIP download requested type=zip week={} year={} section={} submissions={} files={} filename={}",
-                week, year, section, submissionCount, sources.size(), zipFilename);
+        log.info("ZIP download requested type=zip week={} year={} section={} semester={} sessionYear={} submissions={} files={} filename={}",
+                week, year, section, semester, sessionYear, submissionCount, sources.size(), zipFilename);
 
         StreamingResponseBody body = outputStream -> {
             try {

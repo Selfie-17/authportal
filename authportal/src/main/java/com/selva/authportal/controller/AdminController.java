@@ -122,9 +122,13 @@ public class AdminController {
             @RequestParam(value = "week", required = false) Integer week,
             @RequestParam(value = "year", required = false) YearLevel year,
             @RequestParam(value = "section", required = false) Integer section,
-            @RequestParam(value = "studentId", required = false) String studentId
+            @RequestParam(value = "studentId", required = false) String studentId,
+            @RequestParam(value = "semester", required = false) Integer semester,
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
     ) {
-        List<SubmissionResponse> submissions = adminService.getAllSubmissions(week, year, section, studentId);
+        List<SubmissionResponse> submissions = (semester == null && sessionYear == null)
+                ? adminService.getAllSubmissions(week, year, section, studentId)
+                : adminService.getAllSubmissions(week, year, section, studentId, semester, sessionYear);
         return ResponseEntity.ok(submissions);
     }
 
@@ -134,13 +138,18 @@ public class AdminController {
             @RequestParam(value = "year", required = false) YearLevel year,
             @RequestParam(value = "section", required = false) Integer section,
             @RequestParam(value = "studentId", required = false) String studentId,
+            @RequestParam(value = "semester", required = false) Integer semester,
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
             @RequestParam("page") int page,
             @RequestParam(value = "size", defaultValue = "12") int size
     ) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Invalid submission page or size. Page size must be between 1 and 100.");
         }
-        return ResponseEntity.ok(adminService.getSubmissionsPage(week, year, section, studentId, page, size));
+        SubmissionPageResponse response = (semester == null && sessionYear == null)
+                ? adminService.getSubmissionsPage(week, year, section, studentId, page, size)
+                : adminService.getSubmissionsPage(week, year, section, studentId, semester, sessionYear, page, size);
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/submissions/filters")

@@ -183,7 +183,15 @@ public class AdminService {
      */
     @Transactional(readOnly = true)
     public List<SubmissionResponse> getAllSubmissions(Integer week, YearLevel year, Integer section, String studentId) {
-        return submissionRepository.findAll(SubmissionSpecification.withFilters(week, year, section, studentId)).stream()
+        return getAllSubmissions(week, year, section, studentId, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> getAllSubmissions(Integer week, YearLevel year, Integer section, String studentId,
+                                                      Integer semester, Integer sessionYear) {
+        return submissionRepository.findAll(
+                        SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear)
+                ).stream()
                 .sorted(Comparator.comparing(Submission::getCreatedAt).reversed())
                 .map(SubmissionResponse::fromEntity)
                 .collect(Collectors.toList());
@@ -192,9 +200,16 @@ public class AdminService {
     @Transactional(readOnly = true)
     public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
                                                      int page, int size) {
+        return getSubmissionsPage(week, year, section, studentId, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
+                                                     Integer semester, Integer sessionYear,
+                                                     int page, int size) {
         var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         var submissions = submissionRepository.findPageWithDetails(
-                SubmissionSpecification.withFilters(week, year, section, studentId), request)
+                SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear), request)
                 .map(SubmissionResponse::fromEntity);
         return new SubmissionPageResponse(submissions.getContent(), submissions.getTotalElements());
     }

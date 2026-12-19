@@ -346,11 +346,24 @@ public class SubmissionService {
      */
     @Transactional(readOnly = true)
     public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section) {
+        return getSubmissionsForZip(week, year, section, null, null);
+    }
+
+    /**
+     * Fetches raw submission entities for teacher/admin ZIP generation,
+     * optionally scoped by semester (1 or 2) and academic session year (e.g. 2026 for 2026–2027).
+     * Ensures all submission files are fully loaded and initialized within the transaction.
+     */
+    @Transactional(readOnly = true)
+    public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section,
+                                                 Integer semester, Integer sessionYear) {
         if (week == null) {
             throw new IllegalArgumentException("Week is required to generate a ZIP archive.");
         }
         List<Submission> submissions = submissionRepository.findAll(
-                com.selva.authportal.repository.SubmissionSpecification.withFilters(week, year, section, null)
+                com.selva.authportal.repository.SubmissionSpecification.withFilters(
+                        week, year, section, null, semester, sessionYear
+                )
         ).stream()
                 .distinct()
                 .sorted(Comparator.comparing(Submission::getStudentId))

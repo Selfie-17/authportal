@@ -64,6 +64,8 @@ export default function AdminDashboardPage() {
   const [submissionPage, setSubmissionPage] = useState(1);
   const [totalSubmissions, setTotalSubmissions] = useState(0);
   const [submissionRevision, setSubmissionRevision] = useState(0);
+  const [subSessionYear, setSubSessionYear] = useState('');
+  const [subSemester, setSubSemester] = useState('');
   const [subWeek, setSubWeek] = useState('');
   const [subYear, setSubYear] = useState('');
   const [subSection, setSubSection] = useState('');
@@ -277,8 +279,15 @@ export default function AdminDashboardPage() {
     const timer = setTimeout(async () => {
       try {
         const data = await adminService.getSubmissions({
-          week: subWeek, year: subYear, section: subSection, studentId: subStudentId.trim(),
-          page, size: SUBMISSIONS_PER_PAGE, signal: controller.signal,
+          week: subWeek,
+          year: subYear,
+          section: subSection,
+          studentId: subStudentId.trim(),
+          semester: subSemester || undefined,
+          sessionYear: subSessionYear || undefined,
+          page,
+          size: SUBMISSIONS_PER_PAGE,
+          signal: controller.signal,
         });
         if (controller.signal.aborted) return;
         const total = Array.isArray(data) ? data.length : data.totalItems;
@@ -301,7 +310,7 @@ export default function AdminDashboardPage() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [activeTab, submissionPage, subWeek, subYear, subSection, subStudentId, submissionRevision]);
+  }, [activeTab, submissionPage, subWeek, subYear, subSection, subStudentId, subSemester, subSessionYear, submissionRevision]);
 
   const loadFeedbacks = useCallback(async () => {
     setFbLoading(true);
@@ -332,6 +341,8 @@ export default function AdminDashboardPage() {
         week: Number(subWeek),
         year: subYear || undefined,
         section: subSection ? Number(subSection) : undefined,
+        semester: subSemester ? Number(subSemester) : undefined,
+        sessionYear: subSessionYear ? Number(subSessionYear) : undefined,
       });
     } catch (err) {
       alert('Failed to download ZIP: ' + err.message);
@@ -350,7 +361,7 @@ export default function AdminDashboardPage() {
 
   const suggestedZipName = subWeek
     ? (subSection ? `week-${subWeek}-sec-${subSection}.zip` : `week-${subWeek}.zip`)
-    : 'Select week for ZIP';
+    : '';
 
   const handleDeleteFeedback = async (id, studentId, week) => {
     if (!window.confirm(`Are you sure you want to delete the feedback record for ${studentId} (${week})?`)) {
@@ -873,20 +884,22 @@ export default function AdminDashboardPage() {
               </div>
 
               <div className="zip-download-box" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <span
-                  className="zip-badge"
-                  style={{
-                    padding: '0.4rem 0.75rem',
-                    background: '#f1f5f9',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '6px',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    color: '#334155',
-                  }}
-                >
-                  📁 {suggestedZipName}
-                </span>
+                {subWeek && suggestedZipName && (
+                  <span
+                    className="zip-badge"
+                    style={{
+                      padding: '0.4rem 0.75rem',
+                      background: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '6px',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      color: '#334155',
+                    }}
+                  >
+                    📁 {suggestedZipName}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="btn-primary"
@@ -903,6 +916,33 @@ export default function AdminDashboardPage() {
             {/* Submissions Filter Bar */}
             <div className="admin-filters-bar">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', width: '100%' }}>
+                <div>
+                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Academic Year</label>
+                  <select
+                    className="filter-select"
+                    value={subSessionYear}
+                    onChange={(e) => { setSubSessionYear(e.target.value); setSubmissionPage(1); }}
+                  >
+                    <option value="">All Academic Years</option>
+                    {[currentTerm().year - 1, currentTerm().year, currentTerm().year + 1].map((yr) => (
+                      <option key={yr} value={yr}>{yr}–{yr + 1}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Semester</label>
+                  <select
+                    className="filter-select"
+                    value={subSemester}
+                    onChange={(e) => { setSubSemester(e.target.value); setSubmissionPage(1); }}
+                  >
+                    <option value="">All Semesters</option>
+                    <option value="1">Semester 1</option>
+                    <option value="2">Semester 2</option>
+                  </select>
+                </div>
+
                 <div>
                   <label className="filter-label" style={{ fontSize: '0.75rem' }}>Week</label>
                   <select
