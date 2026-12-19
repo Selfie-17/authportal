@@ -123,7 +123,7 @@ export default function StudentSubmissionPage() {
       const result = await submissionService.submitAssignment(formData);
 
       setSuccessMessage(
-        `Assignment successfully submitted for Week ${result.week}, ${result.year}, Section ${result.section} (Revision ${result.version})!`
+        `Assignment successfully submitted for Week ${result.week}, ${result.year}, ${result.branch ? `${result.branch}-` : 'CSE-'}${String(result.section).padStart(2, '0')} (Revision ${result.version})!`
       );
       setFiles([]);
       setTrainingConsent(true);
@@ -279,7 +279,7 @@ export default function StudentSubmissionPage() {
                 >
                   {[1, 2, 3, 4, 5, 6].map((s) => (
                     <option key={s} value={s}>
-                      Section {s}
+                      {`CSE-${String(s).padStart(2, '0')}`}
                     </option>
                   ))}
                 </select>

@@ -19,7 +19,7 @@ function facultyOptions(staff) {
 }
 
 function sectionLabel(section) {
-  return `${section.year} · Section ${section.section}`;
+  return `${section.year} · ${section.section}`;
 }
 
 export default function LabAssignments({ base, data, onChanged }) {

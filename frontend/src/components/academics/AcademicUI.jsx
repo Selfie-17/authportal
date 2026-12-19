@@ -43,8 +43,26 @@ export function sessionLabel(year) {
   return `${year}–${year + 1}`;
 }
 
+export function formatSectionLabel(section, branch) {
+  if (section == null) return '';
+  const raw = String(section).trim();
+  if (!raw) return '';
+  const stripped = raw.replace(/^section\s+/i, '').trim();
+  if (!stripped) return '';
+  if (/^\d{1,2}$/.test(stripped)) {
+    const padded = stripped.padStart(2, '0');
+    const b = String(branch || '').trim().toUpperCase();
+    if (b === 'CSE AI & ML' || b === 'CSE-AIML' || b === 'AIML') return `CSE-AIML-${padded}`;
+    if (b === 'CSE') return `CSE-${padded}`;
+    if (b && b !== 'ALL') return `${b}-${padded}`;
+    return `CSE-${padded}`;
+  }
+  return stripped;
+}
+
 export function labLabel(lab) {
-  return `${lab.branch} · ${sessionLabel(lab.sessionYear)} · Sem ${lab.semester} · ${lab.year} · Section ${lab.section}`;
+  const sec = formatSectionLabel(lab.section, lab.branch);
+  return `${lab.branch} · ${sessionLabel(lab.sessionYear)} · Sem ${lab.semester} · ${lab.year}${sec ? ` · ${sec}` : ''}`;
 }
 
 export function useAcademicResource(path, revision = 0) {

@@ -980,7 +980,7 @@ export default function AdminDashboardPage() {
                   >
                     <option value="">All Sections</option>
                     {subFilterOptions.sections.map((s) => (
-                      <option key={s} value={s}>Section {s}</option>
+                      <option key={s} value={s}>{`CSE-${String(s).padStart(2, '0')}`}</option>
                     ))}
                   </select>
                 </div>

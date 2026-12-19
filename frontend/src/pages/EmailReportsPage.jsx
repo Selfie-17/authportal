@@ -549,7 +549,7 @@ export default function EmailReportsPage() {
                     <option value="ALL">All Sections</option>
                     {availableSections.map((s) => (
                       <option key={s} value={s}>
-                        Section {s}
+                        {String(s).includes('-') ? s : `CSE-${String(s).padStart(2, '0')}`}
                       </option>
                     ))}
                   </select>

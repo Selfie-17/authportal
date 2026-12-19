@@ -894,7 +894,7 @@ export default function StudentAcademicsPage() {
   const labs = allLabs.filter((item) => item.id != null);
   const latest = allLabs[0];
   const classContext = latest
-    ? `${latest.branch} · ${latest.year} · Section ${latest.section} · ${sessionLabel(latest.sessionYear)} · Sem ${latest.semester}`
+    ? `${latest.branch} · ${latest.year} · ${latest.section} · ${sessionLabel(latest.sessionYear)} · Sem ${latest.semester}`
     : null;
 
   // Level 1: /student/labs

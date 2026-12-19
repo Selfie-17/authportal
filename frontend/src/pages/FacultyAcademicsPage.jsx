@@ -167,7 +167,7 @@ function TeacherLabWeeksView({ labId }) {
           <header className="faculty-class-header">
             <div>
               <h1 className="portal-title" style={{ margin: 0 }}>
-                {lab.name} – {lab.year} Section {lab.section}
+                {lab.name} – {lab.year} {lab.section}
               </h1>
               <p className="academic-meta-line" style={{ marginTop: '0.25rem' }}>
                 {lab.branch} · {sessionLabel(lab.sessionYear)} · Sem {lab.semester} · Manage weekly lab materials and publishing

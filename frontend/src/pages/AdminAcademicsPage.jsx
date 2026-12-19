@@ -160,7 +160,7 @@ function Analytics({ data }) {
         <Field label="Lab"><select className="form-select" value={lab} onChange={(event) => { setLab(event.target.value); setTracking(null); }}>
           <option value="">All labs</option>
           {data.labs.filter(filter.matches).map((item) => <option key={item.id} value={item.id}>
-            {item.name} · {item.year} · Section {item.section}
+            {item.name} · {item.year} · {item.section}
           </option>)}
         </select></Field>
       </div>
@@ -202,7 +202,7 @@ function Analytics({ data }) {
         empty="No sections match the selected filters."
         columns={[
           ['Year', (row) => <span className="academic-mono-tag">{row.year}</span>],
-          ['Section', (row) => <strong>Section {row.section}</strong>],
+          ['Section', (row) => <strong>{row.section}</strong>],
           ['Enrolled', (row) => <span className="academic-num">{Number(row.students ?? 0).toLocaleString()}</span>],
           ['Registered', (row) => <span className="academic-num">{Number(row.registered ?? 0).toLocaleString()}</span>],
         ]}

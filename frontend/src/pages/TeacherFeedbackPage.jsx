@@ -591,7 +591,7 @@ export default function TeacherFeedbackPage() {
                               </div>
                               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                                 {rec.year ? `${rec.year} • ` : ''}
-                                {rec.section ? `Section ${rec.section}` : ''}
+                                {rec.section ? `${rec.section}` : ''}
                                 {rec.version > 1 ? ` • v${rec.version}` : ''}
                               </div>
                             </div>

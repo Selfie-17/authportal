@@ -44,7 +44,7 @@ export default function StudentReportCard({
   // Student name and Academic tag (Engineering & Section) derived from metadata or row
   const studentName = studentMeta.name || row.studentName || 'Student';
   const engineeringLabel = studentMeta.engineering || row.engineering || 'Engineering';
-  const sectionLabel = studentMeta.section ? `Section ${studentMeta.section}` : (row.section ? `Section ${row.section}` : '');
+  const sectionLabel = studentMeta.section || row.section || '';
   const academicTag = sectionLabel ? `${engineeringLabel} • ${sectionLabel}` : engineeringLabel;
 
   // Weeks to display inside expanded view:

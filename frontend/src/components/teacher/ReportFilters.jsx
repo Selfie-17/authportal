@@ -205,7 +205,7 @@ export default function ReportFilters({
             <option value="ALL">All Sections</option>
             {sectionOptions.map((sec) => (
               <option key={sec} value={sec}>
-                Section {sec}
+                {sec}
               </option>
             ))}
           </select>

@@ -46,7 +46,7 @@ function StudentScoreRow({
   const engObj = deriveEngineering(studentId, studentMeta.year || row.year);
   const secStr = deriveSection(studentId, studentMeta.section || row.section, row.sectionId);
   const branchTag = row.branch || studentMeta.branch;
-  const academicTag = `${branchTag ? `${branchTag} • ` : ''}${engObj.label} • Section ${secStr}`;
+  const academicTag = `${branchTag ? `${branchTag} • ` : ''}${engObj.label} • ${secStr}`;
 
   const colorIndex = Math.abs(studentId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)) % AVATAR_COLORS.length;
   const avatarBg = AVATAR_COLORS[colorIndex];

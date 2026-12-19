@@ -746,7 +746,7 @@ export default function EmailTestsPage() {
                     <strong>Total Reports:</strong> {selectedStudentIds.size} students
                   </div>
                   <div style={{ marginBottom: '0.35rem' }}>
-                    <strong>Academic Context:</strong> {year} • {week} • Section {section}
+                    <strong>Academic Context:</strong> {year} • {week} • {String(section).includes('-') ? section : `CSE-${String(section).padStart(2, '0')}`}
                   </div>
                   <div style={{ marginBottom: '0.35rem' }}>
                     <strong>Destination Mode:</strong>{' '}
