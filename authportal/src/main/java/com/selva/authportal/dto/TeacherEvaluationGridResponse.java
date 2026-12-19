@@ -26,8 +26,11 @@ public class TeacherEvaluationGridResponse {
     private Integer selectedSessionYear;
     private Integer currentSessionYear;
     private boolean teacherScoped;
+    private Long selectedCourseId;
     private int assignedClassCount;
     private int assignedStudentCount;
+    @Builder.Default
+    private List<SubjectOption> subjects = new ArrayList<>();
     @Builder.Default
     private List<Integer> semesters = new ArrayList<>();
     @Builder.Default
@@ -40,6 +43,20 @@ public class TeacherEvaluationGridResponse {
     private List<String> sections = new ArrayList<>();
     @Builder.Default
     private List<CohortOption> cohorts = new ArrayList<>();
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class SubjectOption {
+        private Long courseId;
+        private String labName;
+        private String branch;
+        private Integer semester;
+        private Integer sessionYear;
+        @Builder.Default
+        private List<CohortOption> cohorts = new ArrayList<>();
+    }
 
     @Data
     @Builder

@@ -971,4 +971,83 @@ class EvaluationServiceTest {
         assertThatThrownBy(() -> evaluationService.updateScore(scoreReq, teacher.getEmail(), teacher))
                 .isInstanceOf(AccessDeniedException.class);
     }
+
+    @Test
+    @DisplayName("Semester 2 course isolation: report, score, feedback, and unauthorized course access")
+    void testCourseIsolation_ReportFeedbackScoreAndAuthorization() {
+        User teacherA = userRepository.save(User.builder()
+                .name("Course A Teacher").email("course.a.teacher@rguktn.ac.in")
+                .role(Role.TEACHER).authProvider(AuthProvider.LOCAL).enabled(true).build());
+        User teacherB = userRepository.save(User.builder()
+                .name("Course B Teacher").email("course.b.teacher@rguktn.ac.in")
+                .role(Role.TEACHER).authProvider(AuthProvider.LOCAL).enabled(true).build());
+        User admin = userRepository.save(User.builder()
+                .name("Course Admin").email("course.admin@rguktn.ac.in")
+                .role(Role.ADMIN).authProvider(AuthProvider.LOCAL).enabled(true).build());
+
+        var jt = jdbc.getJdbcTemplate();
+        jt.update("INSERT INTO academic_sections (session_year, semester, branch, year_level, section_name) VALUES (2098, 2, 'CSE', 'E2', 'CSE-01')");
+        Long secId = jt.queryForObject(
+                "SELECT id FROM academic_sections WHERE session_year = 2098 AND semester = 2 AND branch = 'CSE' AND year_level = 'E2' AND section_name = 'CSE-01'", Long.class);
+
+        jt.update("INSERT INTO academic_lab_courses (session_year, semester, branch, lab_name) VALUES (2098, 2, 'CSE', 'DSP')");
+        jt.update("INSERT INTO academic_lab_courses (session_year, semester, branch, lab_name) VALUES (2098, 2, 'CSE', 'WT')");
+        Long courseAId = jt.queryForObject(
+                "SELECT id FROM academic_lab_courses WHERE session_year = 2098 AND semester = 2 AND branch = 'CSE' AND lab_name = 'DSP'", Long.class);
+        Long courseBId = jt.queryForObject(
+                "SELECT id FROM academic_lab_courses WHERE session_year = 2098 AND semester = 2 AND branch = 'CSE' AND lab_name = 'WT'", Long.class);
+
+        jt.update("INSERT INTO academic_labs (section_id, course_id) VALUES (?, ?), (?, ?)", secId, courseAId, secId, courseBId);
+        Long labAId = jt.queryForObject("SELECT id FROM academic_labs WHERE section_id = ? AND course_id = ?", Long.class, secId, courseAId);
+        Long labBId = jt.queryForObject("SELECT id FROM academic_labs WHERE section_id = ? AND course_id = ?", Long.class, secId, courseBId);
+
+        jt.update("INSERT INTO academic_lab_faculty (lab_id, faculty_id) VALUES (?, ?), (?, ?)", labAId, teacherA.getId(), labBId, teacherB.getId());
+        jt.update("INSERT INTO student_roster(student_id, name, email, branch, academic_year, section) VALUES ('T991101', 'Multi Course Student', 't991101@rguktn.ac.in', 'CSE', 'E2', 'CSE-01')");
+        jt.update("INSERT INTO academic_enrollments (session_year, semester, student_id, section_id) VALUES (2098, 2, 'T991101', ?)", secId);
+
+        evaluationRepository.save(StudentEvaluation.builder()
+                .studentId("T991101").week("Week 1").weekNumber(1).semester(2).courseId(courseAId)
+                .provider("gemini").finalScore("7.00 / 10").totalScore("7 / 10").build());
+        evaluationRepository.save(StudentEvaluation.builder()
+                .studentId("T991101").week("Week 1").weekNumber(1).semester(2).courseId(courseBId)
+                .provider("gemini").finalScore("9.00 / 10").totalScore("9 / 10").build());
+
+        // Teacher A sees only Course A in subjects dropdown and gets 403 on Course B
+        TeacherEvaluationGridResponse gridA = evaluationService.getEvaluationGrid(2, 2098, courseAId, teacherA);
+        assertThat(gridA.getSubjects()).extracting(TeacherEvaluationGridResponse.SubjectOption::getCourseId).containsExactly(courseAId);
+        assertThat(gridA.getRows()).hasSize(1);
+        assertThat(gridA.getRows().get(0).getEvaluations().get("Week 1").getFinalScore()).isEqualTo("7.00 / 10");
+
+        assertThatThrownBy(() -> evaluationService.getEvaluationGrid(2, 2098, courseBId, teacherA))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> evaluationService.getStudentReport("T991101", "Week 1", "gemini", 2, 2098, courseBId, teacherA))
+                .isInstanceOf(AccessDeniedException.class);
+
+        // Save feedback and update score ONLY on Course A — Course B must remain completely isolated
+        TeacherFeedbackRequest fbA = TeacherFeedbackRequest.builder()
+                .studentId("T991101").week("Week 1").semester(2).sessionYear(2098).courseId(courseAId)
+                .reviewed(true).feedbackText("DSP feedback only").build();
+        evaluationService.saveFeedback(fbA, teacherA.getEmail(), teacherA);
+
+        ScoreUpdateRequest scoreA = ScoreUpdateRequest.builder()
+                .studentId("T991101").week("Week 1").semester(2).sessionYear(2098).courseId(courseAId)
+                .finalScore("8.5 / 10").build();
+        evaluationService.updateScore(scoreA, teacherA.getEmail(), teacherA);
+
+        SingleStudentReportResponse reportA = evaluationService.getStudentReport("T991101", "Week 1", "gemini", 2, 2098, courseAId, teacherA);
+        SingleStudentReportResponse reportB = evaluationService.getStudentReport("T991101", "Week 1", "gemini", 2, 2098, courseBId, teacherB);
+
+        assertThat(reportA.getFinalScore()).isEqualTo("8.5 / 10");
+        assertThat(reportA.getFeedbackText()).isEqualTo("DSP feedback only");
+        assertThat(reportA.isReviewed()).isTrue();
+
+        assertThat(reportB.getFinalScore()).isEqualTo("9.00 / 10");
+        assertThat(reportB.getFeedbackText()).isBlank();
+        assertThat(reportB.isReviewed()).isFalse();
+
+        // Admin sees both courses
+        TeacherEvaluationGridResponse adminGrid = evaluationService.getEvaluationGrid(2, 2098, null, admin);
+        assertThat(adminGrid.getSubjects()).extracting(TeacherEvaluationGridResponse.SubjectOption::getCourseId)
+                .contains(courseAId, courseBId);
+    }
 }

@@ -74,11 +74,12 @@ public class TeacherEvaluationController {
     public ResponseEntity<TeacherEvaluationGridResponse> getEvaluationGrid(
             @AuthenticationPrincipal UserDetails principal,
             @RequestParam(value = "semester", required = false) Integer semester,
-            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) {
         User user = actor(principal);
         TeacherEvaluationGridResponse grid = user != null
-                ? evaluationService.getEvaluationGrid(semester, sessionYear, user)
+                ? evaluationService.getEvaluationGrid(semester, sessionYear, courseId, user)
                 : (semester != null ? evaluationService.getEvaluationGrid(semester) : evaluationService.getEvaluationGrid());
         return ResponseEntity.ok(grid);
     }
@@ -93,11 +94,12 @@ public class TeacherEvaluationController {
             @RequestParam("week") String week,
             @RequestParam(value = "provider", required = false) String provider,
             @RequestParam(value = "semester", required = false) Integer semester,
-            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) {
         User user = actor(principal);
         SingleStudentReportResponse report = user != null
-                ? evaluationService.getStudentReport(studentId, week, provider, semester, sessionYear, user)
+                ? evaluationService.getStudentReport(studentId, week, provider, semester, sessionYear, courseId, user)
                 : (semester != null
                 ? evaluationService.getStudentReport(studentId, week, provider, semester)
                 : evaluationService.getStudentReport(studentId, week, provider));

@@ -16,7 +16,13 @@ public interface StudentEvaluationRepository extends JpaRepository<StudentEvalua
 
     Optional<StudentEvaluation> findByStudentIdAndWeekAndProviderAndSemester(String studentId, String week, String provider, Integer semester);
 
+    Optional<StudentEvaluation> findByStudentIdAndWeekAndProviderAndSemesterAndCourseId(String studentId, String week, String provider, Integer semester, Long courseId);
+
+    Optional<StudentEvaluation> findByStudentIdAndWeekAndProviderAndSemesterAndCourseIdIsNull(String studentId, String week, String provider, Integer semester);
+
     List<StudentEvaluation> findAllByStudentIdAndWeekAndSemester(String studentId, String week, Integer semester);
+
+    List<StudentEvaluation> findAllByStudentIdAndWeekAndSemesterAndCourseId(String studentId, String week, Integer semester, Long courseId);
 
     @Query("SELECT DISTINCT e.semester FROM StudentEvaluation e ORDER BY e.semester")
     List<Integer> findDistinctSemesters();
@@ -49,7 +55,7 @@ public interface StudentEvaluationRepository extends JpaRepository<StudentEvalua
      */
     @Query("""
             SELECT e.id AS id, e.studentId AS studentId, e.week AS week, e.weekNumber AS weekNumber,
-                   e.semester AS semester,
+                   e.semester AS semester, e.courseId AS courseId,
                    e.sectionId AS sectionId, e.objectiveScore AS objectiveScore,
                    e.problemUnderstandingScore AS problemUnderstandingScore, e.logicScore AS logicScore,
                    e.variablesScore AS variablesScore, e.observationScore AS observationScore,
@@ -67,6 +73,7 @@ public interface StudentEvaluationRepository extends JpaRepository<StudentEvalua
         String getWeek();
         Integer getWeekNumber();
         Integer getSemester();
+        Long getCourseId();
         String getSectionId();
         String getObjectiveScore();
         String getProblemUnderstandingScore();

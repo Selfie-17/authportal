@@ -25,6 +25,8 @@ public class ScoreUpdateRequest {
 
     private Integer sessionYear;
 
+    private Long courseId;
+
     @NotBlank(message = "Final score is required")
     private String finalScore;
 

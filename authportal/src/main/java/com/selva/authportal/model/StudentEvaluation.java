@@ -22,7 +22,8 @@ import java.time.Instant;
                 @Index(name = "idx_eval_week", columnList = "week"),
                 @Index(name = "idx_eval_week_number", columnList = "week_number"),
                 @Index(name = "idx_eval_student_provider", columnList = "student_id, provider"),
-                @Index(name = "idx_eval_provider", columnList = "provider")
+                @Index(name = "idx_eval_provider", columnList = "provider"),
+                @Index(name = "idx_eval_course_id", columnList = "course_id")
         }
 )
 @Getter
@@ -49,6 +50,9 @@ public class StudentEvaluation {
     @Column(name = "semester", nullable = false)
     @Builder.Default
     private Integer semester = 1;
+
+    @Column(name = "course_id")
+    private Long courseId;
 
     @Column(name = "provider", nullable = false, length = 32)
     @Builder.Default

@@ -14,7 +14,13 @@ public interface TeacherFeedbackRepository extends JpaRepository<TeacherFeedback
 
     Optional<TeacherFeedback> findByStudentIdAndWeekAndSemester(String studentId, String week, Integer semester);
 
+    Optional<TeacherFeedback> findByStudentIdAndWeekAndSemesterAndCourseId(String studentId, String week, Integer semester, Long courseId);
+
+    Optional<TeacherFeedback> findByStudentIdAndWeekAndSemesterAndCourseIdIsNull(String studentId, String week, Integer semester);
+
     List<TeacherFeedback> findBySemester(Integer semester);
+
+    List<TeacherFeedback> findBySemesterAndCourseId(Integer semester, Long courseId);
 
     List<TeacherFeedback> findByStudentId(String studentId);
 

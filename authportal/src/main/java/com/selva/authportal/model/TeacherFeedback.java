@@ -19,7 +19,8 @@ import java.time.Instant;
                 @UniqueConstraint(name = "uq_feedback_student_week_sem", columnNames = {"student_id", "week", "semester"})
         },
         indexes = {
-                @Index(name = "idx_feedback_student_week", columnList = "student_id, week")
+                @Index(name = "idx_feedback_student_week", columnList = "student_id, week"),
+                @Index(name = "idx_feedback_course_id", columnList = "course_id")
         }
 )
 @Getter
@@ -42,6 +43,9 @@ public class TeacherFeedback {
     @Builder.Default
     @Column(name = "semester", nullable = false)
     private Integer semester = 1;
+
+    @Column(name = "course_id")
+    private Long courseId;
 
     @Column(nullable = false)
     @Builder.Default

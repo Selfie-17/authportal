@@ -22,6 +22,8 @@ public class TeacherFeedbackRequest {
 
     private Integer sessionYear;
 
+    private Long courseId;
+
     private Boolean reviewed;
 
     private String feedbackText;
