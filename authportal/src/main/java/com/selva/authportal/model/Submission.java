@@ -27,13 +27,16 @@ import java.util.List;
 @Table(
         name = "submissions",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uq_user_week_year_sec", columnNames = {"user_id", "week", "year", "section"})
+                @UniqueConstraint(name = "uq_user_week_year_sec_course", columnNames = {"user_id", "week", "year", "section", "course_key"})
         },
         indexes = {
                 @Index(name = "idx_submissions_week_sec", columnList = "week, section"),
                 @Index(name = "idx_submissions_filters", columnList = "week, year, section"),
                 @Index(name = "idx_submissions_student_id", columnList = "student_id"),
-                @Index(name = "idx_submissions_user_id", columnList = "user_id")
+                @Index(name = "idx_submissions_user_id", columnList = "user_id"),
+                @Index(name = "idx_submissions_course_id", columnList = "course_id"),
+                @Index(name = "idx_submissions_faculty_id", columnList = "faculty_id"),
+                @Index(name = "idx_submissions_term_course", columnList = "session_year, semester, course_id")
         }
 )
 @Getter
@@ -66,6 +69,18 @@ public class Submission {
 
     @Column(name = "branch", length = 50)
     private String branch;
+
+    @Column(name = "course_id")
+    private Long courseId;
+
+    @Column(name = "faculty_id")
+    private Long facultyId;
+
+    @Column(name = "semester", columnDefinition = "TINYINT")
+    private Integer semester;
+
+    @Column(name = "session_year")
+    private Integer sessionYear;
 
     @Column(name = "training_consent", nullable = false)
     @Builder.Default

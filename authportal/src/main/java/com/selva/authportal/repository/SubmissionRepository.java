@@ -46,6 +46,12 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long>, J
     Optional<Submission> findByUserIdAndWeekAndYearAndSection(Long userId, Integer week, YearLevel year, Integer section);
 
     @EntityGraph(attributePaths = {"files"})
+    Optional<Submission> findByUserIdAndWeekAndYearAndSectionAndCourseId(Long userId, Integer week, YearLevel year, Integer section, Long courseId);
+
+    @EntityGraph(attributePaths = {"files"})
+    Optional<Submission> findByUserIdAndWeekAndYearAndSectionAndCourseIdIsNull(Long userId, Integer week, YearLevel year, Integer section);
+
+    @EntityGraph(attributePaths = {"files"})
     List<Submission> findByWeek(Integer week);
 
     @EntityGraph(attributePaths = {"files"})

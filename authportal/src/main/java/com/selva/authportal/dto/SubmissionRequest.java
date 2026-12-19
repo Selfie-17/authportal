@@ -38,6 +38,12 @@ public class SubmissionRequest {
 
     private String branch;
 
+    private Long courseId;
+
+    private Integer semester;
+
+    private Integer sessionYear;
+
     @Builder.Default
     private Boolean trainingConsent = Boolean.TRUE;
 }

@@ -29,6 +29,10 @@ public class SubmissionResponse {
     private YearLevel year;
     private Integer section;
     private String branch;
+    private Long courseId;
+    private Long facultyId;
+    private Integer semester;
+    private Integer sessionYear;
     private Boolean trainingConsent;
     private Instant trainingConsentAt;
     private SubmissionStatus status;
@@ -49,6 +53,10 @@ public class SubmissionResponse {
                 .year(submission.getYear())
                 .section(submission.getSection())
                 .branch(submission.getBranch())
+                .courseId(submission.getCourseId())
+                .facultyId(submission.getFacultyId())
+                .semester(submission.getSemester())
+                .sessionYear(submission.getSessionYear())
                 .trainingConsent(submission.isTrainingConsent())
                 .trainingConsentAt(submission.getTrainingConsentAt())
                 .status(submission.getStatus())

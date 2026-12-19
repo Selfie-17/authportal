@@ -80,6 +80,96 @@ public class SubmissionService {
     @Autowired(required = false)
     private TransactionTemplate transactionTemplate;
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
+    private record CourseContext(Long courseId, Long facultyId, Integer semester, Integer sessionYear) {}
+
+    private CourseContext resolveAndValidateCourseContext(User user, String studentId, SubmissionRequest request) {
+        Long courseId = request.getCourseId();
+        if (courseId == null) {
+            return new CourseContext(null, null, request.getSemester(), request.getSessionYear());
+        }
+        if (jdbc == null) {
+            return new CourseContext(courseId, null, request.getSemester(), request.getSessionYear());
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("courseId", courseId);
+        params.put("studentId", studentId.trim().toUpperCase(Locale.ROOT));
+        String termFilter = "";
+        if (request.getSemester() != null) {
+            termFilter += " AND s.semester = :semester ";
+            params.put("semester", request.getSemester());
+        }
+        if (request.getSessionYear() != null) {
+            termFilter += " AND s.session_year = :sessionYear ";
+            params.put("sessionYear", request.getSessionYear());
+        }
+        List<Map<String, Object>> enrollments = jdbc.queryForList("""
+                SELECT l.id AS labId, s.session_year AS sessionYear, s.semester AS semester
+                FROM academic_labs l
+                JOIN academic_sections s ON s.id = l.section_id
+                JOIN academic_enrollments e ON e.section_id = s.id AND e.session_year = s.session_year AND e.semester = s.semester
+                WHERE l.course_id = :courseId
+                  AND UPPER(e.student_id) = :studentId
+                """ + termFilter + """
+                ORDER BY s.session_year DESC, s.semester DESC
+                LIMIT 1
+                """, params);
+
+        if (enrollments.isEmpty()) {
+            if (user.getRole() == Role.STUDENT) {
+                throw new AccessDeniedException("You are not enrolled in this lab course for the selected term.");
+            }
+            return new CourseContext(courseId, null, request.getSemester(), request.getSessionYear());
+        }
+        Map<String, Object> match = enrollments.get(0);
+        Long labId = match.get("labId") instanceof Number n ? n.longValue() : null;
+        Integer sessionYear = match.get("sessionYear") instanceof Number n ? n.intValue() : request.getSessionYear();
+        Integer semester = match.get("semester") instanceof Number n ? n.intValue() : request.getSemester();
+
+        Long facultyId = null;
+        if (labId != null) {
+            List<Long> facIds = jdbc.queryForList("""
+                    SELECT af.id
+                    FROM academic_lab_faculty alf
+                    JOIN academic_faculty af ON af.user_id = alf.faculty_id
+                    WHERE alf.lab_id = :labId
+                    ORDER BY af.id ASC
+                    LIMIT 1
+                    """, Map.of("labId", labId), Long.class);
+            if (!facIds.isEmpty()) {
+                facultyId = facIds.get(0);
+            }
+        }
+        return new CourseContext(courseId, facultyId, semester, sessionYear);
+    }
+
+    private boolean isTeacherAssignedToCourse(Long teacherUserId, Long courseId, Integer sessionYear, Integer semester) {
+        if (jdbc == null || teacherUserId == null || courseId == null) return false;
+        Map<String, Object> params = new HashMap<>();
+        params.put("teacherId", teacherUserId);
+        params.put("courseId", courseId);
+        String termFilter = "";
+        if (sessionYear != null) {
+            termFilter += " AND s.session_year = :sessionYear ";
+            params.put("sessionYear", sessionYear);
+        }
+        if (semester != null) {
+            termFilter += " AND s.semester = :semester ";
+            params.put("semester", semester);
+        }
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(1)
+                FROM academic_lab_faculty alf
+                JOIN academic_labs l ON l.id = alf.lab_id
+                JOIN academic_sections s ON s.id = l.section_id
+                WHERE alf.faculty_id = :teacherId
+                  AND l.course_id = :courseId
+                """ + termFilter, params, Integer.class);
+        return count != null && count > 0;
+    }
+
     private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
         if (transactionTemplate != null) {
             return transactionTemplate.execute(status -> action.get());
@@ -174,13 +264,17 @@ public class SubmissionService {
         }
 
         String studentId = validateAndNormalizeStudentId(request.getStudentId());
+        CourseContext courseCtx = resolveAndValidateCourseContext(user, studentId, request);
         validateFiles(files);
 
-        String relativeStoragePath = SubmissionPathUtils.resolveRelativeStoragePath(
+        String baseStoragePath = SubmissionPathUtils.resolveRelativeStoragePath(
                 request.getWeek(),
                 request.getSection(),
                 studentId
         );
+        final String relativeStoragePath = (courseCtx.courseId() != null)
+                ? baseStoragePath + "/course-" + courseCtx.courseId()
+                : baseStoragePath;
 
         // Prepare file metadata and validate unique filenames before any I/O or DB transactions
         Set<String> seenFilenames = new HashSet<>();
@@ -197,13 +291,19 @@ public class SubmissionService {
             preparedFiles.add(new PreparedFile(file, originalFilename, storageKey, ext, fileType));
         }
 
-        // Check if an existing submission exists
-        Optional<Submission> existingOpt = submissionRepository.findByUserIdAndWeekAndYearAndSection(
-                user.getId(),
-                request.getWeek(),
-                request.getYear(),
-                request.getSection()
-        );
+        // Check if an existing submission exists (course-scoped when courseId is provided)
+        Optional<Submission> existingOpt = (courseCtx.courseId() != null)
+                ? submissionRepository.findByUserIdAndWeekAndYearAndSectionAndCourseId(
+                        user.getId(),
+                        request.getWeek(),
+                        request.getYear(),
+                        request.getSection(),
+                        courseCtx.courseId())
+                : submissionRepository.findByUserIdAndWeekAndYearAndSection(
+                        user.getId(),
+                        request.getWeek(),
+                        request.getYear(),
+                        request.getSection());
 
         // If replacing an existing submission, clean up previous files in storage
         if (existingOpt.isPresent()) {
@@ -237,6 +337,12 @@ public class SubmissionService {
                 if (request.getBranch() != null) {
                     submission.setBranch(request.getBranch().trim());
                 }
+                if (courseCtx.courseId() != null) {
+                    submission.setCourseId(courseCtx.courseId());
+                    submission.setFacultyId(courseCtx.facultyId());
+                    submission.setSemester(courseCtx.semester());
+                    submission.setSessionYear(courseCtx.sessionYear());
+                }
                 submission.setTrainingConsent(consentGranted);
                 submission.setTrainingConsentAt(consentTimestamp);
                 submission.getFiles().clear();
@@ -250,6 +356,10 @@ public class SubmissionService {
                         .year(request.getYear())
                         .section(request.getSection())
                         .branch(request.getBranch() != null ? request.getBranch().trim() : null)
+                        .courseId(courseCtx.courseId())
+                        .facultyId(courseCtx.facultyId())
+                        .semester(courseCtx.semester())
+                        .sessionYear(courseCtx.sessionYear())
                         .trainingConsent(consentGranted)
                         .trainingConsentAt(consentTimestamp)
                         .storagePath(relativeStoragePath)
@@ -341,6 +451,34 @@ public class SubmissionService {
     }
 
     /**
+     * Filters lab submissions for teachers/admins with optional course scoping and teacher authorization.
+     * Legacy submissions (courseId == null) remain visible when no specific courseId is requested.
+     */
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> filterSubmissionsForTeacher(Integer week, YearLevel year, Integer section,
+                                                                String studentId, Long courseId, User actor) {
+        boolean isTeacher = actor != null && actor.getRole() == Role.TEACHER;
+        if (isTeacher && courseId != null && !isTeacherAssignedToCourse(actor.getId(), courseId, null, null)) {
+            throw new AccessDeniedException("You are not assigned to this lab course.");
+        }
+        return submissionRepository.findAll(
+                com.selva.authportal.repository.SubmissionSpecification.withFilters(week, year, section, studentId)
+        ).stream()
+                .filter(sub -> {
+                    if (courseId != null) {
+                        return courseId.equals(sub.getCourseId());
+                    }
+                    if (isTeacher && sub.getCourseId() != null) {
+                        return isTeacherAssignedToCourse(actor.getId(), sub.getCourseId(), sub.getSessionYear(), sub.getSemester());
+                    }
+                    return true;
+                })
+                .sorted(Comparator.comparing(Submission::getStudentId))
+                .map(SubmissionResponse::fromEntity)
+                .collect(Collectors.toList());
+    }
+
+    /**
      * Fetches raw submission entities for teacher ZIP generation.
      * Ensures all submission files are fully loaded and initialized within the transaction.
      */
@@ -410,9 +548,14 @@ public class SubmissionService {
         Submission submission = submissionRepository.findById(submissionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Submission not found with id: " + submissionId));
 
-        // Authorization check: students must own the submission
+        // Authorization check: students must own the submission; teachers must be assigned to course-scoped submissions
         if (currentUser.getRole() == Role.STUDENT && !submission.getUser().getId().equals(currentUser.getId())) {
             throw new AccessDeniedException("You do not have permission to access files from this submission.");
+        }
+        if (currentUser.getRole() == Role.TEACHER && submission.getCourseId() != null) {
+            if (!isTeacherAssignedToCourse(currentUser.getId(), submission.getCourseId(), submission.getSessionYear(), submission.getSemester())) {
+                throw new AccessDeniedException("You are not assigned to this submission's lab course.");
+            }
         }
 
         SubmissionFile submissionFile = submissionFileRepository.findByIdAndSubmissionId(fileId, submissionId)

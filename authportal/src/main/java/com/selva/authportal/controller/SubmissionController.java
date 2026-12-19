@@ -152,12 +152,17 @@ public class SubmissionController {
     @GetMapping("/teacher")
     @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")
     public ResponseEntity<List<SubmissionResponse>> filterTeacherSubmissions(
+            @AuthenticationPrincipal UserDetails userDetails,
             @RequestParam(value = "week", required = false) Integer week,
             @RequestParam(value = "year", required = false) com.selva.authportal.model.YearLevel year,
             @RequestParam(value = "section", required = false) Integer section,
-            @RequestParam(value = "studentId", required = false) String studentId
+            @RequestParam(value = "studentId", required = false) String studentId,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        List<SubmissionResponse> responses = submissionService.filterSubmissionsForTeacher(week, year, section, studentId);
+        User currentUser = userDetails != null ? resolveCurrentUser(userDetails) : null;
+        List<SubmissionResponse> responses = (courseId != null || (currentUser != null && currentUser.getRole() == com.selva.authportal.model.Role.TEACHER))
+                ? submissionService.filterSubmissionsForTeacher(week, year, section, studentId, courseId, currentUser)
+                : submissionService.filterSubmissionsForTeacher(week, year, section, studentId);
         return ResponseEntity.ok(responses);
     }
 
