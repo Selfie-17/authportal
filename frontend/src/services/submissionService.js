@@ -151,13 +151,14 @@ export const submissionService = {
   /**
    * Downloads teacher ZIP archive preserving student ID directories.
    */
-  async downloadSubmissionsZip({ week, year, section, semester, sessionYear }) {
+  async downloadSubmissionsZip({ week, year, section, semester, sessionYear, courseId }) {
     const params = new URLSearchParams();
     params.append('week', week);
     if (year) params.append('year', year);
     if (section) params.append('section', section);
     if (semester) params.append('semester', semester);
     if (sessionYear) params.append('sessionYear', sessionYear);
+    if (courseId) params.append('courseId', courseId);
 
     const url = `${API_ENDPOINTS.TEACHER_DOWNLOAD_ZIP}?${params.toString()}`;
     const headers = this.getHeaders();

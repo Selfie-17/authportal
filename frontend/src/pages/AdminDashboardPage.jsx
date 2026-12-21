@@ -66,12 +66,13 @@ export default function AdminDashboardPage() {
   const [submissionRevision, setSubmissionRevision] = useState(0);
   const [subSessionYear, setSubSessionYear] = useState('');
   const [subSemester, setSubSemester] = useState('');
+  const [subCourseId, setSubCourseId] = useState('');
   const [subWeek, setSubWeek] = useState('');
   const [subYear, setSubYear] = useState('');
   const [subSection, setSubSection] = useState('');
   const [subStudentId, setSubStudentId] = useState('');
   const [subLoading, setSubLoading] = useState(false);
-  const [subFilterOptions, setSubFilterOptions] = useState({ years: [], sections: [] });
+  const [subFilterOptions, setSubFilterOptions] = useState({ years: [], sections: [], courses: [] });
   const [downloadingZip, setDownloadingZip] = useState(false);
 
   // Evaluation JSON Upload State (Admin Only)
@@ -285,6 +286,7 @@ export default function AdminDashboardPage() {
           studentId: subStudentId.trim(),
           semester: subSemester || undefined,
           sessionYear: subSessionYear || undefined,
+          courseId: subCourseId || undefined,
           page,
           size: SUBMISSIONS_PER_PAGE,
           signal: controller.signal,
@@ -310,7 +312,7 @@ export default function AdminDashboardPage() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [activeTab, submissionPage, subWeek, subYear, subSection, subStudentId, subSemester, subSessionYear, submissionRevision]);
+  }, [activeTab, submissionPage, subWeek, subYear, subSection, subStudentId, subSemester, subSessionYear, subCourseId, submissionRevision]);
 
   const loadFeedbacks = useCallback(async () => {
     setFbLoading(true);
@@ -343,6 +345,7 @@ export default function AdminDashboardPage() {
         section: subSection ? Number(subSection) : undefined,
         semester: subSemester ? Number(subSemester) : undefined,
         sessionYear: subSessionYear ? Number(subSessionYear) : undefined,
+        courseId: subCourseId ? Number(subCourseId) : undefined,
       });
     } catch (err) {
       alert('Failed to download ZIP: ' + err.message);
@@ -410,6 +413,7 @@ export default function AdminDashboardPage() {
           setSubFilterOptions({
             years: Array.isArray(opts?.years) ? opts.years : [],
             sections: Array.isArray(opts?.sections) ? opts.sections : [],
+            courses: Array.isArray(opts?.courses) ? opts.courses : [],
           });
         })
         .catch(() => {});
@@ -921,7 +925,7 @@ export default function AdminDashboardPage() {
                   <select
                     className="filter-select"
                     value={subSessionYear}
-                    onChange={(e) => { setSubSessionYear(e.target.value); setSubmissionPage(1); }}
+                    onChange={(e) => { setSubSessionYear(e.target.value); setSubCourseId(''); setSubmissionPage(1); }}
                   >
                     <option value="">All Academic Years</option>
                     {[currentTerm().year - 1, currentTerm().year, currentTerm().year + 1].map((yr) => (
@@ -935,11 +939,30 @@ export default function AdminDashboardPage() {
                   <select
                     className="filter-select"
                     value={subSemester}
-                    onChange={(e) => { setSubSemester(e.target.value); setSubmissionPage(1); }}
+                    onChange={(e) => { setSubSemester(e.target.value); setSubCourseId(''); setSubmissionPage(1); }}
                   >
                     <option value="">All Semesters</option>
                     <option value="1">Semester 1</option>
                     <option value="2">Semester 2</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Subject / Lab</label>
+                  <select
+                    className="filter-select"
+                    value={subCourseId}
+                    onChange={(e) => { setSubCourseId(e.target.value); setSubmissionPage(1); }}
+                  >
+                    <option value="">All Subjects / Labs</option>
+                    {(subFilterOptions.courses || [])
+                      .filter((c) => (!subSessionYear || String(c.sessionYear) === String(subSessionYear))
+                        && (!subSemester || String(c.semester) === String(subSemester)))
+                      .map((c) => (
+                        <option key={c.courseId} value={String(c.courseId)}>
+                          {c.branch ? `${c.labName} — ${c.branch}` : c.labName}
+                        </option>
+                      ))}
                   </select>
                 </div>
 

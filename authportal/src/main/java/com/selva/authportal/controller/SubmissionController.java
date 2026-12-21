@@ -178,9 +178,10 @@ public class SubmissionController {
             @RequestParam(value = "year", required = false) com.selva.authportal.model.YearLevel year,
             @RequestParam(value = "section", required = false) Integer section,
             @RequestParam(value = "semester", required = false) Integer semester,
-            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        List<Submission> submissions = submissionService.getSubmissionsForZip(week, year, section, semester, sessionYear);
+        List<Submission> submissions = submissionService.getSubmissionsForZip(week, year, section, semester, sessionYear, courseId);
         List<ZipArchiveService.ZipSourceFile> sources = zipArchiveService.snapshotSourceFiles(submissions);
         String zipFilename = zipArchiveService.getArchiveFilename(week, section);
         int submissionCount = submissions.size();

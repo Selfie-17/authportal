@@ -110,6 +110,7 @@ export const adminService = {
     if (params.studentId) url.searchParams.set('studentId', params.studentId);
     if (params.semester) url.searchParams.set('semester', params.semester);
     if (params.sessionYear) url.searchParams.set('sessionYear', params.sessionYear);
+    if (params.courseId) url.searchParams.set('courseId', params.courseId);
     if (params.page !== undefined) url.searchParams.set('page', params.page);
     if (params.size !== undefined) url.searchParams.set('size', params.size);
 

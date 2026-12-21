@@ -32,6 +32,18 @@ public class SubmissionSpecification {
             Integer semester,
             Integer sessionYear
     ) {
+        return withFilters(week, year, section, studentId, semester, sessionYear, null);
+    }
+
+    public static Specification<Submission> withFilters(
+            Integer week,
+            YearLevel year,
+            Integer section,
+            String studentId,
+            Integer semester,
+            Integer sessionYear,
+            Long courseId
+    ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
@@ -43,6 +55,9 @@ public class SubmissionSpecification {
             }
             if (section != null) {
                 predicates.add(cb.equal(root.get("section"), section));
+            }
+            if (courseId != null) {
+                predicates.add(cb.equal(root.get("courseId"), courseId));
             }
             if (studentId != null && !studentId.trim().isEmpty()) {
                 predicates.add(cb.like(cb.upper(root.get("studentId")), "%" + studentId.trim().toUpperCase() + "%"));

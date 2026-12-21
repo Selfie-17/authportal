@@ -495,12 +495,18 @@ public class SubmissionService {
     @Transactional(readOnly = true)
     public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section,
                                                  Integer semester, Integer sessionYear) {
+        return getSubmissionsForZip(week, year, section, semester, sessionYear, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section,
+                                                 Integer semester, Integer sessionYear, Long courseId) {
         if (week == null) {
             throw new IllegalArgumentException("Week is required to generate a ZIP archive.");
         }
         List<Submission> submissions = submissionRepository.findAll(
                 com.selva.authportal.repository.SubmissionSpecification.withFilters(
-                        week, year, section, null, semester, sessionYear
+                        week, year, section, null, semester, sessionYear, courseId
                 )
         ).stream()
                 .distinct()

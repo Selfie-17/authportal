@@ -40,6 +40,9 @@ public class AdminService {
     private final PasswordEncoder passwordEncoder;
     private UserCacheService userCacheService;
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+
     public AdminService(UserRepository userRepository,
                         SubmissionRepository submissionRepository,
                         TeacherFeedbackRepository feedbackRepository,
@@ -189,8 +192,14 @@ public class AdminService {
     @Transactional(readOnly = true)
     public List<SubmissionResponse> getAllSubmissions(Integer week, YearLevel year, Integer section, String studentId,
                                                       Integer semester, Integer sessionYear) {
+        return getAllSubmissions(week, year, section, studentId, semester, sessionYear, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SubmissionResponse> getAllSubmissions(Integer week, YearLevel year, Integer section, String studentId,
+                                                      Integer semester, Integer sessionYear, Long courseId) {
         return submissionRepository.findAll(
-                        SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear)
+                        SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear, courseId)
                 ).stream()
                 .sorted(Comparator.comparing(Submission::getCreatedAt).reversed())
                 .map(SubmissionResponse::fromEntity)
@@ -200,16 +209,23 @@ public class AdminService {
     @Transactional(readOnly = true)
     public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
                                                      int page, int size) {
-        return getSubmissionsPage(week, year, section, studentId, null, null, page, size);
+        return getSubmissionsPage(week, year, section, studentId, null, null, null, page, size);
     }
 
     @Transactional(readOnly = true)
     public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
                                                      Integer semester, Integer sessionYear,
                                                      int page, int size) {
+        return getSubmissionsPage(week, year, section, studentId, semester, sessionYear, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
+                                                     Integer semester, Integer sessionYear, Long courseId,
+                                                     int page, int size) {
         var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         var submissions = submissionRepository.findPageWithDetails(
-                SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear), request)
+                SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear, courseId), request)
                 .map(SubmissionResponse::fromEntity);
         return new SubmissionPageResponse(submissions.getContent(), submissions.getTotalElements());
     }
@@ -220,7 +236,14 @@ public class AdminService {
                 .map(Enum::name)
                 .toList();
         List<Integer> sections = submissionRepository.findDistinctSections();
-        return java.util.Map.of("years", years, "sections", sections);
+        List<java.util.Map<String, Object>> courses = jdbc != null
+                ? jdbc.queryForList("""
+                        SELECT id AS courseId, lab_name AS labName, branch, semester, session_year AS sessionYear
+                        FROM academic_lab_courses
+                        ORDER BY session_year DESC, semester DESC, lab_name, branch
+                        """, java.util.Map.of())
+                : List.of();
+        return java.util.Map.of("years", years, "sections", sections, "courses", courses);
     }
 
     /**

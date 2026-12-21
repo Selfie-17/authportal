@@ -110,8 +110,8 @@ export default function ReportFilters({
           </div>
         )}
 
-        {/* 1b. Subject / Lab Dropdown (Semester 2+ dynamic allocations) */}
-        {setCourseId && (semester === 2 || subjectOptions.length > 0) && (
+        {/* 1b. Subject / Lab Dropdown (dynamic allocations for selected term) */}
+        {setCourseId && (
           <div className="filter-group">
             <label htmlFor="filter-subject" className="filter-field-label">
               Subject / Lab

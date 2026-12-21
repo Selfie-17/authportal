@@ -527,16 +527,13 @@ public class EvaluationService {
 
         boolean teacherScoped = isTeacher && selectedSem == 2;
         boolean adminAllEnrolledSem2 = isAdmin && selectedSem == 2;
-        List<TeacherEvaluationGridResponse.SubjectOption> availableSubjects = selectedSem == 2
-                ? findAvailableSubjects(actor, selectedSessionYear, selectedSem)
-                : List.of();
+        List<TeacherEvaluationGridResponse.SubjectOption> availableSubjects =
+                findAvailableSubjects(actor, selectedSessionYear, selectedSem);
         Long selectedCourseId = requestedCourseId;
-        if (selectedCourseId != null && selectedSem == 2) {
+        if (selectedCourseId != null) {
             if (isTeacher) {
                 assertTeacherCanAccessCourse(actor.getId(), selectedCourseId, selectedSessionYear, selectedSem);
             }
-        } else if (selectedSem != 2) {
-            selectedCourseId = null;
         }
 
         int assignedClassCount = 0;
