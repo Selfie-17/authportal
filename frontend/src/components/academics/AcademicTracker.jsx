@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ACADEMIC_API, sendAcademic } from '../../services/academicsService';
+import { authService } from '../../services/authService';
 import {
   AcademicTable, DownloadButton, Field, Notice, Panel, Resource, Status, istTime, useAcademicResource,
 } from './AcademicUI';
@@ -111,11 +113,21 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
               <p className="academic-muted">{work.deadline ? `Due ${istTime(work.deadline)} IST` : 'Draft'}
                 {work.published && ` · ${students.filter((student) => student.handinId).length}/${students.length} submitted`}</p>
             </div>
-            {work.published && students.some((student) => student.handinId) && (
-              <DownloadButton path={`${ACADEMIC_API}/weeks/${workId}/zip`} filename={`week-${work.week}-submissions.zip`}>
-                Download ZIP
-              </DownloadButton>
-            )}
+            <div className="academic-row" style={{ gap: '0.5rem' }}>
+              {authService.getCurrentUser()?.role === 'ADMIN' && (
+                <Link
+                  to={`/admin/academics?tab=ai-export&workId=${workId}`}
+                  className="btn-secondary"
+                >
+                  Download for AI Evaluation
+                </Link>
+              )}
+              {work.published && students.some((student) => student.handinId) && (
+                <DownloadButton path={`${ACADEMIC_API}/weeks/${workId}/zip`} filename={`week-${work.week}-submissions.zip`}>
+                  Download ZIP
+                </DownloadButton>
+              )}
+            </div>
           </div>
         </div>
         {work.published && (

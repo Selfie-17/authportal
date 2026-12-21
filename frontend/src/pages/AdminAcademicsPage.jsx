@@ -4,6 +4,7 @@ import { ADMIN_ACADEMIC_API, sendAcademic } from '../services/academicsService';
 import AcademicTracker from '../components/academics/AcademicTracker';
 import StudentExcelImport from '../components/academics/StudentExcelImport';
 import LabAssignments from '../components/academics/LabAssignments';
+import AiExportPanel from '../components/academics/AiExportPanel';
 import AdminStatCard from '../components/admin/AdminStatCard';
 import Pagination from '../components/admin/Pagination';
 import {
@@ -11,7 +12,7 @@ import {
   currentTerm, istTime, sessionLabel, useAcademicResource,
 } from '../components/academics/AcademicUI';
 
-const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab Assignments']];
+const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab Assignments'], ['ai-export', 'AI Export']];
 const YEAR_LABELS = { PG1: 'MTech Year 1', PG2: 'MTech Year 2' };
 const BRANCH_BADGES = {
   CSE: 'CS', ECE: 'EC', EEE: 'EE', 'CSE AI & ML': 'AI',
@@ -507,6 +508,7 @@ export default function AdminAcademicsPage() {
           </nav>
 
           <Resource result={result} loadingText={`Loading ${title} semester dashboard…`}>{(data) => {
+            if (tab === 'ai-export') return <AiExportPanel initialWorkId={params.get('workId')} />;
             if (tab === 'students') return <StudentDirectory key={base} base={base} data={data} onChanged={refresh} />;
             if (tab === 'labs') return <LabAssignments key={base} base={base} data={data} onChanged={refresh} />;
             return <Analytics key={base} data={data} />;
