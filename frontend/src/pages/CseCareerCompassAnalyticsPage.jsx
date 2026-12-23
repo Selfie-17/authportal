@@ -84,10 +84,10 @@ export default function CseCareerCompassAnalyticsPage() {
     <div className="portal-layout">
       <Navbar />
 
-      <main className="portal-container">
+      <main className="portal-container compass-analytics">
         <div className="page-intro career-compass-analytics-page-header">
           <div>
-            <h2>CSE Career Compass Analytics</h2>
+            <h1>Career Compass analytics</h1>
             <p>
               {loading
                 ? 'Loading latest click statistics...'
@@ -101,7 +101,7 @@ export default function CseCareerCompassAnalyticsPage() {
               className="btn-secondary"
               onClick={() => navigate('/cse-career-compass')}
             >
-              ← Back to Career Compass
+              ← Career Compass
             </button>
             <button
               type="button"
@@ -121,22 +121,20 @@ export default function CseCareerCompassAnalyticsPage() {
           </div>
         )}
 
-        <div className="career-compass-metrics-grid" style={{ marginBottom: '1.5rem' }}>
+        <div className="career-compass-metrics-grid" role="group" aria-label="Analytics view" style={{ marginBottom: '1.5rem' }}>
           <AdminStatCard
-            icon="👤"
-            label="Unique User Clicks"
+            icon={null}
+            label="Unique users"
             value={loading ? '…' : analytics.uniqueUserClicks}
-            subtitle="Click to view unique students & click counts"
             accentColor="#2563eb"
             onClick={() => handleSelectFilter('UNIQUE')}
             isActive={isUniqueMode}
             activeBadge="Filtered"
           />
           <AdminStatCard
-            icon="🖱️"
-            label="Total Clicks"
+            icon={null}
+            label="Total clicks"
             value={loading ? '…' : analytics.totalClicks}
-            subtitle="Click to view all timestamped click events"
             accentColor="#7c3aed"
             onClick={() => handleSelectFilter('ALL')}
             isActive={!isUniqueMode}
@@ -156,25 +154,6 @@ export default function CseCareerCompassAnalyticsPage() {
                   : 'Chronological timestamped record of every click on CSE Career Compass'}
               </p>
             </div>
-
-            <div className="career-compass-filter-toolbar">
-              <div className="career-compass-filter-pills" role="group" aria-label="Analytics view filter">
-                <button
-                  type="button"
-                  className={`career-compass-filter-pill ${!isUniqueMode ? 'active' : ''}`}
-                  onClick={() => handleSelectFilter('ALL')}
-                >
-                  All Clicks ({analytics.totalClicks})
-                </button>
-                <button
-                  type="button"
-                  className={`career-compass-filter-pill ${isUniqueMode ? 'active' : ''}`}
-                  onClick={() => handleSelectFilter('UNIQUE')}
-                >
-                  Unique Users ({analytics.uniqueUserClicks})
-                </button>
-              </div>
-            </div>
           </div>
 
           {loading ? (
@@ -188,7 +167,7 @@ export default function CseCareerCompassAnalyticsPage() {
           ) : rows.length > 0 ? (
             <>
               <div className="portal-table-container">
-                <table className="portal-table">
+                <table className="portal-table admin-records compass-records">
                   <thead>
                     <tr>
                       <th>#</th>
@@ -225,10 +204,10 @@ export default function CseCareerCompassAnalyticsPage() {
                                 {entry.clickCount} {entry.clickCount === 1 ? 'click' : 'clicks'}
                               </span>
                             </td>
-                            <td title={entry.firstClickedAt || ''}>
+                            <td data-label="First click" title={entry.firstClickedAt || ''}>
                               {formatTimestamp(entry.firstClickedAt)}
                             </td>
-                            <td title={entry.lastClickedAt || ''}>
+                            <td data-label="Last click" title={entry.lastClickedAt || ''}>
                               {formatTimestamp(entry.lastClickedAt)}
                             </td>
                           </tr>
@@ -245,7 +224,7 @@ export default function CseCareerCompassAnalyticsPage() {
                             <td>
                               <RoleBadge role={entry.userRole} />
                             </td>
-                            <td title={entry.clickedAt || ''}>
+                            <td data-label="Clicked" title={entry.clickedAt || ''}>
                               {formatTimestamp(entry.clickedAt)}
                             </td>
                           </tr>

@@ -12,7 +12,7 @@ import {
   currentTerm, istTime, sessionLabel, useAcademicResource,
 } from '../components/academics/AcademicUI';
 
-const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab Assignments'], ['ai-export', 'AI Export']];
+const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab assignments'], ['ai-export', 'AI export']];
 const YEAR_LABELS = { PG1: 'MTech Year 1', PG2: 'MTech Year 2' };
 const BRANCH_BADGES = {
   CSE: 'CS', ECE: 'EC', EEE: 'EE', 'CSE AI & ML': 'AI',
@@ -199,6 +199,7 @@ function Analytics({ data }) {
       badge={`${cohorts.length} ${cohorts.length === 1 ? 'section' : 'sections'}`}
     >
       <AcademicTable
+        compact
         rows={cohorts}
         empty="No sections match the selected filters."
         columns={[
@@ -267,22 +268,25 @@ function StudentDirectory({ base, data, onChanged }) {
   }
 
   return <>
-    <Panel
-      title="Enroll a roster student"
-      actions={<Link className="btn-secondary" to="/admin/students">Manage student records</Link>}
-    >
-      <form className="academic-panel-body academic-form" onSubmit={enroll}>
-        <div className="academic-row">
-          <Field label="Student ID"><input className="form-input" name="studentId" required maxLength={32} placeholder="e.g. N210001" /></Field>
-          <YearField years={data.years} />
-          <Field label="Section"><input className="form-input" name="section" required maxLength={50} placeholder="e.g. 1" /></Field>
-          <button type="submit" className="btn-admin-add-user" disabled={busy}>{busy ? 'Enrolling…' : 'Enroll student'}</button>
-        </div>
-        <Notice>{notice}</Notice><Notice error>{error}</Notice>
-      </form>
-    </Panel>
+    <details className="enrollment-tools">
+      <summary>Enroll or import students</summary>
+      <Panel
+        title="Enroll a roster student"
+        actions={<Link className="btn-secondary" to="/admin/students">Manage student records</Link>}
+      >
+        <form className="academic-panel-body academic-form" onSubmit={enroll}>
+          <div className="academic-row">
+            <Field label="Student ID"><input className="form-input" name="studentId" required maxLength={32} placeholder="e.g. N210001" /></Field>
+            <YearField years={data.years} />
+            <Field label="Section"><input className="form-input" name="section" required maxLength={50} placeholder="e.g. 1" /></Field>
+            <button type="submit" className="btn-admin-add-user" disabled={busy}>{busy ? 'Enrolling…' : 'Enroll student'}</button>
+          </div>
+          <Notice>{notice}</Notice><Notice error>{error}</Notice>
+        </form>
+      </Panel>
 
-    <StudentExcelImport base={base} years={data.years} onImported={refresh} />
+      <StudentExcelImport base={base} years={data.years} onImported={refresh} />
+    </details>
 
     <Panel
       title="Semester roster"
@@ -299,11 +303,13 @@ function StudentDirectory({ base, data, onChanged }) {
     >
       <div className="admin-filters-bar academic-filters-bar">
         <div className="admin-search-wrapper academic-search-flex">
-          <span className="search-icon" aria-hidden="true">🔍</span>
+          <svg className="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+          </svg>
           <input
             type="text"
             className="admin-search-input"
-            placeholder="Search by student name or ID..."
+            aria-label="Find a student" placeholder="Name or student ID"
             value={query}
             onChange={(event) => { setQuery(event.target.value); setPage(1); }}
           />
@@ -377,20 +383,20 @@ export default function AdminAcademicsPage() {
   return (
     <AcademicLayout
       title={title}
-      headerCard={Boolean(branch)}
+      className="admin-academics"
       description={!branch
         ? null
         : hasSemester
           ? `Academic session ${sessionLabel(session)} · Semester ${semester}`
           : BRANCH_SUBTITLES[branch[0]] ?? branch[1]}
       actions={!branch ? (
-        <Link className="btn-secondary" to="/admin/students">Student Roster</Link>
+        <Link className="btn-secondary" to="/admin/students">Student roster</Link>
       ) : hasSemester ? (
-        <Link className="btn-secondary" to={branchPath}>Change Semester</Link>
+        <Link className="btn-secondary" to={branchPath}>Change semester</Link>
       ) : null}
       navigation={(
         <>
-          <Link to="/admin">Admin Console</Link>
+          <Link to="/admin">Admin console</Link>
           <span aria-hidden="true">›</span>
           {branch ? <Link to="/admin/academics">Academics</Link> : <span>Academics</span>}
           {branch && (
@@ -407,9 +413,9 @@ export default function AdminAcademicsPage() {
           {(activeBranches) => (
             <section className="academic-branches-section" aria-labelledby="academic-branches-title">
               <div className="academic-section-bar">
-                <h2 id="academic-branches-title">Academic Branches</h2>
+                <h2 id="academic-branches-title">Branches</h2>
                 <span className="academic-count-badge">
-                  {activeBranches.length} Active {activeBranches.length === 1 ? 'Program' : 'Programs'}
+                  {activeBranches.length} active
                 </span>
               </div>
               {activeBranches.length === 0 ? (
@@ -458,8 +464,7 @@ export default function AdminAcademicsPage() {
 
           <section className="academic-branches-section" aria-label="Semesters">
             <div className="academic-section-bar">
-              <h2>Select Semester · {sessionLabel(session)}</h2>
-              <span className="academic-count-badge">2 Semesters</span>
+              <h2>Semesters · {sessionLabel(session)}</h2>
             </div>
             <div className="academic-grid">
               {[1, 2].map((value) => {

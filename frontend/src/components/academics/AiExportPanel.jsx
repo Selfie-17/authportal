@@ -250,7 +250,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
           <Notice error>{error}</Notice>
           <Notice>{notice}</Notice>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '0.9rem', marginBottom: '0.75rem' }}>
             <MultiChipSelect
               label="Academic Session"
               options={options.sessionYears || []}
@@ -307,7 +307,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '0.9rem', marginBottom: '0.75rem' }}>
             <div>
               <label style={{ fontSize: '0.78rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '0.3rem' }}>
                 Student ID Search (optional)
@@ -345,7 +345,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
             <span><strong>Est. manuals:</strong> {formatBytes(totals.estimatedMaterialBytes)}</span>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div className="academic-row export-selection">
             <button
               type="button"
               className="btn-secondary"

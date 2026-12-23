@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import Pagination from '../components/admin/Pagination';
 import Navbar from '../components/Navbar';
 import { adminCodingAnalyticsService } from '../services/codingAnalyticsService';
 import '../styles/portal.css';
 import '../styles/compiler.css';
+
+const SESSION_PAGE_SIZE = 12;
 
 function formatDuration(ms) {
   if (ms == null) return '—';
@@ -40,6 +43,9 @@ export default function AdminCodingAnalyticsPage() {
     language: 'ALL',
     status: 'ALL',
   });
+  const [sessionPage, setSessionPage] = useState(1);
+  const detailRef = React.useRef(null);
+  const sessionsRef = React.useRef(null);
   const [overview, setOverview] = useState(null);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -66,6 +72,7 @@ export default function AdminCodingAnalyticsPage() {
         adminCodingAnalyticsService.getStatus(),
       ]);
       setOverview(data);
+      setSessionPage(1);
       setTrackingEnabled(Boolean(status?.enabled ?? data?.trackingEnabled));
     } catch (err) {
       setError(err.message || 'Failed to load coding analytics.');
@@ -100,6 +107,7 @@ export default function AdminCodingAnalyticsPage() {
 
   const openSession = async (sessionId) => {
     setSelectedSessionId(sessionId);
+    setDetail(null);
     setDetailLoading(true);
     setPlaying(false);
     try {
@@ -112,6 +120,13 @@ export default function AdminCodingAnalyticsPage() {
       setDetailLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (detail && !detailLoading) {
+      detailRef.current?.focus({ preventScroll: true });
+      detailRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [detail, detailLoading]);
 
   // Load before/after snapshots for the Code Evolution Viewer
   useEffect(() => {
@@ -170,12 +185,10 @@ export default function AdminCodingAnalyticsPage() {
     <div className="portal-layout">
       <Navbar />
 
-      <main className="portal-container" style={{ maxWidth: 1400, margin: '0 auto', padding: '24px 20px' }}>
+      <main className="portal-container coding-analytics">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <h1 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 800, color: '#0F172A' }}>
-              Coding Behaviour Analytics
-            </h1>
+            <h1>Coding analytics</h1>
             <span
               style={{
                 display: 'inline-flex',
@@ -184,7 +197,7 @@ export default function AdminCodingAnalyticsPage() {
                 padding: '4px 10px',
                 borderRadius: 9999,
                 fontSize: '0.78rem',
-                fontWeight: 700,
+                fontWeight: 500,
                 background: trackingEnabled ? '#DCFCE7' : '#FEF3C7',
                 color: trackingEnabled ? '#166534' : '#92400E',
                 border: `1px solid ${trackingEnabled ? '#86EFAC' : '#FCD34D'}`,
@@ -199,7 +212,7 @@ export default function AdminCodingAnalyticsPage() {
                   background: trackingEnabled ? '#16A34A' : '#D97706',
                 }}
               />
-              {trackingEnabled ? 'Tracking Enabled' : 'Tracking Disabled (Paused)'}
+              {trackingEnabled ? 'Tracking on' : 'Tracking paused'}
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -211,7 +224,7 @@ export default function AdminCodingAnalyticsPage() {
                 padding: '8px 14px',
                 borderRadius: 8,
                 fontSize: '0.84rem',
-                fontWeight: 700,
+                fontWeight: 500,
                 cursor: statusBusy ? 'not-allowed' : 'pointer',
                 border: trackingEnabled ? '1px solid #FECACA' : '1px solid #2563EB',
                 background: trackingEnabled ? '#FEF2F2' : '#2563EB',
@@ -244,7 +257,7 @@ export default function AdminCodingAnalyticsPage() {
               fontWeight: 500,
             }}
           >
-            Code behaviour tracking and snapshot capture are currently paused (disabled). New compiler sessions and code snapshots will not be recorded until enabled.
+            Tracking is paused. New sessions and code snapshots won’t be recorded.
           </div>
         )}
 
@@ -307,39 +320,33 @@ export default function AdminCodingAnalyticsPage() {
 
         {/* Filters */}
         <section className="portal-card" style={{ marginBottom: 18, padding: 16 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'end' }}>
+          <form className="session-filters" onSubmit={(event) => { event.preventDefault(); loadOverview(); }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                Student ID / Email
-              </label>
+              <label htmlFor="session-studentId">ID or email</label>
               <input
                 type="text"
+                id="session-studentId"
                 value={filters.studentId}
                 onChange={(e) => setFilters((f) => ({ ...f, studentId: e.target.value }))}
                 placeholder="e.g. N210001"
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                Student Name
-              </label>
+              <label htmlFor="session-studentName">Name</label>
               <input
                 type="text"
+                id="session-studentName"
                 value={filters.studentName}
                 onChange={(e) => setFilters((f) => ({ ...f, studentName: e.target.value }))}
                 placeholder="Search name..."
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                Language
-              </label>
+              <label htmlFor="session-language">Language</label>
               <select
+                id="session-language"
                 value={filters.language}
                 onChange={(e) => setFilters((f) => ({ ...f, language: e.target.value }))}
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
               >
                 <option value="ALL">All Languages</option>
                 <option value="c">C</option>
@@ -347,35 +354,31 @@ export default function AdminCodingAnalyticsPage() {
               </select>
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                Session Status
-              </label>
+              <label htmlFor="session-status">Status</label>
               <select
+                id="session-status"
                 value={filters.status}
                 onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #CBD5E1' }}
               >
                 <option value="ALL">All Statuses</option>
                 <option value="ACTIVE">Active</option>
                 <option value="ENDED">Ended</option>
               </select>
             </div>
-            <button type="button" className="btn-primary" onClick={loadOverview} style={{ height: 36 }}>
-              Apply Filters
-            </button>
-          </div>
+            <button type="submit" className="btn-primary">Apply filters</button>
+          </form>
         </section>
 
         {/* Sessions Table */}
-        <section className="portal-card" style={{ marginBottom: 20, padding: 16 }}>
-          <h2 style={{ margin: '0 0 12px', fontSize: '1.05rem' }}>Recorded Coding Sessions</h2>
+        <section className="portal-card recorded-sessions" ref={sessionsRef} tabIndex={-1}>
+          <h2>Recorded sessions</h2>
           {loading ? (
             <p style={{ color: '#64748B' }}>Loading sessions...</p>
           ) : !overview?.sessions?.length ? (
             <p style={{ color: '#64748B' }}>No coding sessions recorded yet.</p>
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table className="modern-table">
+              <table className="modern-table admin-records session-records">
                 <thead>
                   <tr>
                     <th>Student</th>
@@ -389,20 +392,20 @@ export default function AdminCodingAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {overview.sessions.map((s) => (
+                  {overview.sessions.slice((sessionPage - 1) * SESSION_PAGE_SIZE, sessionPage * SESSION_PAGE_SIZE).map((s) => (
                     <tr key={s.sessionId}>
                       <td>
                         <strong>{s.userName}</strong>
                         <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{s.userEmail}</div>
                       </td>
-                      <td>{s.language?.toUpperCase()}</td>
-                      <td>{s.status}</td>
-                      <td>{formatTs(s.startedAt)}</td>
-                      <td>{formatDuration(s.activeDurationMs)}</td>
-                      <td>
+                      <td data-label="Language">{s.language?.toUpperCase()}</td>
+                      <td data-label="Status">{s.status}</td>
+                      <td data-label="Started">{formatTs(s.startedAt)}</td>
+                      <td data-label="Active time">{formatDuration(s.activeDurationMs)}</td>
+                      <td data-label="Compiles (OK/fail)">
                         {s.compileAttempts} ({s.compileSuccesses}/{s.compileFailures})
                       </td>
-                      <td>
+                      <td data-label="Events / snapshots">
                         {s.totalEvents} / {s.snapshotCount}
                       </td>
                       <td>
@@ -414,17 +417,28 @@ export default function AdminCodingAnalyticsPage() {
                   ))}
                 </tbody>
               </table>
+              {overview.sessions.length > SESSION_PAGE_SIZE && (
+                <Pagination currentPage={sessionPage} totalItems={overview.sessions.length}
+                  itemsPerPage={SESSION_PAGE_SIZE} onPageChange={(next) => {
+                    setSessionPage(next);
+                    sessionsRef.current?.scrollIntoView({ block: 'start' });
+                  }} />
+              )}
             </div>
           )}
         </section>
 
         {/* Session Detail, Journey Timeline, Code Evolution & Exports */}
         {selectedSessionId && (
-          <section className="portal-card" style={{ padding: 20 }}>
+          <section className="portal-card session-detail" tabIndex={-1} ref={detailRef} aria-label="Session details">
             {detailLoading ? (
               <p style={{ color: '#64748B' }}>Loading session analytics...</p>
             ) : detail ? (
               <>
+                <button className="session-back" type="button" onClick={() => {
+                  sessionsRef.current?.focus({ preventScroll: true });
+                  sessionsRef.current?.scrollIntoView({ block: 'start' });
+                }}>↑ Back to sessions</button>
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
                   <div>
                     <h2 style={{ margin: 0, fontSize: '1.15rem' }}>

@@ -127,16 +127,17 @@ export default function StudentRosterPage() {
     setRevision((value) => value + 1);
   }
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const hasFilters = Object.values(filters).some(Boolean);
 
   return (
     <div className="portal-layout">
       <Navbar />
       <main className="portal-container roster-page">
-        <Link className="roster-back" to="/admin">← Admin Console</Link>
-        <header className="academic-heading roster-heading">
+        <Link className="roster-back" to="/admin">← Admin console</Link>
+        <header className="roster-heading">
           <div className="admin-header-info">
-            <h1 className="portal-title">Student Roster</h1>
+            <h1 className="portal-title">Student roster</h1>
           </div>
           <div className="academic-row">
             <button type="button" className="btn-secondary" aria-expanded={showImport} aria-controls="roster-excel-import"
@@ -160,13 +161,17 @@ export default function StudentRosterPage() {
             <h2 id="roster-directory-title">Students</h2>
             {!loading && !error && <span>{data.totalItems.toLocaleString()} {data.totalItems === 1 ? 'student' : 'students'}</span>}
           </header>
-          <div className="roster-filters">
+          <div className={`roster-filters${filtersOpen ? ' open' : ''}`}>
             <label>
               <span>Search</span>
               <input type="search" className="form-input" maxLength={120} value={filters.query}
                 placeholder="Name or student ID"
                 onChange={(event) => changeFilters({ ...filters, query: event.target.value })} />
             </label>
+            <button type="button" className="btn-secondary roster-toggle" aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((open) => !open)}>
+              {filtersOpen ? 'Hide filters' : 'Filters'}
+            </button>
             {SECTION_FILTERS.map(({ key, label }) => (
               <label key={key}>
                 <span>{label}</span>
@@ -207,7 +212,7 @@ export default function StudentRosterPage() {
           ) : (
             <>
               <div className="modern-table-responsive roster-table-scroll" tabIndex={0} role="region" aria-label="Student roster table">
-                <table className="modern-table roster-table">
+                <table className="modern-table roster-table admin-records">
                   <thead>
                     <tr>
                       <th scope="col">Student ID</th><th scope="col">Student</th>
@@ -221,7 +226,9 @@ export default function StudentRosterPage() {
                       <tr key={student.studentId}>
                         <td className="roster-student-id">{student.studentId}</td>
                         <td><strong>{student.name}</strong><small>{student.email}</small></td>
-                        <td>{student.branch}</td><td>{student.academicYear}</td><td>{student.section}</td>
+                        <td data-label="Branch">{student.branch}</td>
+                        <td data-label="Year">{student.academicYear}</td>
+                        <td data-label="Section">{student.section}</td>
                         <td><span className={`roster-status ${student.registered ? 'registered' : 'pending'}`}>
                           {student.registered ? 'Registered' : 'Pending'}
                         </span></td>

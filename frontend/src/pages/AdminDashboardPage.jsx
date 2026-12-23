@@ -14,6 +14,7 @@ import { emailService } from '../services/emailService';
 import { extractStudentIdFromEmail } from '../utils/studentDataHelper';
 import { currentTerm } from '../components/academics/AcademicUI';
 import '../styles/portal.css';
+import '../styles/admin-console.css';
 
 const USERS_PER_PAGE = 8;
 const SUBMISSIONS_PER_PAGE = 12;
@@ -520,7 +521,7 @@ export default function AdminDashboardPage() {
   };
 
   return (
-    <div className="portal-layout">
+    <div className="portal-layout admin-console">
       <Navbar />
 
       <main className="portal-container" style={{ maxWidth: '1200px', margin: '0 auto', padding: '2rem 1.5rem 4rem' }}>
@@ -673,33 +674,41 @@ export default function AdminDashboardPage() {
           <button
             type="button"
             className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'users'}
             onClick={() => setActiveTab('users')}
           >
-            <span>User Accounts</span>
+            <span className="tab-full">User Accounts</span>
+            <span className="tab-short">Users</span>
             <span className="admin-tab-badge">{stats.totalUsers}</span>
           </button>
           <button
             type="button"
             className={`admin-tab-btn ${activeTab === 'submissions' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'submissions'}
             onClick={() => setActiveTab('submissions')}
           >
-            <span>📁 Student File Submissions & Batch ZIP</span>
+            <span className="tab-full">📁 Student File Submissions & Batch ZIP</span>
+            <span className="tab-short">Submissions</span>
             <span className="admin-tab-badge">{stats.totalSubmissions}</span>
           </button>
           <button
             type="button"
             className={`admin-tab-btn ${activeTab === 'feedbacks' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'feedbacks'}
             onClick={() => setActiveTab('feedbacks')}
           >
-            <span>Teacher Feedback Logs</span>
+            <span className="tab-full">Teacher Feedback Logs</span>
+            <span className="tab-short">Feedback</span>
             <span className="admin-tab-badge">{stats.totalFeedbacks !== undefined ? stats.totalFeedbacks : feedbacks.length}</span>
           </button>
           <button
             type="button"
             className={`admin-tab-btn ${activeTab === 'emailTest' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'emailTest'}
             onClick={() => setActiveTab('emailTest')}
           >
-            <span>✉️ Test Email</span>
+            <span className="tab-full">✉️ Test Email</span>
+            <span className="tab-short">Test Email</span>
             <span className="admin-tab-badge">Single Recipient</span>
           </button>
         </div>
@@ -779,7 +788,7 @@ export default function AdminDashboardPage() {
               </div>
             ) : (
               <div className="modern-table-responsive">
-                <table className="modern-table">
+                <table className="modern-table console-accounts">
                   <thead>
                     <tr>
                       <th style={{ width: '50px' }}>#</th>
@@ -919,7 +928,7 @@ export default function AdminDashboardPage() {
 
             {/* Submissions Filter Bar */}
             <div className="admin-filters-bar">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', width: '100%' }}>
+              <div className="console-sub-filters" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', width: '100%' }}>
                 <div>
                   <label className="filter-label" style={{ fontSize: '0.75rem' }}>Academic Year</label>
                   <select
@@ -1035,7 +1044,7 @@ export default function AdminDashboardPage() {
               </div>
             ) : (
               <div className="modern-table-responsive">
-                <table className="modern-table">
+                <table className="modern-table console-files">
                   <thead>
                     <tr>
                       <th>Student</th>
@@ -1060,7 +1069,7 @@ export default function AdminDashboardPage() {
                           )}
                         </td>
                         <td>Week {sub.week}</td>
-                        <td>{sub.year}</td>
+                        <td data-label="Year">{sub.year}</td>
                         <td>Sec {sub.section}</td>
                         <td>
                           <div className="file-chips" style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
@@ -1096,7 +1105,7 @@ export default function AdminDashboardPage() {
                         <td>
                           <span className="revision-badge">v{sub.version}</span>
                         </td>
-                        <td style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                        <td data-label="Submitted" style={{ fontSize: '0.8rem', color: '#64748b' }}>
                           {new Date(sub.updatedAt || sub.createdAt).toLocaleDateString(undefined, {
                             month: 'short',
                             day: 'numeric',
@@ -1258,7 +1267,7 @@ export default function AdminDashboardPage() {
               </div>
             ) : (
               <div className="modern-table-responsive">
-                <table className="modern-table">
+                <table className="modern-table console-feedback">
                   <thead>
                     <tr>
                       <th style={{ width: '130px' }}>Student</th>
@@ -1325,7 +1334,7 @@ export default function AdminDashboardPage() {
                             </span>
                           )}
                         </td>
-                        <td style={{ fontSize: '0.85rem', color: '#1e293b' }}>
+                        <td data-label="Evaluator" style={{ fontSize: '0.85rem', color: '#1e293b' }}>
                           {fb.teacherEmail ? (
                             <span style={{ fontFamily: 'monospace', color: '#0369a1', fontWeight: 500 }}>
                               {fb.teacherEmail}
@@ -1351,7 +1360,7 @@ export default function AdminDashboardPage() {
                             {fb.feedbackText || '(No comments provided)'}
                           </div>
                         </td>
-                        <td style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                        <td data-label="Updated" style={{ fontSize: '0.8rem', color: '#64748b' }}>
                           {fb.updatedAt ? new Date(fb.updatedAt).toLocaleString() : '—'}
                         </td>
                         <td style={{ textAlign: 'right', paddingRight: '1.5rem' }}>
@@ -1655,7 +1664,7 @@ export default function AdminDashboardPage() {
                   </div>
 
                   {/* Form Submission Actions */}
-                  <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                  <div className="console-email-actions" style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                     <button
                       type="submit"
                       disabled={testEmailSending || !testEmailTo.trim()}
@@ -1815,7 +1824,7 @@ export default function AdminDashboardPage() {
                 </button>
               </div>
 
-              <div style={{ padding: '1.25rem 1.75rem' }}>
+              <div className="console-note" style={{ padding: '1.25rem 1.75rem' }}>
                 <div style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(2, 1fr)',

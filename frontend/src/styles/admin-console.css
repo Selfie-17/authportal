@@ -1,0 +1,143 @@
+/* Only the /admin console. Keep desktop sizing and the existing portal palette. */
+.admin-console .tab-short { display: none; }
+
+@media (max-width: 1024px) {
+  .admin-console {
+    .portal-container { min-width: 0; padding: 1.25rem clamp(.75rem, 3vw, 1.5rem) 3rem !important; }
+    .admin-header-row { flex-direction: column; align-items: stretch; gap: .85rem; margin-bottom: 1.25rem; }
+    .admin-header-toolbar { justify-content: flex-start; flex-wrap: wrap; }
+    .admin-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+    .admin-stat-card { padding: .9rem; }
+    .admin-stat-top { gap: .5rem; margin-bottom: .5rem; }
+    .admin-stat-label { letter-spacing: normal; font-size: .75rem; }
+    .admin-stat-value { font-size: 1.55rem; }
+
+    .admin-tabs-nav {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: .25rem;
+      margin-bottom: 1rem;
+    }
+    .admin-tab-btn { flex-wrap: wrap; justify-content: center; min-height: 44px; padding: .5rem .25rem; gap: .4rem; }
+    .admin-tab-btn .tab-full, .admin-tab-btn:last-child .admin-tab-badge { display: none; }
+    .admin-tab-btn .tab-short { display: inline; }
+
+    .admin-card-header-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+    .admin-card-header-bar, .admin-filters-bar, .pagination-bar { padding: 1rem; }
+    .admin-filters-bar { gap: .75rem; }
+    .admin-search-wrapper, .admin-filter-group > *, .console-sub-filters > * { min-width: 0; }
+    .admin-filters-bar :is(input, select) { min-width: 0; width: 100%; }
+    .zip-download-box, .zip-badge { max-width: 100%; overflow-wrap: anywhere; }
+    .zip-download-box .btn-primary { margin: 0; justify-content: center; }
+    .pagination-controls { flex-wrap: wrap; justify-content: center; }
+
+    /* Reflow the existing rows so actions remain next to their records. */
+    .modern-table, .modern-table tbody { display: block; width: 100%; }
+    .modern-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .modern-table tbody tr {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .65rem .85rem;
+      padding: 1rem;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .modern-table tbody td {
+      padding: 0 !important;
+      min-width: 0;
+      max-width: 100%;
+      border: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .modern-table td[data-label]::before { content: attr(data-label) " "; }
+    .modern-table td button { min-height: 38px; }
+
+    .console-accounts tr { position: relative; }
+    .console-accounts td:first-child { display: none; }
+    .console-accounts td:nth-child(2) { flex-basis: 100%; padding-right: 3rem !important; }
+    .console-accounts td:nth-child(3) { flex-basis: 100%; }
+    .user-identity-text { min-width: 0; }
+    .user-name-row { flex-wrap: wrap; gap: .25rem; }
+    .console-accounts td:last-child:has(.action-dropdown-menu) { flex-basis: 100%; }
+    .action-menu-container, .action-dropdown-menu { position: static; }
+    .btn-action-trigger { position: absolute; right: 1rem; top: 1rem; width: 40px; height: 40px; }
+    .action-dropdown-menu { text-align: left; }
+
+    .console-files td:first-child, .console-files td:nth-child(5) { flex-basis: 100%; }
+    .console-files td:last-child { margin-left: auto; }
+    .btn-file-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    .console-feedback td:nth-child(n+4) { flex-basis: 100%; text-align: left !important; }
+    .console-feedback td:last-child > div { flex-wrap: wrap; }
+
+    .admin-email-tester-grid > *, .admin-card-header-bar > * { min-width: 0; }
+    .admin-email-tester-grid, .smtp-status-pill, .admin-modal-card, .alert-message { overflow-wrap: anywhere; }
+    .smtp-status-pill, .console-email-actions, .admin-email-preview-col > div:first-child { flex-wrap: wrap; }
+    .admin-modal-card { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+    .admin-modal-footer, .console-note > div:last-child { flex-wrap: wrap; }
+  }
+}
+
+@media (max-width: 768px) {
+  .admin-console {
+    .admin-header-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .admin-header-toolbar :is(button, select) {
+      min-width: 0 !important;
+      min-height: 40px;
+      height: auto;
+      padding: .5rem;
+      white-space: normal;
+      gap: .35rem;
+    }
+    .admin-header-toolbar svg { flex-shrink: 0; }
+    .admin-search-wrapper { flex: auto !important; }
+    .admin-filter-group > div { flex: 1 1 10rem; }
+    .admin-stat-icon { width: 28px; height: 28px; font-size: 1rem; }
+    .admin-tabs-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .admin-email-tester-grid { grid-template-columns: minmax(0, 1fr) !important; padding: 1rem !important; }
+    .admin-email-preview-col > div:first-child { gap: .35rem; }
+    .admin-email-field-group button { min-height: 36px; max-width: 100%; overflow-wrap: anywhere; }
+    .console-email-actions > button { flex: 1 1 auto; justify-content: center; margin: 0; }
+  }
+}
+
+@media (max-width: 620px) {
+  .admin-console {
+    .hamburger-user-name-short { display: none; }
+    .hamburger-user-pill { padding: .35rem; }
+    .hamburger-top-content { padding-inline: .75rem; }
+    .admin-header-row { margin-bottom: 1rem; }
+    .admin-header-info .portal-title { font-size: clamp(1.35rem, 6.5vw, 1.65rem) !important; }
+    .admin-header-toolbar button { font-size: .8rem; }
+    .admin-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    .admin-stat-card {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      padding: .7rem;
+      gap: .35rem .55rem;
+      align-items: center;
+    }
+    .admin-stat-top { display: contents; }
+    .admin-stat-label { grid-area: 1 / 1 / 2 / -1; font-size: .7rem; }
+    .admin-stat-value { font-size: 1.35rem; }
+    .admin-tab-btn { font-size: .85rem; }
+    .admin-tab-badge { padding-inline: .4rem; }
+    .admin-card-header-title { font-size: 1.1rem; }
+    .admin-card-header-bar, .admin-filters-bar, .pagination-bar, .modern-table tbody tr { padding: .85rem; }
+    .admin-card-header-bar .btn-sync-action { margin-left: 0 !important; }
+    .console-sub-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .console-sub-filters > :is(:nth-child(3), :nth-child(4), :last-child) { grid-column: 1 / -1; }
+    .console-sub-filters select { padding-inline: .4rem; font-size: .8rem; }
+    .modern-table tbody tr { column-gap: .5rem; }
+    .pagination-controls { gap: .25rem; }
+    .pagination-btn { min-width: 30px; padding-inline: .3rem; }
+    .admin-modal-header, .admin-modal-body, .admin-modal-footer, .console-note { padding: 1rem !important; }
+    .console-note > div:first-child { grid-template-columns: minmax(0, 1fr) !important; }
+  }
+}

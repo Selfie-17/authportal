@@ -1,0 +1,367 @@
+/* The standalone /admin console does not use this wrapper. */
+.admin-portal {
+  .portal-container:is(.admin-academics, .roster-page, .coding-analytics, .compass-analytics) {
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
+    padding: clamp(1.2rem, 3vw, 2.25rem) var(--gutter) 3rem;
+    overflow-wrap: anywhere;
+  }
+  .admin-academics .academic-breadcrumb > a:not(:first-child)::before { content: none; }
+  .academic-breadcrumb, .roster-back { margin-bottom: 1rem; font-size: .82rem; }
+  .roster-back { font-weight: 500; color: var(--secondary); }
+  .roster-heading { margin-bottom: 1.25rem; }
+  .roster-heading .portal-title, .coding-analytics h1, .compass-analytics h1, .career-compass-title {
+    font-size: clamp(1.375rem, 2.6vw, 1.75rem);
+    color: var(--ink);
+    font-weight: 500;
+    line-height: 1.3;
+    margin: 0;
+    letter-spacing: -.025em;
+  }
+  .admin-academics .portal-subtitle, .compass-analytics .page-intro p {
+    color: var(--secondary);
+    font-size: .85rem;
+    font-weight: 400;
+    margin: .4rem 0 0;
+  }
+  .admin-academics .academic-section-bar h2, .roster-panel-header h2, .roster-dialog h2,
+  .compass-analytics .portal-card-title, .coding-analytics h2, .coding-analytics h3 {
+    color: var(--ink);
+    font-size: 1.05rem;
+    font-weight: 500;
+    letter-spacing: -.01em;
+  }
+  .admin-academics .academic-count-badge, .roster-panel-header > span {
+    color: var(--secondary);
+    font-weight: 400;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: .82rem;
+  }
+  .roster-panel, .academic-branch-card, .coding-analytics .portal-card, .compass-analytics .portal-card,
+  .admin-stat-card, .ca-kpi {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: white;
+    box-shadow: none;
+    transform: none;
+  }
+  .academic-branch-card { padding: 1.2rem; }
+  .academic-branch-card:hover, .academic-branch-card.selected,
+  .admin-stat-card.clickable:hover, .admin-stat-card.active-filter {
+    background: #f0f5ff;
+    border-color: #a9c3ec;
+    box-shadow: none;
+    transform: none;
+  }
+  .academic-branch-body strong, .academic-branch-icon, .academic-tabs button,
+  .academic-admin-tabs .admin-tab-btn, .roster-student-id { font-weight: 500; }
+  .academic-branch-body small { line-height: 1.5; }
+  .academic-branch-icon { border-radius: 8px; }
+  .admin-academics .academic-page-header { margin-bottom: 1.25rem; }
+  .academic-admin-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin-bottom: 1.15rem;
+  }
+  .academic-admin-tabs .admin-tab-btn { min-height: 44px; padding: .65rem 1rem; }
+  .admin-academics .academic-tabs { flex-wrap: wrap; }
+  .enrollment-tools { margin-bottom: 1rem; }
+  .enrollment-tools summary {
+    cursor: pointer;
+    color: var(--blue);
+    font-size: .9rem;
+    padding-block: .65rem;
+    width: fit-content;
+  }
+  .enrollment-tools[open] summary { margin-bottom: .5rem; }
+  .admin-academics .academic-stats-grid, .career-compass-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .85rem;
+  }
+  .admin-stat-card::before, .admin-stat-card::after { display: none; }
+  .admin-stat-card { padding: 1rem; min-width: 0; text-align: left; }
+  .admin-stat-top { gap: .6rem; }
+  .admin-stat-label, .ca-kpi > span {
+    color: var(--secondary);
+    font-size: .8rem;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .admin-stat-value, .ca-kpi strong {
+    font-size: 1.4rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink) !important;
+    line-height: 1.35;
+  }
+  .admin-stat-value { margin-top: .45rem; }
+  .roster-filters { background: white; }
+  .roster-dialog { overflow-y: auto; }
+  .roster-toggle { display: none; }
+  .roster-filters label, .roster-dialog .form-label, .academic-field, .session-filters label {
+    font-size: .81rem;
+    font-weight: 400;
+    color: var(--secondary);
+  }
+  .roster-filters label, .roster-form-grid > *, .academic-inline-filters .academic-field,
+  .academic-search-flex, .session-filters > div, .session-detail :is(select, div) { min-width: 0; }
+  .roster-page :is(.btn-secondary, .btn-admin-add-user),
+  .admin-academics :is(.btn-secondary, .btn-admin-add-user, .btn-table-action),
+  .coding-analytics .ide-btn, .compass-analytics :is(.btn-primary,.btn-secondary) {
+    min-height: 38px;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    font-weight: 500;
+    border-radius: 7px;
+    transform: none;
+    box-shadow: none;
+  }
+  .roster-page .btn-admin-add-user, .session-filters .btn-primary, .compass-analytics .btn-primary {
+    margin: 0;
+    width: auto;
+    background: var(--blue);
+    box-shadow: none;
+    transform: none;
+    font-weight: 500;
+  }
+  .academic-row, .academic-panel-actions, .academic-panel-head,
+  .academic-row > *, .academic-field :is(input,select), .roster-filters :is(input,select) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .academic-table td .academic-row { flex-wrap: wrap; }
+  :is(.academic-table, .admin-records) :is(th,td) {
+    padding: .85rem .8rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: .85rem;
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  :is(.academic-table, .admin-records) th {
+    overflow-wrap: normal;
+    text-transform: none;
+    font-weight: 500;
+    font-size: .78rem;
+    color: var(--secondary);
+    letter-spacing: normal;
+    background: #f8fafc;
+  }
+  :is(.academic-table, .admin-records) strong { font-weight: 500; }
+  .academic-table input[type=checkbox] { width: 18px; height: 18px; }
+
+  /* Session metrics and code inspection */
+  .coding-analytics .portal-card { padding: 1rem; margin-bottom: 1.15rem; scroll-margin-top: 5rem; }
+  .coding-analytics .portal-card h2 { margin: 0 0 .85rem; }
+  .ca-grid-kpi { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .session-detail .ca-grid-kpi { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .ca-kpi { min-width: 0; padding: .9rem; }
+  .ca-kpi strong span { display: inline; font: inherit; }
+  .ca-code-box { min-width: 0; }
+  .ca-code-box pre { white-space: pre; overflow: auto; }
+  .session-filters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+    gap: .8rem;
+    align-items: end;
+  }
+  .session-filters label { display: block; margin-bottom: .35rem; }
+  .session-filters :is(input, select), .session-detail select {
+    background: white;
+    color: var(--ink);
+    border: 1px solid #cdd7e4;
+    font: inherit;
+    font-size: .85rem;
+    border-radius: 7px;
+    width: 100%;
+    max-width: 100%;
+    min-height: 40px;
+    padding-inline: .6rem;
+  }
+  .session-filters .btn-primary { min-height: 40px; font-size: .875rem; padding: .5rem 1rem; }
+  .session-back { border: 0; background: transparent; color: var(--blue); padding-block: .5rem; margin-bottom: .5rem; }
+  .coding-analytics .ide-btn { background: white; border: 1px solid #cdd7e4; color: var(--blue); padding: .5rem .8rem; }
+  .coding-analytics .ide-btn:enabled:hover { background: #edf3ff; }
+  .coding-analytics .ide-btn:disabled { cursor: default; opacity: .6; }
+
+  /* Career Compass */
+  .career-compass-admin-actions, .career-compass-actions, .career-compass-analytics-page-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+  }
+  .career-compass-analytics-page-header { justify-content: space-between; }
+  .career-compass-metrics-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .career-compass-metrics-grid :is(.admin-stat-icon, .admin-stat-active-badge) { display: none; }
+  .career-compass-metrics-grid .admin-stat-card.active-filter { border-color: #799fdf; }
+  .career-compass-analytics-toggle { border-radius: 7px; box-shadow: none; font-weight: 500; }
+  .compass-analytics .portal-card { padding: 0; overflow: hidden; }
+  .compass-analytics .portal-card-header { padding: 1.1rem; margin: 0; }
+  .compass-analytics .portal-card-subtitle { font-size: .83rem; line-height: 1.5; }
+  .compass-analytics .portal-table-container { border: 0; border-radius: 0; }
+
+  @media (max-width: 1050px) {
+    .ca-grid-kpi { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .admin-academics .academic-stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .session-filters { grid-template-columns: repeat(2,minmax(0, 1fr)); }
+    .session-filters button { grid-column: 1 / -1; justify-self: end; }
+    .roster-filters { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .8rem; }
+    .roster-filters label:first-child { grid-column: 1 / -1; }
+  }
+
+  @media (min-width: 961px) and (max-width: 1199px) {
+    :is(.academic-table, .session-records) :is(th, td) { padding-inline: .45rem; }
+  }
+
+  /* Keep field names with their values when records stack. */
+  @media (max-width: 960px) {
+    .compact-table :is(th, td) { padding: .65rem clamp(.25rem, 1.5vw, .75rem); }
+    .compact-table th { font-size: .73rem; }
+    .compact-table :is(th, td):nth-child(n+3) { text-align: right; }
+
+    :is(.stackable-table, .admin-records), :is(.stackable-table, .admin-records) tbody {
+      display: block;
+      width: 100%;
+      min-width: 0;
+    }
+    :is(.stackable-table, .admin-records) thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    :is(.stackable-table, .admin-records) tbody tr {
+      display: grid;
+      grid-template-columns: repeat(2,minmax(0, 1fr));
+      gap: .7rem 1rem;
+      padding: 1rem;
+      align-items: start;
+      border-bottom: 1px solid var(--line);
+    }
+    :is(.stackable-table, .admin-records) tbody td {
+      min-width: 0;
+      width: auto;
+      max-width: 100%;
+      padding: 0;
+      border: none;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+    }
+    :is(.stackable-table, .admin-records) td[data-label]::before {
+      content: attr(data-label);
+      display: block;
+      font-family: var(--font-family);
+      font-size: .73rem;
+      font-weight: 400;
+      color: var(--secondary);
+      margin-bottom: .15rem;
+    }
+    .academic-table td:empty { display: none; }
+    .academic-table td:is([data-label="Actions"],[data-label="Title"],[data-label="Name"],[data-label="Context"],[data-label="Faculty"]) {
+      grid-column: 1 / -1;
+    }
+    .academic-table td .academic-link { width: auto; max-width: 100%; }
+    .roster-table tbody tr { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .roster-table td:first-child { grid-column: span 2; }
+    .roster-table td:nth-child(2) { grid-column: 1 / -1; }
+    .roster-table td:nth-child(6) { grid-area: 1 / 3; justify-self: end; }
+    .roster-table td:last-child { grid-column: 1 / -1; }
+    .roster-table td small { max-width: none; }
+    .session-records tbody tr { padding-inline: 0; }
+    .session-records td:first-child, .session-records td:last-child { grid-column: 1 / -1; }
+    .compass-records td:first-child { display: none; }
+    .compass-records td:nth-child(3) { grid-area: 2 / 1 / 3 / -1; }
+    .compass-records td:nth-child(4) { grid-area: 1 / 2; justify-self: end; }
+    .compass-records td:nth-child(5) { grid-column: 1 / -1; }
+    .compass-records code { white-space: normal; overflow-wrap: anywhere; }
+  }
+
+  @media (max-width: 760px) {
+    .academic-admin-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: .25rem;
+      background: #e9eef6;
+      gap: .25rem;
+      border: none;
+      border-radius: 9px;
+      overflow: visible;
+    }
+    .academic-admin-tabs .admin-tab-btn {
+      justify-content: center;
+      white-space: normal;
+      text-align: center;
+      min-width: 0;
+      padding: .5rem .2rem;
+      font-size: .82rem;
+      gap: .35rem;
+      border: none;
+      border-radius: 6px;
+    }
+    .academic-admin-tabs .admin-tab-btn.active { color: var(--blue); background: white; }
+    .academic-admin-tabs .admin-tab-btn::after { display: none; }
+    .academic-filters-grid, .academic-inline-filters {
+      display: grid;
+      grid-template-columns: repeat(2,minmax(0,1fr));
+      gap: .7rem;
+      width: 100%;
+    }
+    .academic-filters-grid > :last-child:nth-child(odd),
+    .academic-inline-filters > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .academic-filters-bar { flex-wrap: wrap; gap: .8rem; }
+    .academic-filters-bar .academic-search-flex { flex-basis: 100%; }
+    .admin-academics .academic-panel-head { flex-wrap: wrap; gap: .65rem; }
+    .admin-academics .academic-page-header .admin-header-info { min-width: 0; }
+    .admin-academics .academic-page-header { align-items: center; flex-direction: row; }
+    .academic-stats-grid .admin-stat-card, .career-compass-metrics-grid .admin-stat-card { padding: .8rem; }
+    .academic-stats-grid .admin-stat-icon { display: none; }
+    .academic-stats-grid .admin-stat-label { white-space: normal; }
+    .roster-filters { grid-template-columns: minmax(0,1fr) auto; gap: .7rem; padding: .85rem; }
+    .roster-filters label:first-child { grid-column: 1; }
+    .roster-filters .roster-toggle { display: inline-flex; }
+    .roster-filters:not(.open) label:not(:first-child) { display: none; }
+    .roster-filters.open { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .roster-filters button:not(.roster-toggle) { grid-column: 1 / -1; justify-self: start; }
+    .roster-filters :is(input,select) { padding-inline: .55rem; }
+    .roster-dialog :is(input,select) { width: 100%; min-width: 0; }
+    .roster-dialog-footer { position: sticky; bottom: 0; background: white; }
+    .ca-grid-kpi, .session-detail .ca-grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+    .ca-kpi { padding: .7rem; }
+    .ca-kpi strong { font-size: 1.1rem; }
+    .session-filters { gap: .55rem; }
+    .session-filters .btn-primary { width: 100%; }
+    .session-filters :is(input, select) { padding-inline: .4rem; font-size: .81rem; }
+    .career-compass-actions > button { width: 100%; justify-content: center; }
+    .career-compass-card-top, .career-compass-header-left { min-width: 0; align-items: flex-start; }
+    .career-compass-title { font-size: 1.2rem; }
+    .career-compass-admin-actions { flex-direction: row; gap: .5rem; }
+    .compass-analytics .career-compass-admin-actions > button { width: auto; padding: .6rem .75rem; }
+  }
+  @media (max-width: 520px) {
+    .academic-admin-tabs :is(svg,.admin-tab-badge) { display: none; }
+    .academic-branch-card { padding: 1rem; gap: .75rem; }
+    .academic-branch-body strong { font-size: .94rem; }
+    .academic-grid { gap: .75rem; }
+    .academic-row .academic-field { flex-basis: 100%; }
+    .export-selection { gap: .5rem; }
+    .export-selection button { flex: 1 1 100%; }
+    .academic-tabs > button { padding-inline: .35rem; font-size: .78rem; }
+    .admin-academics .academic-panel-title-row, .academic-section-bar { flex-wrap: wrap; }
+    .admin-academics .academic-field select, .roster-filters select { font-size: .83rem; }
+    .roster-heading .academic-row { gap: .5rem; }
+    .roster-heading .academic-row > button { padding-inline: .75rem; }
+    .roster-filters.open label:first-child { grid-column: 1 / -1; }
+    .roster-filters.open .roster-toggle { grid-column: 1 / -1; justify-self: start; }
+    .session-records .ide-btn { width: 100%; }
+  }
+}
