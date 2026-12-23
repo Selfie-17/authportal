@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { studentDisplayName } from '../utils/studentDataHelper';
 import Navbar from '../components/Navbar';
 import Pagination from '../components/admin/Pagination';
 import { emailService } from '../services/emailService';
@@ -445,7 +446,7 @@ export default function EmailReportsPage() {
         {/* Compact Minimal Header */}
         <header className="email-page-header" style={{ marginBottom: '1.25rem', paddingBottom: '1rem' }}>
           <div className="header-text-block">
-            <h1 className="email-page-title">Email Reports</h1>
+            <h1 className="email-page-title">Email reports</h1>
           </div>
 
           <div className="header-status-indicator">
@@ -520,7 +521,7 @@ export default function EmailReportsPage() {
                 marginBottom: '1rem',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', flex: 1 }}>
+              <div className="recipient-filters" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', flex: 1 }}>
                 <select
                   aria-label="Week"
                   className="filter-select"
@@ -557,7 +558,8 @@ export default function EmailReportsPage() {
 
                 <input
                   type="text"
-                  placeholder="Search student ID, name, or email..."
+                  aria-label="Search student ID, name or email"
+                  placeholder="Student ID, name or email"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="student-search-input"
@@ -644,7 +646,7 @@ export default function EmailReportsPage() {
                             <div className="student-id-cell">
                               <strong>{r.studentId}</strong>
                               {r.name && r.name !== r.studentId && (
-                                <span className="student-name-sub">{r.name}</span>
+                                <span className="student-name-sub">{studentDisplayName(r.name, r.studentId)}</span>
                               )}
                             </div>
                           </td>
@@ -948,7 +950,7 @@ export default function EmailReportsPage() {
                           <td>
                             <strong>{item.studentId}</strong>
                             {item.studentName && item.studentName !== item.studentId && (
-                              <div className="history-student-sub">{item.studentName}</div>
+                              <div className="history-student-sub">{studentDisplayName(item.studentName, item.studentId)}</div>
                             )}
                           </td>
                           <td>

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import Pagination from '../components/admin/Pagination';
+import { studentDisplayName } from '../utils/studentDataHelper';
 import Navbar from '../components/Navbar';
 import ProfileAvatar from '../components/ProfileAvatar';
 import { submissionService } from '../services/submissionService';
@@ -17,8 +19,6 @@ import '../styles/portal.css';
  */
 export default function TeacherFeedbackPage() {
   const currentUser = authService.getAuthUser();
-  const isAdmin = currentUser?.role === 'ADMIN';
-  const isTeacher = currentUser?.role === 'TEACHER';
 
   // ==============================================================================
   // Pagination & Filter States
@@ -226,22 +226,6 @@ export default function TeacherFeedbackPage() {
   // ==============================================================================
   // Pagination UI Calculation
   // ==============================================================================
-  const pageNumbers = useMemo(() => {
-    const pages = [];
-    const maxVisible = 5;
-    let start = Math.max(0, currentPage - Math.floor(maxVisible / 2));
-    let end = Math.min(totalPages - 1, start + maxVisible - 1);
-
-    if (end - start + 1 < maxVisible) {
-      start = Math.max(0, end - maxVisible + 1);
-    }
-
-    for (let i = start; i <= end; i++) {
-      pages.push(i);
-    }
-    return pages;
-  }, [currentPage, totalPages]);
-
   const recordRangeText = useMemo(() => {
     if (totalElements === 0) return 'Showing 0 records';
     const start = currentPage * pageSize + 1;
@@ -253,29 +237,14 @@ export default function TeacherFeedbackPage() {
     <div className="portal-layout">
       <Navbar />
 
-      <main className="portal-container" style={{ maxWidth: '1280px', margin: '0 auto', padding: '2rem 1.5rem 4rem' }}>
+      <main className="portal-container feedback-page" style={{ maxWidth: '1280px', margin: '0 auto', padding: '2rem 1.5rem 4rem' }}>
         {/* Top Header */}
         <div className="admin-header-row" style={{ marginBottom: '1.5rem' }}>
           <div className="admin-header-info">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
               <h1 className="portal-title" style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-                Student Submission & Feedback Review
+                Student feedback
               </h1>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: '0.25rem 0.65rem',
-                  borderRadius: '9999px',
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  background: isAdmin ? '#ede9fe' : '#e0f2fe',
-                  color: isAdmin ? '#6d28d9' : '#0369a1',
-                  border: isAdmin ? '1px solid #ddd6fe' : '1px solid #bae6fd',
-                }}
-              >
-                {isAdmin ? '🛡️ Administrator Access' : '👨‍🏫 Teacher Access'}
-              </span>
             </div>
           </div>
 
@@ -301,7 +270,6 @@ export default function TeacherFeedbackPage() {
                 transition: 'all 150ms ease',
               }}
             >
-              <span style={{ transform: loading ? 'rotate(180deg)' : 'none', transition: 'transform 500ms ease' }}>🔄</span>
               <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
             </button>
           </div>
@@ -337,7 +305,7 @@ export default function TeacherFeedbackPage() {
 
         {/* Filters and Search Bar */}
         <div
-          className="portal-card"
+          className="portal-card feedback-filters"
           style={{
             padding: '1.25rem 1.5rem',
             marginBottom: '1.5rem',
@@ -361,11 +329,12 @@ export default function TeacherFeedbackPage() {
                     pointerEvents: 'none',
                   }}
                 >
-                  🔍
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></svg>
                 </span>
                 <input
                   type="text"
-                  placeholder="Search by Student ID (e.g. N210001) or Student Name..."
+                  aria-label="Student ID or name"
+                  placeholder="ID or name"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
@@ -481,7 +450,7 @@ export default function TeacherFeedbackPage() {
 
         {/* Data Table Card */}
         <div
-          className="portal-card"
+          className="portal-card feedback-results"
           style={{
             background: '#ffffff',
             borderRadius: '12px',
@@ -561,13 +530,14 @@ export default function TeacherFeedbackPage() {
                 </thead>
                 <tbody>
                   {records.map((rec) => {
+                    const name = studentDisplayName(rec.studentName, rec.studentId);
                     const isOpeningThisPdf = openingPdfId === rec.id;
                     return (
                       <tr key={rec.id}>
                         {/* Student Column */}
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                            <ProfileAvatar source={rec.studentProfilePicture} name={rec.studentName} className="feedback-student-avatar" />
+                            <ProfileAvatar source={rec.studentProfilePicture} name={name} className="feedback-student-avatar" />
                             <div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                                 <code
@@ -587,7 +557,7 @@ export default function TeacherFeedbackPage() {
                                 </span>
                               </div>
                               <div style={{ fontWeight: 600, color: '#1e293b', marginTop: '0.15rem' }}>
-                                {rec.studentName}
+                                {name}
                               </div>
                               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                                 {rec.year ? `${rec.year} • ` : ''}
@@ -648,7 +618,6 @@ export default function TeacherFeedbackPage() {
                                   transition: 'all 150ms ease',
                                 }}
                               >
-                                <span>{isOpeningThisPdf ? '⏳' : '📄'}</span>
                                 <span>{isOpeningThisPdf ? 'Opening...' : 'View PDF'}</span>
                                 <span style={{ fontSize: '0.75rem', opacity: 0.7 }}>↗</span>
                               </button>
@@ -704,7 +673,6 @@ export default function TeacherFeedbackPage() {
                                 fontSize: '0.75rem',
                               }}
                             >
-                              <span>✅</span>
                               <span>Reviewed</span>
                             </span>
                           ) : (
@@ -722,7 +690,6 @@ export default function TeacherFeedbackPage() {
                                 fontSize: '0.75rem',
                               }}
                             >
-                              <span>⏳</span>
                               <span>Pending</span>
                             </span>
                           )}
@@ -789,7 +756,7 @@ export default function TeacherFeedbackPage() {
                             }}
                             title="Enter or update evaluation feedback"
                           >
-                            <span>{rec.feedbackText ? '✏️ Edit' : '✍️ Feedback'}</span>
+                            <span>{rec.feedbackText ? 'Edit' : 'Feedback'}</span>
                           </button>
                         </td>
                       </tr>
@@ -802,134 +769,11 @@ export default function TeacherFeedbackPage() {
 
           {/* Pagination Footer */}
           {totalPages > 1 && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '1rem 1.5rem',
-                borderTop: '1px solid #e2e8f0',
-                background: '#f8fafc',
-                flexWrap: 'wrap',
-                gap: '0.75rem',
-              }}
-            >
-              <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 500 }}>
-                {recordRangeText}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                {/* First Page */}
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(0)}
-                  disabled={currentPage === 0 || loading}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: currentPage === 0 ? '#94a3b8' : '#334155',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: currentPage === 0 ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Go to first page"
-                >
-                  « First
-                </button>
-
-                {/* Previous Page */}
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.max(0, p - 1))}
-                  disabled={currentPage === 0 || loading}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: currentPage === 0 ? '#94a3b8' : '#334155',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: currentPage === 0 ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Go to previous page"
-                >
-                  ‹ Previous
-                </button>
-
-                {/* Numbered Page Buttons */}
-                {pageNumbers.map((pageIdx) => {
-                  const isActive = pageIdx === currentPage;
-                  return (
-                    <button
-                      key={pageIdx}
-                      type="button"
-                      onClick={() => setCurrentPage(pageIdx)}
-                      disabled={loading}
-                      style={{
-                        padding: '0.35rem 0.65rem',
-                        minWidth: '32px',
-                        borderRadius: '6px',
-                        border: isActive ? '1px solid #2563eb' : '1px solid #cbd5e1',
-                        background: isActive ? '#2563eb' : '#ffffff',
-                        color: isActive ? '#ffffff' : '#334155',
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {pageIdx + 1}
-                    </button>
-                  );
-                })}
-
-                {/* Next Page */}
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages - 1, p + 1))}
-                  disabled={currentPage >= totalPages - 1 || loading}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: currentPage >= totalPages - 1 ? '#94a3b8' : '#334155',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: currentPage >= totalPages - 1 ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Go to next page"
-                >
-                  Next ›
-                </button>
-
-                {/* Last Page */}
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage(totalPages - 1)}
-                  disabled={currentPage >= totalPages - 1 || loading}
-                  style={{
-                    padding: '0.35rem 0.7rem',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: currentPage >= totalPages - 1 ? '#94a3b8' : '#334155',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: currentPage >= totalPages - 1 ? 'not-allowed' : 'pointer',
-                  }}
-                  title="Go to last page"
-                >
-                  Last »
-                </button>
-              </div>
-            </div>
+            <Pagination currentPage={currentPage + 1} totalItems={totalElements}
+              itemsPerPage={pageSize} onPageChange={(page) => setCurrentPage(page - 1)} />
           )}
         </div>
 
-        {/* ====================================================================== */}
         {/* Feedback Modal Dialog                                                  */}
         {/* ====================================================================== */}
         {modalRecord && (
@@ -976,11 +820,11 @@ export default function TeacherFeedbackPage() {
               >
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: 700 }}>
-                    Teacher Feedback & Review
+                    Student feedback
                   </h3>
                   <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.2rem' }}>
                     Student: <strong style={{ color: '#1e293b' }}>{modalRecord.studentId}</strong> (
-                    {modalRecord.studentName}) • {modalRecord.weekDisplay || `Week ${modalRecord.week}`}
+                    {studentDisplayName(modalRecord.studentName, modalRecord.studentId)}) • {modalRecord.weekDisplay || `Week ${modalRecord.week}`}
                   </div>
                 </div>
                 <button
@@ -1054,7 +898,7 @@ export default function TeacherFeedbackPage() {
                           cursor: 'pointer',
                         }}
                       >
-                        <span>📄 View PDF in Tab</span>
+                        <span>View PDF in new tab</span>
                         <span>↗</span>
                       </button>
                     )}
@@ -1083,7 +927,7 @@ export default function TeacherFeedbackPage() {
                         }}
                       />
                       <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#1e293b' }}>
-                        Mark as Reviewed (✅)
+                        Mark as reviewed
                       </span>
                     </label>
                     <p style={{ margin: '0.3rem 0 0 1.75rem', fontSize: '0.785rem', color: '#64748b' }}>

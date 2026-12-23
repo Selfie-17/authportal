@@ -44,7 +44,10 @@ export default function ReportFilters({
   totalCount,
   filteredCount,
   onClear,
+  pageSize,
+  onPageSizeChange,
 }) {
+  const [showFilters, setShowFilters] = React.useState(false);
   const hasActiveFilters =
     (courseId && courseId !== 'ALL') ||
     (branch && branch !== 'ALL') ||
@@ -57,14 +60,48 @@ export default function ReportFilters({
     if (onSearchSubmit) onSearchSubmit(e);
   };
 
+  const searchField = (
+    <div className="filter-group search-group">
+      <label htmlFor="filter-search" className="filter-field-label">
+        Search Student
+      </label>
+      <div className="filter-search-box">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" />
+            <path d="m15 15 6 6" />
+          </svg>
+        <input
+          id="filter-search"
+          type="text"
+          className="filter-search-text"
+          placeholder="Name or ID"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            className="btn-clear-search"
+            onClick={() => setSearchQuery('')}
+            title="Clear search"
+            aria-label="Clear search"
+          >
+            ✕
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="teacher-filter-card">
-      <form className="teacher-filter-row" onSubmit={handleFormSubmit}>
+      <form className={`teacher-filter-row${showFilters ? ' filters-open' : ''}`} onSubmit={handleFormSubmit}>
         {/* 0. Academic Session Dropdown */}
         {setSessionYear && sessionOptions.length > 0 && (
           <div className="filter-group">
             <label htmlFor="filter-session" className="filter-field-label">
-              Academic Year
+              Academic year
             </label>
             <select
               id="filter-session"
@@ -114,7 +151,7 @@ export default function ReportFilters({
         {setCourseId && (
           <div className="filter-group">
             <label htmlFor="filter-subject" className="filter-field-label">
-              Subject / Lab
+              Subject / lab
             </label>
             {teacherScoped && subjectOptions.length === 0 ? (
               <select
@@ -211,56 +248,31 @@ export default function ReportFilters({
           </select>
         </div>
 
-        {/* 5. Student Search Input */}
-        <div className="filter-group search-group">
-          <label htmlFor="filter-search" className="filter-field-label">
-            Search Student
-          </label>
-          <div className="filter-search-box">
-            <span className="search-prefix-icon" aria-hidden="true">🔍</span>
-            <input
-              id="filter-search"
-              type="text"
-              className="filter-search-text"
-              placeholder="Search by Student ID (e.g. N240046) or Name..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="btn-clear-search"
-                onClick={() => setSearchQuery('')}
-                title="Clear search"
-                aria-label="Clear search"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* 6. Search & Clear Actions */}
-        <div className="filter-buttons-group">
-          <button type="submit" className="btn-filter-search">
-            Filter
+        <div className="roster-toolbar">
+          {searchField}
+          <button type="button" className="dashboard-filter-toggle" aria-expanded={showFilters}
+            onClick={() => setShowFilters((open) => !open)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 5h18M6 12h12M10 19h4" />
+            </svg>
+            Filters
           </button>
           {hasActiveFilters && (
-            <button
-              type="button"
-              className="btn-filter-clear"
-              onClick={onClear}
-            >
-              Clear
-            </button>
+            <button type="button" className="roster-clear" onClick={onClear}>Clear</button>
           )}
+          <span className="roster-count" role="status">
+            {filteredCount === totalCount ? totalCount : `${filteredCount} of ${totalCount}`} {totalCount === 1 ? 'student' : 'students'}
+          </span>
+          <label className="roster-size">
+            Rows per page
+            <select value={pageSize} onChange={(e) => onPageSizeChange(Number(e.target.value))}>
+              <option value="0">All</option>
+              {[10, 25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
         </div>
       </form>
-
-      <div className="filter-status-row">
-        Showing <strong>{filteredCount}</strong> of <strong>{totalCount}</strong> students
-        {semester ? ` in Semester ${semester}` : ''}
-      </div>
     </div>
   );
 }

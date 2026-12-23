@@ -32,6 +32,8 @@ export default function TeacherSubmissionsPage() {
   const [filterEngineering, setFilterEngineering] = useState('ALL');
   const [filterSection, setFilterSection] = useState('ALL');
   const [filterSearch, setFilterSearch] = useState('');
+  const [pageSize, setPageSize] = useState(0); // Zero keeps the full assigned roster visible.
+  const [page, setPage] = useState(1);
 
   const activeSemester = selectedSemester ?? gridData.selectedSemester ?? null;
   const activeSessionYear = selectedSessionYear ?? gridData.selectedSessionYear ?? null;
@@ -297,32 +299,11 @@ export default function TeacherSubmissionsPage() {
     loadGrid(false, activeSemester, activeSessionYear, resetCourse === 'ALL' ? null : Number(resetCourse));
   };
 
-  // Compute aggregated statistics across all evaluation rows
-  const { averageScore, reviewedCount, totalEvaluations } = useMemo(() => {
-    let scoreSum = 0;
-    let scoreCount = 0;
-    let revCount = 0;
-    let totalEvals = 0;
-
-    (gridData.rows || []).forEach((row) => {
-      const evals = row.evaluations || {};
-      Object.values(evals).forEach((ev) => {
-        if (ev) {
-          totalEvals++;
-          if (ev.reviewed) revCount++;
-          const num = parseFloat(ev.finalScore);
-          if (!isNaN(num)) {
-            scoreSum += num;
-            scoreCount++;
-          }
-        }
-      });
-    });
-
-    const avg = scoreCount > 0 ? scoreSum / scoreCount : 0;
-    return { averageScore: avg, reviewedCount: revCount, totalEvaluations: totalEvals };
-  }, [gridData.rows]);
-
+  // Paginate the filtered roster, including students without any evaluations.
+  const currentPage = pageSize ? Math.min(page, Math.max(1, Math.ceil(filteredRows.length / pageSize))) : 1;
+  useEffect(() => {
+    setPage(1);
+  }, [activeSessionYear, activeSemester, selectedCourseId, filterBranch, filterEngineering, filterSection, filterSearch, pageSize]);
 
   // ----------------------------------------------------------------------------
   // If Single Student Detailed Report is selected, render TeacherReportView
@@ -405,6 +386,8 @@ export default function TeacherSubmissionsPage() {
           totalCount={gridData.rows ? gridData.rows.length : 0}
           filteredCount={filteredRows.length}
           onClear={handleClearFilters}
+          pageSize={pageSize}
+          onPageSizeChange={setPageSize}
         />
 
         {/* Main Content Area: Loading / Empty / Common Score Table */}
@@ -461,6 +444,9 @@ export default function TeacherSubmissionsPage() {
           /* ONE Common Week 1 to Week 12 Table with Inline Expansion */
           <StudentScoreTable
             students={filteredRows}
+            pageSize={pageSize}
+            currentPage={currentPage}
+            onPageChange={setPage}
             studentMetaMap={studentMetaMap}
             onViewReport={setSelectedReport}
             onDeleteReport={handleDeleteReport}

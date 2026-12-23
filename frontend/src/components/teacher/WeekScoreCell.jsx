@@ -14,7 +14,7 @@ function WeekScoreCell({
 }) {
   if (!evaluation) {
     return (
-      <td className="score-cell empty-cell">
+      <td className="score-cell empty-cell" data-week={weekName}>
         <span className="score-chip-dash" aria-hidden="true">
           -
         </span>
@@ -32,7 +32,7 @@ function WeekScoreCell({
 
   if (rawScore === null || rawScore === undefined) {
     return (
-      <td className="score-cell empty-cell">
+      <td className="score-cell empty-cell" data-week={weekName}>
         <span className="score-chip-dash" title={`No ${providerFilter.toUpperCase()} evaluation for ${weekName}`} aria-hidden="true">
           -
         </span>
@@ -57,7 +57,7 @@ function WeekScoreCell({
   const hasMultiple = evaluation.availableProviders && evaluation.availableProviders.length > 1;
 
   return (
-    <td className="score-cell">
+    <td className="score-cell" data-week={weekName}>
       <button
         type="button"
         className={`score-chip-btn ${scoreClass} ${isActive ? 'active-selected' : ''}`}

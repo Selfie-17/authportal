@@ -83,3 +83,11 @@ export function extractStudentIdFromEmail(email) {
   }
   return null;
 }
+
+// Roster imports sometimes prefix the name with the ID already shown next to it.
+export function studentDisplayName(name, studentId) {
+  const fullName = name?.trim() || '';
+  const id = String(studentId ?? '').trim();
+  if (!id || !fullName.toUpperCase().startsWith(id.toUpperCase())) return fullName;
+  return fullName.slice(id.length).replace(/^[-_\s:]+/, '') || fullName;
+}

@@ -110,6 +110,7 @@ export default function SubmissionsOverviewPage() {
   const user = authService.getAuthUser();
   const isAdmin = user?.role === 'ADMIN';
   const isTeacher = user?.role === 'TEACHER';
+  const [showFilters, setShowFilters] = useState(false);
 
   const [filters, setFilters] = useState({
     sessionYear: '',
@@ -309,23 +310,17 @@ export default function SubmissionsOverviewPage() {
   return (
     <AcademicLayout
       className="submissions-full-width"
-      title="View Submissions"
-      description={
-        isAdmin
-          ? 'Inspect individual student submissions, uploaded files, and pending students across all labs.'
-          : 'Inspect individual student submissions, uploaded files, and pending students across your assigned labs.'
-      }
+      title="Submissions"
     >
-      {/* Compact Full-Width Filters */}
-      <Panel
-        title="Filters"
-        actions={hasActiveFilters && (
-          <button type="button" className="btn-secondary" onClick={clearFilters}>
-            Clear Filters
-          </button>
-        )}
-      >
-        <div className="academic-panel-body sub-ov-filters-grid sub-st-filters-wide">
+      <Panel>
+        <div className={`academic-panel-body sub-ov-filters-grid sub-st-filters-wide${showFilters ? ' filters-open' : ''}`}>
+          <div className="faculty-sub-actions">
+            <button type="button" className="faculty-filter-toggle" aria-expanded={showFilters}
+              onClick={() => setShowFilters(!showFilters)}>
+              {showFilters ? 'Hide filters' : 'Filters'}
+            </button>
+            {hasActiveFilters && <button type="button" className="btn-filter-clear" onClick={clearFilters}>Clear</button>}
+          </div>
           <Field label="Session">
             <select className="form-select" value={filters.sessionYear} onChange={(e) => updateFilter('sessionYear', e.target.value)}>
               <option value="">All sessions</option>
@@ -403,7 +398,7 @@ export default function SubmissionsOverviewPage() {
                 className="form-input"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="ID, name, or filename…"
+                placeholder="ID, name or file"
               />
               {searchInput && (
                 <button type="button" className="sub-ov-search-clear" onClick={() => setSearchInput('')} aria-label="Clear search">
@@ -419,7 +414,7 @@ export default function SubmissionsOverviewPage() {
 
       {/* Compact Expandable Student Submissions Table */}
       <Panel
-        title="Student Submissions"
+        title="Student work"
         badge={loading ? null : `${totalRows} ${totalRows === 1 ? 'record' : 'records'}`}
       >
         {loading ? (

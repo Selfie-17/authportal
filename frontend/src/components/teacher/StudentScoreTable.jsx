@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import Pagination from '../admin/Pagination';
 import StudentScoreRow from './StudentScoreRow';
 
 /**
@@ -8,11 +9,18 @@ import StudentScoreRow from './StudentScoreRow';
  */
 export default function StudentScoreTable({
   students = [],
+  pageSize = 0,
+  currentPage = 1,
+  onPageChange,
   studentMetaMap = {},
   onViewReport,
   onDeleteReport,
   providerFilter = 'all',
 }) {
+  const tableRef = React.useRef(null);
+  const offset = (currentPage - 1) * pageSize;
+  const visibleRows = pageSize ? students.slice(offset, offset + pageSize) : students;
+
   // Map of active expanded week per student: { [studentId]: 'Week 1' }
   const [expandedWeeks, setExpandedWeeks] = useState({});
 
@@ -46,7 +54,7 @@ export default function StudentScoreTable({
   }
 
   return (
-    <div className="teacher-table-card">
+    <div className="teacher-table-card" ref={tableRef}>
       <div className="student-score-table-responsive">
         <table className="teacher-score-table">
           <colgroup>
@@ -70,7 +78,7 @@ export default function StudentScoreTable({
             </tr>
           </thead>
           <tbody>
-            {students.map((row, idx) => {
+            {visibleRows.map((row, idx) => {
               const sId = (row.studentId || '').toUpperCase();
               const meta = studentMetaMap[sId] || {};
               const expandedWeek = expandedWeeks[sId] || null;
@@ -78,7 +86,7 @@ export default function StudentScoreTable({
               return (
                 <StudentScoreRow
                   key={sId || idx}
-                  rowIndex={idx + 1}
+                  rowIndex={offset + idx + 1}
                   row={row}
                   studentMeta={meta}
                   expandedWeek={expandedWeek}
@@ -93,12 +101,23 @@ export default function StudentScoreTable({
         </table>
       </div>
 
-      {/* Table Footer */}
-      <div className="teacher-table-footer">
-        <span className="footer-count-text">
-          Showing <strong>1</strong> to <strong>{students.length}</strong> of <strong>{students.length}</strong> students
-        </span>
-      </div>
+      {pageSize > 0 ? (
+        <Pagination
+          currentPage={currentPage}
+          itemsPerPage={pageSize}
+          totalItems={students.length}
+          onPageChange={(next) => {
+            onPageChange(next);
+            tableRef.current?.scrollIntoView({ block: 'start' });
+          }}
+        />
+      ) : (
+        <div className="teacher-table-footer">
+          <span className="footer-count-text">
+            Showing <strong>1</strong> to <strong>{students.length}</strong> of <strong>{students.length}</strong> students
+          </span>
+        </div>
+      )}
     </div>
   );
 }

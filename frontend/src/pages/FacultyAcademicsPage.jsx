@@ -27,46 +27,43 @@ function getFileExt(name = '') {
   return idx >= 0 ? name.slice(idx + 1).toUpperCase() : 'FILE';
 }
 
+const WEEK_COUNT = 12;
+
 function facultyWeekStatus(week) {
-  if (week.published != null) {
-    return {
-      label: 'Published',
-      tone: 'good',
-      desc: 'Materials available to students',
-    };
+  if (week?.published != null) return { label: 'Published', tone: 'good' };
+  if (week?.title?.trim() || week?.workbookName || Number(week?.resourceCount) > 0) {
+    return { label: 'Draft', tone: 'warn' };
   }
-  const hasTitle = Boolean(week.title && week.title.trim());
-  const hasMaterials = Boolean(week.workbookName) || Number(week.resourceCount || 0) > 0;
-  if (hasTitle || hasMaterials) {
-    return {
-      label: 'Draft',
-      tone: 'warn',
-      desc: 'Saved but not visible to students',
-    };
-  }
-  return {
-    label: 'Not configured',
-    tone: 'neutral',
-    desc: 'No material configured',
-  };
+  return { label: 'Empty', tone: 'neutral' };
 }
 
 /* ============================================================================
    Shared Two-Column Faculty Classroom Shell (Assigned Classes Sidebar + Main)
    ============================================================================ */
 function FacultyClassroomShell({ labs, selectedLabId, children }) {
+  const navigate = useNavigate();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   return (
     <div className="portal-layout">
       <Navbar />
       <div className={`faculty-classroom-shell ${sidebarCollapsed ? 'collapsed' : ''}`}>
+        <div className="faculty-class-picker">
+          <label htmlFor="faculty-class">My labs</label>
+          <select id="faculty-class" value={selectedLabId}
+            onChange={(event) => navigate(`/teacher/labs/${event.target.value}`)}>
+            {labs.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} · {item.year} · {item.section} · {sessionLabel(item.sessionYear)} · Sem {item.semester}
+              </option>
+            ))}
+          </select>
+        </div>
         <aside className="faculty-classes-sidebar" aria-label="My Assigned Classes">
           <div className="faculty-sidebar-head">
             {!sidebarCollapsed && (
               <div className="faculty-sidebar-title-wrap">
-                <span className="faculty-sidebar-kicker">FACULTY</span>
-                <h2 className="faculty-sidebar-title">My Assigned Classes</h2>
+                <h2 className="faculty-sidebar-title">My labs</h2>
               </div>
             )}
             <button
@@ -121,33 +118,39 @@ function FacultyClassroomShell({ labs, selectedLabId, children }) {
    ============================================================================ */
 function TeacherLabWeeksView({ labId }) {
   const navigate = useNavigate();
-  const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-
+  const [revision, setRevision] = useState(0);
   const result = useAcademicResource(`${ACADEMIC_API}/labs/${labId}`, revision);
-  const refresh = () => setRevision((r) => r + 1);
+  const weeks = result.data?.weeks || [];
+  const atLimit = weeks.length >= WEEK_COUNT;
+  const emptyWeek = weeks.find((week) => facultyWeekStatus(week).tone === 'neutral');
 
-  async function handleAddWeek() {
-    const enteredTitle = window.prompt('Enter title for the new week (optional — you can also edit it later):');
-    if (enteredTitle === null) return;
+  async function addWeek() {
+    if (atLimit) {
+      // Some labs already have all 12 records provisioned before teaching starts.
+      if (emptyWeek) navigate(`/teacher/labs/${labId}/weeks/${emptyWeek.id}`);
+      return;
+    }
+
+    const title = window.prompt(`Enter a title for Week ${weeks.length + 1} (optional)`);
+    if (title === null) return;
 
     setBusy(true);
-    setNotice('');
     setError('');
     try {
       const created = await sendAcademic(`${ACADEMIC_API}/faculty/labs/${labId}/weeks/next`, {}, 'POST');
-      if (enteredTitle.trim()) {
+      if (title.trim()) {
         await sendAcademic(
           `${ACADEMIC_API}/faculty/labs/${labId}/weeks/${created.id}`,
-          { title: enteredTitle.trim(), version: created.version ?? 0 },
+          { title: title.trim(), version: created.version },
           'PATCH',
         );
       }
-      setNotice(`Week ${created.week} created as Draft.`);
-      refresh();
+      navigate(`/teacher/labs/${labId}/weeks/${created.id}`);
     } catch (failure) {
+      // Refresh the list if the draft was created but the title could not be saved.
+      setRevision((value) => value + 1);
       setError(failure.message);
     } finally {
       setBusy(false);
@@ -156,108 +159,53 @@ function TeacherLabWeeksView({ labId }) {
 
   return (
     <Resource result={result} loadingText="Loading lab weeks…">
-      {({ lab, weeks }) => (
+      {({ lab }) => (
         <div className="faculty-main-inner">
-          <nav className="academic-breadcrumb" aria-label="Faculty navigation">
-            <span>My Assigned Classes</span>
-            <span aria-hidden="true">/</span>
-            <span>{lab.name}</span>
-          </nav>
-
           <header className="faculty-class-header">
             <div>
-              <h1 className="portal-title" style={{ margin: 0 }}>
-                {lab.name} – {lab.year} {lab.section}
-              </h1>
-              <p className="academic-meta-line" style={{ marginTop: '0.25rem' }}>
-                {lab.branch} · {sessionLabel(lab.sessionYear)} · Sem {lab.semester} · Manage weekly lab materials and publishing
-              </p>
+              <h1 className="portal-title">{lab.name}</h1>
+              <p className="academic-meta-line">{labLabel(lab)}</p>
             </div>
-            <Status tone="info">{weeks.length} / 12 Weeks</Status>
+            <div className="faculty-add-week-bar">
+              <span className="faculty-progress">
+                {weeks.filter((week) => week.published != null).length} of {WEEK_COUNT} published
+              </span>
+              <button type="button" className="btn-secondary" onClick={addWeek}
+                disabled={busy || (atLimit && !emptyWeek)} aria-describedby={atLimit ? 'week-limit' : undefined}>
+                {busy ? 'Adding…' : '+ Add Week'}
+              </button>
+            </div>
           </header>
-
-          <Notice error>{error}</Notice>
-          <Notice>{notice}</Notice>
-
-          {weeks.length === 0 ? (
-            <Panel>
-              <div className="academic-empty">
-                <p style={{ margin: 0 }}>No weeks found for this lab.</p>
-                <button type="button" className="btn-primary" disabled={busy} onClick={handleAddWeek}>
-                  + Add Week
-                </button>
-              </div>
-            </Panel>
-          ) : (
-            <>
-              <div className="student-weeks-list" role="list">
-                {weeks.map((week) => {
-                  const status = facultyWeekStatus(week);
-                  const hasTitle = Boolean(week.title && week.title.trim());
-
-                  return (
-                    <div key={week.id} className="student-week-row-card" role="listitem">
-                      <button
-                        type="button"
-                        className="student-week-row-btn"
-                        onClick={() => navigate(`/teacher/labs/${lab.id}/weeks/${week.id}`)}
-                      >
-                        <div className="student-week-row-left">
-                          <span className="student-week-row-icon" aria-hidden="true">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                            </svg>
-                          </span>
-                          <div className="student-week-row-text">
-                            <span className="student-week-row-title">
-                              Week {week.week} – {hasTitle ? week.title : 'Not configured'}
-                            </span>
-                            <span className="student-week-row-sub">{status.desc}</span>
-                          </div>
-                        </div>
-
-                        <div className="student-week-row-right">
-                          <Status tone={status.tone}>{status.label}</Status>
-                          <svg
-                            className="student-week-chevron"
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <polyline points="9 18 15 12 9 6" />
-                          </svg>
-                        </div>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="faculty-add-week-bar">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={busy || weeks.length >= 12}
-                  onClick={handleAddWeek}
-                  title={weeks.length >= 12 ? 'You can create a maximum of 12 weeks for this lab.' : 'Add a new week'}
-                >
-                  {busy ? 'Adding…' : '+ Add Week'}
-                </button>
-                {weeks.length >= 12 && (
-                  <span className="academic-muted" style={{ fontSize: '0.84rem' }}>
-                    You can create a maximum of 12 weeks for this lab.
-                  </span>
-                )}
-              </div>
-            </>
+          {atLimit && (
+            <p id="week-limit" className="faculty-progress">
+              {emptyWeek
+                ? `All ${WEEK_COUNT} weeks are listed. Add Week opens empty Week ${emptyWeek.week}.`
+                : `This lab has reached the limit of ${WEEK_COUNT} weeks.`}
+            </p>
           )}
+          <Notice error>{error}</Notice>
+          <ol className="faculty-weeks">
+            {Array.from({ length: WEEK_COUNT }, (_, index) => {
+              const number = index + 1;
+              const week = weeks.find((item) => Number(item.week) === number);
+              const title = week?.title?.trim().replace(new RegExp(`^week\\s*0*${number}\\b\\s*[:.\\-–—]?\\s*`, 'i'), '');
+              const status = facultyWeekStatus(week);
+              // The API creates drafts sequentially. Display the remaining slots without writing on page load.
+              const canAdd = !week && number === weeks.length + 1;
+              return (
+                <li key={number}>
+                  <button type="button" disabled={!week && (!canAdd || busy)}
+                    onClick={week ? () => navigate(`/teacher/labs/${lab.id}/weeks/${week.id}`) : addWeek}>
+                    <span className="faculty-week-number">Week {number}</span>
+                    {title && <span className="faculty-week-title">{title}</span>}
+                    <Status tone={status.tone}>{canAdd ? (busy ? 'Adding…' : '+ Add week') : status.label}</Status>
+                    {(week || canAdd) && <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       )}
     </Resource>
@@ -481,16 +429,10 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
 
   return (
     <div className="faculty-main-inner">
-      <nav className="academic-breadcrumb" aria-label="Week editor navigation">
-        <Link to={`/teacher/labs/${lab.id}`}>{lab.name} – {lab.year} Sec {lab.section}</Link>
-        <span aria-hidden="true">/</span>
-        <span>Week {week.week}</span>
-      </nav>
-
       <header className="faculty-class-header">
         <div>
           <h1 className="portal-title" style={{ margin: 0 }}>Week {week.week}</h1>
-          <p className="academic-meta-line" style={{ marginTop: '0.25rem' }}>{labLabel(lab)}</p>
+          <p className="academic-meta-line" style={{ marginTop: '0.25rem' }}>{lab.name} · {labLabel(lab)}</p>
         </div>
         <div className="teacher-header-actions">
           <Status tone={isPublished ? 'good' : 'warn'}>{isPublished ? 'Published' : 'Draft'}</Status>
@@ -501,8 +443,8 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
       </header>
 
       <div className="teacher-editor-shell">
-        <Notice tone="bad" message={error} onClose={() => setError('')} />
-        <Notice tone="good" message={notice} onClose={() => setNotice('')} />
+        <Notice error>{error}</Notice>
+        <Notice>{notice}</Notice>
 
         <Panel className="teacher-editor-card">
           <div className="academic-panel-body teacher-editor-body">
@@ -585,7 +527,7 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
 
               {/* 3. Uploaded Materials + Download All */}
               <div className="teacher-uploaded-header">
-                <span className="student-week-row-subhead">Uploaded Materials ({resources.length})</span>
+                <span className="student-week-row-subhead">Uploaded materials</span>
                 <span className="academic-muted" style={{ fontSize: '0.8rem' }}>
                   {resources.length} {resources.length === 1 ? 'file' : 'files'}
                 </span>
@@ -775,7 +717,7 @@ export default function FacultyAcademicsPage() {
       {weekId ? (
         <TeacherWeekEditorView labId={parsedLabId} weekId={weekId} />
       ) : (
-        <TeacherLabWeeksView labId={parsedLabId} />
+        <TeacherLabWeeksView key={parsedLabId} labId={parsedLabId} />
       )}
     </FacultyClassroomShell>
   );

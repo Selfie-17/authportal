@@ -191,8 +191,7 @@ export default function EmailTestsPage() {
         <div className="email-reports-header">
           <div className="email-reports-title-area">
             <h1>
-              <span>🧪</span>
-              <span>Email Testing Center</span>
+              <span>Email tests</span>
             </h1>
           </div>
 
@@ -203,8 +202,8 @@ export default function EmailTestsPage() {
                 <>
                   <span>
                     {smtpStatus?.transport === 'GMAIL_REST_API'
-                      ? '⚡ Gmail REST API (Port 443 HTTPS)'
-                      : 'Gmail SMTP (Port 587)'}
+                      ? 'Gmail API connected'
+                      : 'Gmail SMTP connected'}
                   </span>
                   {smtpStatus.sender && <span className="smtp-sender-tag">{smtpStatus.sender}</span>}
                 </>
@@ -249,12 +248,11 @@ export default function EmailTestsPage() {
         <div className="email-composer-card" style={{ marginBottom: '1.75rem' }}>
           <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1.25rem' }}>
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span>📦</span>
-              <span>Step 1: Upload ZIP Archive & Context</span>
+              <span>1. Upload reports</span>
             </h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '1.5rem', alignItems: 'start' }}>
             {/* File Upload Box */}
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', marginBottom: '0.45rem' }}>
@@ -270,6 +268,14 @@ export default function EmailTestsPage() {
                   cursor: 'pointer',
                   transition: 'border-color 0.2s',
                 }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <input
@@ -279,9 +285,11 @@ export default function EmailTestsPage() {
                   onChange={handleFileChange}
                   style={{ display: 'none' }}
                 />
-                <div style={{ fontSize: '1.75rem', marginBottom: '0.25rem' }}>📁</div>
+                <svg width="22" height="22" viewBox="0 0 24 24" stroke="#476491" fill="none" strokeWidth="1.6" aria-hidden="true">
+                  <path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" />
+                </svg>
                 <div style={{ fontWeight: 600, fontSize: '0.88rem', color: '#334155' }}>
-                  {zipFile ? zipFile.name : (usingSample ? 'Sample ZIP Loaded' : 'Click to Browse ZIP Archive')}
+                  {zipFile ? zipFile.name : (usingSample ? 'Sample ZIP Loaded' : 'Choose ZIP file')}
                 </div>
               </div>
 
@@ -302,14 +310,14 @@ export default function EmailTestsPage() {
                     cursor: 'pointer',
                   }}
                 >
-                  ⚡ Load Sample Archive
+                  Load sample archive
                 </button>
               </div>
             </div>
 
             {/* Selectors: Year, Week, Section */}
             <div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' }}>
+              <div className="email-test-context" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' }}>
                 <div>
                   <label style={{ display: 'block', fontWeight: 700, fontSize: '0.82rem', color: '#1e293b', marginBottom: '0.35rem' }}>
                     Year Level
@@ -383,12 +391,11 @@ export default function EmailTestsPage() {
         <div className="email-composer-card" style={{ marginBottom: '1.75rem' }}>
           <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1.25rem' }}>
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span>🎯</span>
-              <span>Step 2: Delivery Destination</span>
+              <span>2. Choose recipients</span>
             </h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '1.25rem' }}>
             {/* Mode A: Safe Testing Mode */}
             <div
               style={{
@@ -411,7 +418,7 @@ export default function EmailTestsPage() {
                   style={{ cursor: 'pointer', width: '17px', height: '17px' }}
                 />
                 <label htmlFor="mode_test_override" style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b', cursor: 'pointer' }}>
-                  🛡️ Safe Testing Mode
+                  Safe testing mode
                 </label>
               </div>
               <p style={{ fontSize: '0.8rem', color: '#475569', margin: '0 0 0.85rem 1.7rem', lineHeight: 1.45 }}>
@@ -475,7 +482,7 @@ export default function EmailTestsPage() {
                   style={{ cursor: 'pointer', width: '17px', height: '17px' }}
                 />
                 <label htmlFor="mode_detected_students" style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b', cursor: 'pointer' }}>
-                  🚀 Live Student Delivery
+                  Live student delivery
                 </label>
               </div>
               <p style={{ fontSize: '0.8rem', color: '#475569', margin: '0 0 0 1.7rem', lineHeight: 1.45 }}>
@@ -490,8 +497,7 @@ export default function EmailTestsPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span>📋</span>
-                <span>Step 3: Detected Reports ({parsedData?.reports?.length || 0})</span>
+                <span>3. Review reports ({parsedData?.reports?.length || 0})</span>
               </h3>
             </div>
 
