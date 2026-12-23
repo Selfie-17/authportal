@@ -213,13 +213,18 @@ export default function OnlineCompilerPage() {
   const [runHistory, setRunHistory] = useState([]);
   const [lastRunAt, setLastRunAt] = useState(null);
 
-  // Editor settings (14-15px typography)
-  const [editorSettings, setEditorSettings] = useState({
+  // Follow the viewport until the student explicitly sets an editor preference.
+  const [narrowScreen, setNarrowScreen] = useState(() => window.innerWidth <= 720);
+  const compactEditor = user?.role === 'STUDENT' && narrowScreen;
+  const [editorPreferences, setEditorPreferences] = useState({
     fontSize: 14.5,
     tabSize: 4,
-    minimap: true,
-    wordWrap: 'off',
   });
+  const editorSettings = {
+    minimap: !compactEditor,
+    wordWrap: compactEditor ? 'on' : 'off',
+    ...editorPreferences,
+  };
 
   // Compiler execution state
   const [isRunning, setIsRunning] = useState(false);
@@ -730,6 +735,7 @@ export default function OnlineCompilerPage() {
 
   useEffect(() => {
     const clampToViewport = () => {
+      setNarrowScreen(window.innerWidth <= 720);
       if (workbenchRef.current) {
         const maxBottom = Math.max(130, workbenchRef.current.clientHeight - 210);
         setBottomHeight((prev) => Math.min(maxBottom, Math.max(130, prev)));
@@ -1392,7 +1398,7 @@ export default function OnlineCompilerPage() {
                             step="0.5"
                             value={editorSettings.fontSize}
                             onChange={(e) =>
-                              setEditorSettings((s) => ({ ...s, fontSize: Number(e.target.value) }))
+                              setEditorPreferences((s) => ({ ...s, fontSize: Number(e.target.value) }))
                             }
                             style={{ width: '100%' }}
                           />
@@ -1401,7 +1407,7 @@ export default function OnlineCompilerPage() {
                           <input
                             type="checkbox"
                             checked={editorSettings.minimap}
-                            onChange={(e) => setEditorSettings((s) => ({ ...s, minimap: e.target.checked }))}
+                            onChange={(e) => setEditorPreferences((s) => ({ ...s, minimap: e.target.checked }))}
                           />
                           Show Minimap
                         </label>
@@ -1410,7 +1416,7 @@ export default function OnlineCompilerPage() {
                             type="checkbox"
                             checked={editorSettings.wordWrap === 'on'}
                             onChange={(e) =>
-                              setEditorSettings((s) => ({ ...s, wordWrap: e.target.checked ? 'on' : 'off' }))
+                              setEditorPreferences((s) => ({ ...s, wordWrap: e.target.checked ? 'on' : 'off' }))
                             }
                           />
                           Word Wrap
@@ -1550,6 +1556,8 @@ export default function OnlineCompilerPage() {
                         },
                         renderLineHighlight: 'all',
                         wordWrap: editorSettings.wordWrap,
+                        lineNumbersMinChars: compactEditor ? 2 : 5,
+                        glyphMargin: !compactEditor,
                         automaticLayout: true,
                         scrollBeyondLastLine: false,
                         lineNumbers: 'on',
@@ -1598,6 +1606,9 @@ export default function OnlineCompilerPage() {
                           lineHeight: 22,
                           tabSize: editorSettings.tabSize,
                           minimap: { enabled: false },
+                          wordWrap: compactEditor ? editorSettings.wordWrap : 'off',
+                          lineNumbersMinChars: compactEditor ? 2 : 5,
+                          glyphMargin: !compactEditor,
                           renderLineHighlight: 'all',
                           automaticLayout: true,
                           scrollBeyondLastLine: false,
@@ -1617,6 +1628,22 @@ export default function OnlineCompilerPage() {
                 aria-label="Compiler Output Panel"
               >
                 <div className="ide-panel-tabs">
+                  {compactEditor && (
+                    <select
+                      className="ide-panel-select"
+                      aria-label="Output panel"
+                      value={bottomTab}
+                      onChange={(event) => {
+                        setBottomTab(event.target.value);
+                        setBottomCollapsed(false);
+                      }}
+                    >
+                      <option value="terminal">Terminal</option>
+                      <option value="problems">Problems ({runResult?.problems?.length || 0})</option>
+                      <option value="output">Output</option>
+                      <option value="status">Run status</option>
+                    </select>
+                  )}
                   <div className="ide-panel-tab-list">
                     <button
                       type="button"
@@ -1702,7 +1729,7 @@ export default function OnlineCompilerPage() {
                     )}
                     <button
                       type="button"
-                      className={`ide-icon-sm ${!metricsCollapsed ? 'active' : ''}`}
+                      className={`ide-icon-sm ide-metrics-toggle ${!metricsCollapsed ? 'active' : ''}`}
                       onClick={() => setMetricsCollapsed((c) => !c)}
                       title={metricsCollapsed ? 'Show Execution Info' : 'Hide Execution Info'}
                       aria-label={metricsCollapsed ? 'Show Execution Info' : 'Hide Execution Info'}

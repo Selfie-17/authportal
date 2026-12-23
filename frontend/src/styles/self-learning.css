@@ -1115,3 +1115,112 @@
     padding: 0.75rem;
   }
 }
+
+/* Size the embedded lesson from the space left by the navigation and tabs. */
+.student-portal {
+  .sl-full-shell {
+    min-height: 0;
+    height: 100dvh;
+  }
+
+  .sl-full-main,
+  .sl-three-panel,
+  .sl-iframe-pane,
+  .sl-full-compiler-pane {
+    min-height: 0;
+  }
+
+  .sl-three-panel {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .sl-iframe-pane,
+  .sl-full-compiler-pane,
+  .sl-outline-sidebar {
+    height: auto;
+  }
+
+  .sl-runner-header,
+  .sl-runner-title,
+  .sl-runner-status-bar {
+    flex-wrap: wrap;
+  }
+
+  .sl-runner-actions {
+    margin-left: auto;
+  }
+
+  .sl-tutor-window {
+    max-height: min(480px, 100dvh - 6rem);
+  }
+
+  .sl-tutor-head > div,
+  .sl-tutor-input {
+    min-width: 0;
+  }
+
+  .sl-tutor-head-actions {
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 960px) {
+    .sl-outline-sidebar,
+    .sl-outline-backdrop {
+      top: 0;
+      z-index: 101;
+    }
+
+    .sl-outline-sidebar:not(.mobile-open) {
+      visibility: hidden;
+    }
+
+    .sl-full-compiler-pane {
+      padding-bottom: 5rem;
+    }
+
+    .sl-mobile-controls {
+      padding: 0.4rem 0.6rem;
+      gap: 0.25rem;
+    }
+
+    .sl-mobile-tab {
+      padding: 0.5rem clamp(0.35rem, 2vw, 0.9rem);
+      min-height: 36px;
+    }
+
+    .sl-tutor-floating {
+      right: 1rem;
+      bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+
+    .sl-tutor-input,
+    .sl-runner-stdin {
+      font-size: 1rem;
+    }
+  }
+
+  @media (max-width: 640px) and (min-height: 540px) {
+    .sl-tutor-floating {
+      position: relative;
+      inset: auto;
+      background: #fff;
+      border-top: 1px solid #e2e8f0;
+      padding: 0.35rem 1rem max(0.35rem, env(safe-area-inset-bottom));
+    }
+
+    .sl-tutor-bubble {
+      padding: 0.5rem 1rem;
+      box-shadow: none;
+    }
+
+    .sl-tutor-window {
+      position: absolute;
+      bottom: 100%;
+      box-shadow: var(--shadow-lg);
+    }
+
+    .sl-full-compiler-pane {
+      padding-bottom: 0.75rem;
+    }
+  }
+}

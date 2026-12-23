@@ -12,6 +12,7 @@ import {
   Panel,
   Resource,
   Status,
+  formatSectionLabel,
   istTime,
   labLabel,
   sessionLabel,
@@ -138,68 +139,108 @@ function VerifyInstitutionalEmail({ onVerified }) {
 /* ============================================================================
    PAGE 1: My Assigned Labs (/student/labs)
    ============================================================================ */
-function AssignedLabsDashboard({ labs, classContext }) {
+function Chevron({ open = false }) {
   return (
-    <AcademicLayout
-      title="My Assigned Labs"
-      metaLine={classContext}
-      navigation={<span>My Assigned Labs</span>}
-    >
+    <svg className={`lab-chevron ${open ? 'open' : ''}`} width="18" height="18" viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  );
+}
+
+function LabFolder({ hasWork = false }) {
+  return (
+    <svg className="lab-folder" width="48" height="42" viewBox="0 0 48 42" fill="none" aria-hidden="true">
+      <path d="M3 8a4 4 0 0 1 4-4h11l5 5h18a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" fill="currentColor" />
+      {hasWork && (
+        <>
+          <rect x="8" y="11" width="32" height="22" rx="2" fill="#fff" />
+          <path d="M13 15h19" stroke="currentColor" strokeOpacity=".35" strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
+      <path d="M2 20a3 3 0 0 1 3-3h38a3 3 0 0 1 3 3l-2 14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="var(--folder-front)" />
+    </svg>
+  );
+}
+
+function LabDetails({ lab, showFaculty = false }) {
+  const section = formatSectionLabel(lab.section, lab.branch);
+  const branch = section.startsWith(`${lab.branch}-`) ? null : lab.branch;
+  const className = [branch, section, lab.year].filter(Boolean).join(' · ');
+
+  return (
+    <span className="lab-details">
+      <span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m2 9 10-5 10 5-10 5zM6 11v6q6 5 12 0v-6M22 9v7" />
+        </svg>
+        {className}
+      </span>
+      <span>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="3" />
+          <path d="M7 3v4m10-4v4M3 10h18" />
+        </svg>
+        {sessionLabel(lab.sessionYear)} · Semester {lab.semester}
+      </span>
+      {showFaculty && lab.facultyLabel && lab.facultyLabel !== 'Unassigned' && (
+        <span>
+          <svg viewBox="0 0 24 24" role="img" aria-label="Faculty">
+            <circle cx="12" cy="7" r="4" />
+            <path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2" />
+          </svg>
+          {lab.facultyLabel}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function AssignedLabsDashboard({ labs }) {
+  const firstClass = labs.length ? labLabel(labs[0]) : null;
+  const commonClass = firstClass && labs.every((lab) => labLabel(lab) === firstClass);
+  return (
+    <AcademicLayout title="My labs" metaLine={commonClass && <LabDetails lab={labs[0]} />}>
       {!labs.length ? (
-        <Panel>
-          <p className="academic-state">
-            Your labs will appear here once your section and labs are assigned.
-          </p>
-        </Panel>
+        <p className="lab-empty">Your labs will appear here once your section and labs are assigned.</p>
       ) : (
-        <div className="student-labs-grid" role="list">
+        <ul className="lab-grid">
           {labs.map((lab) => {
             const assigned = Number(lab.assignedWeeks ?? 0);
             const completed = Number(lab.completedWeeks ?? 0);
             const pending = Number(lab.pendingWeeks ?? Math.max(0, assigned - completed));
 
             return (
-              <Link
-                key={lab.id}
-                to={`/student/labs/${lab.id}`}
-                className="student-lab-card"
-                role="listitem"
-              >
-                <div className="student-lab-card-head">
-                  <div>
-                    <h2 className="student-lab-card-title">{lab.name}</h2>
-                    <p className="student-lab-card-sub">{labLabel(lab)}</p>
-                    {lab.facultyLabel && (
-                      <p className="student-lab-card-sub" style={{ marginTop: '0.2rem', fontSize: '0.8rem', color: '#475569' }}>
-                        Faculty: {lab.facultyLabel}
-                      </p>
+              <li key={lab.id}>
+                <Link to={`/student/labs/${lab.id}`} className={`lab-link ${assigned && !pending ? 'complete' : ''}`}>
+                  <LabFolder hasWork={assigned > 0} />
+                  <div className="lab-info">
+                    <h2>{lab.name}</h2>
+                    {!commonClass && <p>{labLabel(lab)}</p>}
+                    {lab.facultyLabel && <p>{lab.facultyLabel === 'Unassigned' ? 'Faculty unassigned' : lab.facultyLabel}</p>}
+                  </div>
+                  <Chevron />
+                  <div className="lab-progress">
+                    {assigned ? (
+                      <>
+                        <span>{completed} of {assigned} completed</span>
+                        <span className="lab-progress-state">{pending ? `${pending} pending` : 'All done'}</span>
+                        <progress value={completed} max={assigned} aria-label="Weeks completed" />
+                      </>
+                    ) : (
+                      <span className="lab-no-work">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                          <path d="M3 13 7 5h10l4 8v6H3zM3 13h6l1 2h4l1-2h6" strokeLinejoin="round" />
+                        </svg>
+                        No assignments yet
+                      </span>
                     )}
                   </div>
-                </div>
-
-                <div className="student-lab-metrics">
-                  <div className="student-lab-metric">
-                    <span>Assigned Weeks</span>
-                    <strong>{assigned}</strong>
-                  </div>
-                  <div className="student-lab-metric">
-                    <span>Completed</span>
-                    <strong>{completed}</strong>
-                  </div>
-                  <div className="student-lab-metric">
-                    <span>Pending</span>
-                    <strong>{pending}</strong>
-                  </div>
-                </div>
-
-                <div className="student-lab-card-cta">
-                  <span>View Lab</span>
-                  <span aria-hidden="true">→</span>
-                </div>
-              </Link>
+                </Link>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </AcademicLayout>
   );
@@ -219,7 +260,7 @@ function rowWeekStatus(week) {
   }
   const pastDue = week.deadline != null && Date.now() > week.deadline;
   return pastDue
-    ? { label: 'Pending', tone: 'bad', pastDue: true }
+    ? { label: 'Overdue', tone: 'bad', pastDue: true }
     : { label: 'Pending', tone: 'neutral', pastDue: false };
 }
 
@@ -254,7 +295,7 @@ function LabMaterialsSection({ week, resources = [], loading = false }) {
 
   return (
     <div className="student-materials-card">
-      <div className="student-materials-heading">LAB MATERIALS</div>
+      <div className="student-materials-heading">Lab materials</div>
       {loading && filenames.length === 0 ? (
         <p className="academic-muted" style={{ margin: 0 }}>Loading lab materials…</p>
       ) : filenames.length === 0 ? (
@@ -274,7 +315,7 @@ function LabMaterialsSection({ week, resources = [], loading = false }) {
             filename={`week-${week.week}-materials.zip`}
             className="student-download-all-btn"
           >
-            ↓ Download All
+            Download all
           </DownloadButton>
         </>
       )}
@@ -345,6 +386,7 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
 
   return (
     <div className="student-week-row-body">
+      {week.deadline == null && <p className="academic-muted">No deadline</p>}
       {week.instructions?.trim() && (
         <p className="student-week-row-instructions">{week.instructions}</p>
       )}
@@ -378,7 +420,7 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
             >
-              Upload Files
+              Choose files
             </button>
 
             <button
@@ -386,7 +428,7 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
               className="btn-primary"
               disabled={busy || selectedFiles.length === 0}
             >
-              {busy ? 'Submitting…' : week.submitted ? 'Resubmit Assignment' : 'Submit Assignment'}
+              {busy ? 'Submitting…' : week.submitted ? 'Resubmit' : 'Submit assignment'}
             </button>
           </div>
 
@@ -419,11 +461,7 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
         <Notice error>The submission deadline has passed and late submissions are disabled for this week.</Notice>
       )}
 
-      {week.submitted && (
-        <div style={{ marginTop: '0.75rem' }}>
-          <SubmissionHistory workId={week.id} revision={detailRevision} />
-        </div>
-      )}
+      {week.submitted && <SubmissionHistory workId={week.id} revision={detailRevision} />}
     </div>
   );
 }
@@ -434,86 +472,51 @@ function LabWorkspacePage({ lab, weeksResult, onRefreshWeeks }) {
   return (
     <AcademicLayout
       title={lab.name}
-      metaLine={labLabel(lab)}
-      actions={(
-        <Link className="btn-secondary" to="/student/labs">
-          ← Back to My Assigned Labs
-        </Link>
-      )}
-      navigation={(
-        <>
-          <Link to="/student/labs">My Assigned Labs</Link>
-          <span aria-hidden="true">/</span>
-          <span>{lab.name}</span>
-        </>
-      )}
+      metaLine={<LabDetails lab={lab} showFaculty />}
+      navigation={<Link to="/student/labs">My labs</Link>}
     >
       <Resource result={weeksResult} loadingText={`Loading ${lab.name} assignments…`}>
         {(weeks) => (
-          <div className="student-academics-stack">
+          <section aria-labelledby="assignments-title">
+            <div className="lab-section-heading">
+              <h2 id="assignments-title">Assignments</h2>
+              {weeks.length > 0 && <span>{weeks.filter((week) => week.submitted).length} of {weeks.length} submitted</span>}
+            </div>
             {!weeks.length ? (
-              <Panel>
-                <p className="academic-state">No weekly assignments have been published for this lab yet.</p>
-              </Panel>
+              <div className="lab-empty">
+                <LabFolder />
+                <p>No assignments yet</p>
+              </div>
             ) : (
-              <div className="student-weeks-list" role="list">
+              <ul className="lab-list">
                 {weeks.map((week) => {
                   const status = rowWeekStatus(week);
                   const isExpanded = expandedWeekId === week.id;
                   return (
-                    <div key={week.id} className={`student-week-row-card ${isExpanded ? 'expanded' : ''}`} role="listitem">
+                    <li key={week.id}>
                       <button
                         type="button"
-                        className="student-week-row-btn"
+                        className="lab-week"
                         aria-expanded={isExpanded}
-                        onClick={() => setExpandedWeekId((prev) => (prev === week.id ? null : week.id))}
+                        onClick={() => setExpandedWeekId(isExpanded ? null : week.id)}
                       >
-                        <div className="student-week-row-left">
-                          <span className="student-week-row-icon" aria-hidden="true">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                            </svg>
-                          </span>
-                          <div className="student-week-row-text">
-                            <span className="student-week-row-title">
-                              Week {week.week} – {week.title || 'Lab Assignment'}
-                            </span>
-                            <span className="student-week-row-sub">
-                              {lab.name} · Week {week.week}
-                              {week.deadline != null ? ` · Due ${istTime(week.deadline)} IST` : ''}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="student-week-row-right">
-                          <Status tone={status.tone}>{status.label}</Status>
-                          <svg
-                            className={`student-week-chevron ${isExpanded ? 'open' : ''}`}
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <polyline points="9 18 15 12 9 6" />
-                          </svg>
-                        </div>
+                        <span className="lab-week-number">Week {week.week}</span>
+                        <span className="lab-week-heading">
+                          {week.title || 'Lab assignment'}
+                          {week.deadline != null && <small>Due {istTime(week.deadline)} IST</small>}
+                        </span>
+                        <span className={`lab-week-status ${status.tone}`}>{status.label}</span>
+                        <Chevron open={isExpanded} />
                       </button>
-
                       {isExpanded && (
                         <ExpandableWeekPanel week={week} onSubmitted={onRefreshWeeks} />
                       )}
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )}
-          </div>
+          </section>
         )}
       </Resource>
     </AcademicLayout>
@@ -566,7 +569,7 @@ function MultiFileUploadSection({
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div className="student-file-actions">
           <span className={`student-file-slot-state ${files.length > 0 ? 'attached' : ''}`}>
             {files.length > 0 ? `${files.length} attached` : required ? 'Required' : 'Optional'}
           </span>
@@ -597,7 +600,7 @@ function MultiFileUploadSection({
       {errorText && <Notice error>{errorText}</Notice>}
 
       {files.length === 0 ? (
-        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
+        <div className="student-drop-hint">
           Drag &amp; drop files here or click <strong>{buttonLabel}</strong>.
         </div>
       ) : (
@@ -639,7 +642,6 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
   const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`);
   const resources = Array.isArray(resourcesResult.data) ? resourcesResult.data : [];
-  const hasReferenceMaterials = Boolean(week.workbookName) || resources.length > 0;
 
   const status = weekStatus(week);
   const pastDue = week.deadline != null && Date.now() > week.deadline;
@@ -746,27 +748,16 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
   return (
     <AcademicLayout
       title={`Week ${week.week} – ${week.title}`}
-      metaLine={`${lab.name} · ${labLabel(lab)}`}
+      metaLine={<LabDetails lab={lab} />}
       actions={(
         <div className="student-header-status-group">
           <span className={`student-header-deadline ${pastDue && !week.submitted ? 'overdue' : ''}`}>
             {week.deadline != null ? `Due ${istTime(week.deadline)} IST` : 'Open submission'}
           </span>
           <Status dot tone={status.tone}>{status.label}</Status>
-          <Link className="btn-secondary" to={`/student/labs/${lab.id}`}>
-            ← Back to {lab.name}
-          </Link>
         </div>
       )}
-      navigation={(
-        <>
-          <Link to="/student/labs">My Assigned Labs</Link>
-          <span aria-hidden="true">›</span>
-          <Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>
-          <span aria-hidden="true">›</span>
-          <span>Week {week.week}</span>
-        </>
-      )}
+      navigation={<Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>}
     >
       <div className="student-academics-stack">
         {/* Section 1: Instructions */}
@@ -797,7 +788,7 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
         />
 
         {/* Sections 3, 4 & 5: Code Upload + PDF Upload + Submission */}
-        <Panel title={week.submitted ? 'Resubmit Assignment' : 'Submit Assignment'}>
+        <Panel title={week.submitted ? 'Resubmit' : 'Submit assignment'}>
           <div className="academic-panel-body academic-detail">
             <Notice>{notice}</Notice>
             <Notice error>{error}</Notice>
@@ -845,7 +836,7 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
                     className="btn-admin-add-user student-submit-cta"
                     disabled={busy || !meetsRequirements}
                   >
-                    {busy ? 'Submitting…' : week.submitted ? 'Resubmit Assignment' : 'Submit Assignment'}
+                    {busy ? 'Submitting…' : week.submitted ? 'Resubmit' : 'Submit assignment'}
                   </button>
                 </div>
               </form>
@@ -884,7 +875,7 @@ export default function StudentAcademicsPage() {
 
   if (labsResult.error?.status === 403) {
     return (
-      <AcademicLayout title="My Assigned Labs">
+      <AcademicLayout title="My labs">
         <VerifyInstitutionalEmail onVerified={() => setRevision((value) => value + 1)} />
       </AcademicLayout>
     );
@@ -892,29 +883,24 @@ export default function StudentAcademicsPage() {
 
   const allLabs = Array.isArray(labsResult.data) ? labsResult.data : [];
   const labs = allLabs.filter((item) => item.id != null);
-  const latest = allLabs[0];
-  const classContext = latest
-    ? `${latest.branch} · ${latest.year} · ${latest.section} · ${sessionLabel(latest.sessionYear)} · Sem ${latest.semester}`
-    : null;
-
   // Level 1: /student/labs
   if (!labId) {
     if (labsResult.loading || labsResult.error) {
       return (
-        <AcademicLayout title="My Assigned Labs" metaLine={classContext} navigation={<span>My Assigned Labs</span>}>
+        <AcademicLayout title="My labs">
           <Resource result={labsResult} loadingText="Loading your assigned labs…">{() => null}</Resource>
         </AcademicLayout>
       );
     }
-    return <AssignedLabsDashboard labs={labs} classContext={classContext} />;
+    return <AssignedLabsDashboard labs={labs} />;
   }
 
   // Wait for labs to resolve for Level 2 or Level 3
   if (labsResult.loading || labsResult.error) {
     return (
       <AcademicLayout
-        title="Assigned Lab"
-        actions={<Link className="btn-secondary" to="/student/labs">← Back to My Assigned Labs</Link>}
+        title="Assigned lab"
+        navigation={<Link to="/student/labs">My labs</Link>}
       >
         <Resource result={labsResult} loadingText="Loading lab details…">{() => null}</Resource>
       </AcademicLayout>
@@ -927,24 +913,14 @@ export default function StudentAcademicsPage() {
   if (!lab) {
     return (
       <AcademicLayout
-        title="Lab Not Found"
-        actions={<Link className="btn-secondary" to="/student/labs">← Back to My Assigned Labs</Link>}
-        navigation={(
-          <>
-            <Link to="/student/labs">My Assigned Labs</Link>
-            <span aria-hidden="true">›</span>
-            <span>Not Found</span>
-          </>
-        )}
+        title="Lab not found"
+        navigation={<Link to="/student/labs">My labs</Link>}
       >
         <Panel>
           <div className="academic-panel-body academic-detail">
             <p className="academic-state error">
               The requested lab does not exist or is not assigned to your account.
             </p>
-            <div>
-              <Link className="btn-secondary" to="/student/labs">← Back to My Assigned Labs</Link>
-            </div>
           </div>
         </Panel>
       </AcademicLayout>
@@ -973,8 +949,8 @@ function StudentWeekRouteView({ lab, weekIdParam, onWorkSubmitted }) {
   if (!Number.isInteger(parsedWeekId) || parsedWeekId <= 0) {
     return (
       <AcademicLayout
-        title="Assignment Not Found"
-        actions={<Link className="btn-secondary" to={`/student/labs/${lab.id}`}>← Back to {lab.name}</Link>}
+        title="Assignment not found"
+        navigation={<Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>}
       >
         <Panel>
           <p className="academic-state error">Invalid assignment ID.</p>
@@ -987,17 +963,8 @@ function StudentWeekRouteView({ lab, weekIdParam, onWorkSubmitted }) {
     return (
       <AcademicLayout
         title={lab.name}
-        metaLine={labLabel(lab)}
-        actions={<Link className="btn-secondary" to={`/student/labs/${lab.id}`}>← Back to {lab.name}</Link>}
-        navigation={(
-          <>
-            <Link to="/student/labs">My Assigned Labs</Link>
-            <span aria-hidden="true">›</span>
-            <Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>
-            <span aria-hidden="true">›</span>
-            <span>Loading…</span>
-          </>
-        )}
+        metaLine={<LabDetails lab={lab} />}
+        navigation={<Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>}
       >
         <Resource result={weeksResult} loadingText="Loading assignment details…">{() => null}</Resource>
       </AcademicLayout>
@@ -1008,27 +975,15 @@ function StudentWeekRouteView({ lab, weekIdParam, onWorkSubmitted }) {
   if (!week) {
     return (
       <AcademicLayout
-        title="Assignment Not Found"
-        metaLine={labLabel(lab)}
-        actions={<Link className="btn-secondary" to={`/student/labs/${lab.id}`}>← Back to {lab.name}</Link>}
-        navigation={(
-          <>
-            <Link to="/student/labs">My Assigned Labs</Link>
-            <span aria-hidden="true">›</span>
-            <Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>
-            <span aria-hidden="true">›</span>
-            <span>Not Found</span>
-          </>
-        )}
+        title="Assignment not found"
+        metaLine={<LabDetails lab={lab} />}
+        navigation={<Link to={`/student/labs/${lab.id}`}>{lab.name}</Link>}
       >
         <Panel>
           <div className="academic-panel-body academic-detail">
             <p className="academic-state error">
               The requested weekly assignment does not exist or is not assigned to you.
             </p>
-            <div>
-              <Link className="btn-secondary" to={`/student/labs/${lab.id}`}>← Back to {lab.name}</Link>
-            </div>
           </div>
         </Panel>
       </AcademicLayout>

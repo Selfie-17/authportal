@@ -1319,3 +1319,136 @@
     font-size: 0.68rem;
   }
 }
+
+/* Student workbench: keep the active file and Run on the same row. */
+.student-portal {
+  .ide-toolbar-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .ide-activity-bar,
+  .ide-sidebar-pane {
+    overflow-y: auto;
+  }
+
+  @media (max-width: 960px) {
+    .ide-toolbar {
+      gap: 5px;
+    }
+
+    .ide-toolbar-left,
+    .ide-toolbar-divider,
+    .ide-metrics-toggle,
+    .ide-kbd,
+    .ide-status-group .hide-sm {
+      display: none;
+    }
+
+    .ide-toolbar-actions {
+      width: 100%;
+    }
+
+    .ide-toolbar-actions .ide-btn,
+    .ide-lang-select {
+      min-height: 36px;
+      justify-content: center;
+      padding-inline: 5px;
+      flex: 1 1 auto;
+    }
+
+    .ide-lang-select {
+      order: -1;
+      min-width: 0;
+      max-width: none;
+      flex: 1 1 calc(39% - 5px);
+    }
+
+    .ide-toolbar-actions :is(.ide-btn-run, .ide-btn-stop) {
+      order: -1;
+      flex: 0 0 22%;
+    }
+
+    .ide-status-group {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .ide-sidebar-pane {
+      max-width: calc(100% - 44px);
+    }
+
+    .ide-resizer-v {
+      display: none;
+    }
+
+    .ide-editors-split {
+      flex-direction: column;
+    }
+
+    .ide-editor-host.split-secondary {
+      border-left: 0;
+      border-top: 1px solid #cbd5e1;
+    }
+
+    .ide-panel-tabs {
+      padding-inline: 6px;
+      gap: 4px;
+    }
+
+    .ide-panel-select + .ide-panel-tab-list {
+      display: none;
+    }
+
+    .ide-panel-select {
+      min-width: 0;
+      height: 100%;
+      background: transparent;
+      border: 0;
+      color: #1d4ed8;
+      font: inherit;
+      font-size: 0.825rem;
+      font-weight: 600;
+    }
+
+    .ide-panel-right-tools .ide-icon-sm {
+      width: 36px;
+      height: 32px;
+    }
+  }
+
+  @media (max-width: 500px) {
+    .ide-toolbar-actions .ide-btn:not(.ide-btn-run, .ide-btn-stop) svg + span {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+
+    .ide-toolbar-actions .ide-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  @media (max-height: 500px) {
+    .ide-breadcrumbs,
+    .ide-status-bar {
+      display: none;
+    }
+
+    .ide-toolbar-actions .ide-btn,
+    .ide-lang-select {
+      min-height: 30px;
+    }
+  }
+
+  @media (max-height: 700px) {
+    .ide-bottom-panel {
+      max-height: 48%;
+    }
+  }
+}

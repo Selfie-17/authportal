@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Navbar from '../components/Navbar';
+import { authService } from '../services/authService';
 import { selfLearningService } from '../services/selfLearningService';
 import CourseOutlineSidebar from '../components/self-learning/CourseOutlineSidebar';
 import LessonCodeRunner from '../components/self-learning/LessonCodeRunner';
@@ -12,6 +13,7 @@ function hasCompilerSupport(courseId) {
 }
 
 export default function SelfLearningPage() {
+  const isStudent = authService.getAuthUser()?.role === 'STUDENT';
   const iframeRef = useRef(null);
   const splitRef = useRef(null);
 
@@ -187,7 +189,10 @@ export default function SelfLearningPage() {
             <button
               type="button"
               className="sl-mobile-tab"
-              onClick={() => setMobileOutlineOpen(true)}
+              onClick={() => {
+                if (isStudent) setSidebarCollapsed(false);
+                setMobileOutlineOpen(true);
+              }}
             >
               ☰ Course outline
             </button>
@@ -238,7 +243,7 @@ export default function SelfLearningPage() {
           <div className={`sl-iframe-pane ${showCompiler && mobileTab === 'compiler' ? 'sl-mobile-hidden' : ''}`}>
             <iframe
               ref={iframeRef}
-              src="/self-learning/index.html"
+              src={isStudent ? '/self-learning/index.html?view=student' : '/self-learning/index.html'}
               title="Self-learning programming courses"
               className="sl-iframe"
               onLoad={handleIframeLoad}
