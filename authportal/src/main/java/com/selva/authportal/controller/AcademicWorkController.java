@@ -39,6 +39,60 @@ public class AcademicWorkController {
         return work.facultyLabs(principal.getUser());
     }
 
+    @GetMapping("/submissions/overview")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public Map<String, Object> submissionsOverview(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam(required = false) Integer sessionYear,
+            @RequestParam(required = false) Integer semester,
+            @RequestParam(required = false) String branch,
+            @RequestParam(required = false) String engineeringYear,
+            @RequestParam(required = false) String section,
+            @RequestParam(required = false) Long facultyId,
+            @RequestParam(required = false) Long labId,
+            @RequestParam(required = false) Long workId,
+            @RequestParam(required = false) Integer weekNumber,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "200") int size
+    ) {
+        return work.submissionsOverview(
+                principal.getUser(),
+                new AcademicWorkService.SubmissionsOverviewFilter(
+                        sessionYear, semester, branch, engineeringYear, section,
+                        facultyId, labId, workId, weekNumber, status, search, page, size
+                )
+        );
+    }
+
+    @GetMapping("/submissions/students")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public Map<String, Object> submissionsStudents(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam(required = false) Integer sessionYear,
+            @RequestParam(required = false) Integer semester,
+            @RequestParam(required = false) String branch,
+            @RequestParam(required = false) String engineeringYear,
+            @RequestParam(required = false) String section,
+            @RequestParam(required = false) Long facultyId,
+            @RequestParam(required = false) Long labId,
+            @RequestParam(required = false) Long workId,
+            @RequestParam(required = false) Integer weekNumber,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return work.submissionsStudents(
+                principal.getUser(),
+                new AcademicWorkService.SubmissionsOverviewFilter(
+                        sessionYear, semester, branch, engineeringYear, section,
+                        facultyId, labId, workId, weekNumber, status, search, page, size
+                )
+        );
+    }
+
     @GetMapping("/labs/{lab}")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public Map<String, Object> lab(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long lab) {

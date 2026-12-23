@@ -10,6 +10,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -91,6 +92,21 @@ public class AcademicWorkService {
     public record ReviewInput(String feedback, BigDecimal marks) {}
     public record Download(String key, String filename) {}
     public record ZipFile(String studentId, long fileId, String key, String filename) {}
+    public record SubmissionsOverviewFilter(
+            Integer sessionYear,
+            Integer semester,
+            String branch,
+            String engineeringYear,
+            String section,
+            Long facultyId,
+            Long labId,
+            Long workId,
+            Integer weekNumber,
+            String status,
+            String search,
+            int page,
+            int size
+    ) {}
 
     public List<Map<String, Object>> facultyLabs(User actor) {
         return jdbc.queryForList("""
@@ -109,6 +125,639 @@ public class AcademicWorkService {
                 WHERE f.faculty_id=:actor ORDER BY s.session_year DESC,s.semester DESC,c.lab_name,s.year_level,s.section_name
                 """,
                 Map.of("actor", actor.getId()));
+    }
+
+    /**
+     * Centralized read-only submissions overview for TEACHER (strictly assigned labs) and ADMIN (institution-wide).
+     * Never trusts frontend-supplied facultyId for TEACHER accounts and returns HTTP 403 for unassigned labId/workId.
+     */
+    public Map<String, Object> submissionsOverview(User actor, SubmissionsOverviewFilter filter) {
+        if (actor == null || (actor.getRole() != Role.TEACHER && actor.getRole() != Role.ADMIN)) {
+            throw new AccessDeniedException("Only faculty and administrators can view submissions.");
+        }
+        boolean isAdmin = actor.getRole() == Role.ADMIN;
+        int safePage = Math.max(0, filter.page());
+        int safeSize = Math.min(Math.max(1, filter.size()), 500);
+
+        // Explicit 403 checks for TEACHER requesting an unassigned labId or workId
+        if (!isAdmin) {
+            if (filter.labId() != null) {
+                Integer assigned = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM academic_lab_faculty WHERE lab_id = :labId AND faculty_id = :actor",
+                        Map.of("labId", filter.labId(), "actor", actor.getId()), Integer.class);
+                if (assigned == null || assigned == 0) {
+                    throw new AccessDeniedException("You are not assigned to the requested lab.");
+                }
+            }
+            if (filter.workId() != null) {
+                var workLab = jdbc.queryForList(
+                        "SELECT lab_id FROM academic_work WHERE id = :workId",
+                        Map.of("workId", filter.workId()), Long.class);
+                if (workLab.isEmpty()) {
+                    throw new ResourceNotFoundException("The requested academic work is unavailable.");
+                }
+                Integer assigned = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM academic_lab_faculty WHERE lab_id = :labId AND faculty_id = :actor",
+                        Map.of("labId", workLab.get(0), "actor", actor.getId()), Integer.class);
+                if (assigned == null || assigned == 0) {
+                    throw new AccessDeniedException("You are not assigned to the requested week.");
+                }
+            }
+        }
+
+        var baseParams = new MapSqlParameterSource();
+        String scopeJoin = "";
+        if (!isAdmin) {
+            scopeJoin = " JOIN academic_lab_faculty alf_scope ON alf_scope.lab_id = l.id AND alf_scope.faculty_id = :actor ";
+            baseParams.addValue("actor", actor.getId());
+        }
+
+        // Single query for all authorized labs (drives dependent filter dropdowns cleanly)
+        var accessibleLabs = jdbc.queryForList("""
+                SELECT l.id AS labId, c.lab_name AS labName, c.id AS courseId,
+                       s.session_year AS sessionYear, s.semester, s.branch,
+                       s.year_level AS engineeringYear, s.section_name AS section
+                FROM academic_labs l
+                JOIN academic_lab_courses c ON c.id = l.course_id
+                JOIN academic_sections s ON s.id = l.section_id
+                """ + scopeJoin + """
+                ORDER BY s.session_year DESC, s.semester DESC, c.lab_name, s.branch, s.year_level, s.section_name
+                """, baseParams);
+
+        // Pre-aggregate faculty -> lab mapping in ONE query (ADMIN only; never expose other faculty to TEACHER)
+        Map<Long, List<Map<String, Object>>> facultyByLab = new HashMap<>();
+        List<Map<String, Object>> facultyOptions = new ArrayList<>();
+        if (isAdmin) {
+            var facRows = jdbc.queryForList("""
+                    SELECT alf.lab_id AS labId, u.id AS facultyId,
+                           COALESCE(af.name, u.name, u.email) AS facultyName,
+                           u.email AS facultyEmail
+                    FROM academic_lab_faculty alf
+                    JOIN users u ON u.id = alf.faculty_id
+                    LEFT JOIN academic_faculty af ON af.user_id = u.id
+                    ORDER BY facultyName, u.id
+                    """, Map.of());
+            Map<Long, Map<String, Object>> uniqueFac = new java.util.LinkedHashMap<>();
+            for (var fr : facRows) {
+                long fLabId = ((Number) fr.get("labId")).longValue();
+                long fId = ((Number) fr.get("facultyId")).longValue();
+                String fName = String.valueOf(fr.get("facultyName"));
+                String fEmail = fr.get("facultyEmail") == null ? "" : String.valueOf(fr.get("facultyEmail"));
+                var entry = Map.<String, Object>of("id", fId, "name", fName, "email", fEmail);
+                facultyByLab.computeIfAbsent(fLabId, k -> new ArrayList<>()).add(entry);
+                uniqueFac.putIfAbsent(fId, entry);
+            }
+            facultyOptions.addAll(uniqueFac.values());
+        }
+
+        // Single query for all authorized (lab, week) submission counts using CTEs (zero N+1)
+        var queryParams = new MapSqlParameterSource();
+        var whereClauses = new ArrayList<String>();
+        whereClauses.add("(w.published_ms IS NOT NULL OR COALESCE(hs.submittedCount, 0) > 0 OR TRIM(w.title) <> '')");
+        if (!isAdmin) {
+            queryParams.addValue("actor", actor.getId());
+        }
+        if (filter.sessionYear() != null) {
+            whereClauses.add("s.session_year = :sessionYear");
+            queryParams.addValue("sessionYear", filter.sessionYear());
+        }
+        if (filter.semester() != null) {
+            whereClauses.add("s.semester = :semester");
+            queryParams.addValue("semester", filter.semester());
+        }
+        if (filter.branch() != null && !filter.branch().isBlank() && !"ALL".equalsIgnoreCase(filter.branch().trim())) {
+            whereClauses.add("s.branch = :branch");
+            queryParams.addValue("branch", filter.branch().trim());
+        }
+        if (filter.engineeringYear() != null && !filter.engineeringYear().isBlank() && !"ALL".equalsIgnoreCase(filter.engineeringYear().trim())) {
+            whereClauses.add("s.year_level = :engineeringYear");
+            queryParams.addValue("engineeringYear", filter.engineeringYear().trim());
+        }
+        if (filter.section() != null && !filter.section().isBlank() && !"ALL".equalsIgnoreCase(filter.section().trim())) {
+            whereClauses.add("s.section_name = :section");
+            queryParams.addValue("section", filter.section().trim());
+        }
+        if (isAdmin && filter.facultyId() != null) {
+            whereClauses.add("EXISTS (SELECT 1 FROM academic_lab_faculty alf_f WHERE alf_f.lab_id = l.id AND alf_f.faculty_id = :facultyId)");
+            queryParams.addValue("facultyId", filter.facultyId());
+        }
+        if (filter.labId() != null) {
+            whereClauses.add("l.id = :labId");
+            queryParams.addValue("labId", filter.labId());
+        }
+        if (filter.workId() != null) {
+            whereClauses.add("w.id = :workId");
+            queryParams.addValue("workId", filter.workId());
+        }
+        if (filter.weekNumber() != null) {
+            whereClauses.add("w.week_number = :weekNumber");
+            queryParams.addValue("weekNumber", filter.weekNumber());
+        }
+        if (filter.search() != null && !filter.search().isBlank()) {
+            String pattern = "%" + filter.search().trim().toLowerCase(Locale.ROOT) + "%";
+            queryParams.addValue("search", pattern);
+            whereClauses.add("""
+                    (
+                        EXISTS (
+                            SELECT 1 FROM academic_work_audience wa_s
+                            JOIN student_roster sr_s ON sr_s.student_id = wa_s.student_id
+                            WHERE wa_s.work_id = w.id
+                              AND (LOWER(sr_s.student_id) LIKE :search OR LOWER(sr_s.name) LIKE :search)
+                        )
+                        OR (
+                            w.published_ms IS NULL AND EXISTS (
+                                SELECT 1 FROM academic_enrollments ae_s
+                                JOIN student_roster sr_e ON sr_e.student_id = ae_s.student_id
+                                WHERE ae_s.section_id = s.id
+                                  AND (LOWER(sr_e.student_id) LIKE :search OR LOWER(sr_e.name) LIKE :search)
+                            )
+                        )
+                    )
+                    """);
+        }
+
+        String whereSql = " WHERE " + String.join(" AND ", whereClauses) + " ";
+
+        var rawRows = jdbc.queryForList("""
+                WITH latest AS (
+                    SELECT work_id, student_id, MAX(revision) AS revision
+                    FROM academic_handins
+                    GROUP BY work_id, student_id
+                ),
+                handin_stats AS (
+                    SELECT h.work_id,
+                           COUNT(*) AS submittedCount,
+                           SUM(CASE WHEN h.late = 1 THEN 1 ELSE 0 END) AS lateCount,
+                           SUM(CASE WHEN h.marks IS NOT NULL OR (h.feedback IS NOT NULL AND TRIM(h.feedback) <> '') THEN 1 ELSE 0 END) AS reviewedCount
+                    FROM latest x
+                    JOIN academic_handins h ON h.work_id = x.work_id AND h.student_id = x.student_id AND h.revision = x.revision
+                    GROUP BY h.work_id
+                ),
+                audience_counts AS (
+                    SELECT work_id, COUNT(*) AS cnt FROM academic_work_audience GROUP BY work_id
+                ),
+                enroll_counts AS (
+                    SELECT section_id, COUNT(*) AS cnt FROM academic_enrollments GROUP BY section_id
+                )
+                SELECT l.id AS labId,
+                       c.lab_name AS labName,
+                       s.session_year AS sessionYear,
+                       s.semester,
+                       s.branch,
+                       s.year_level AS engineeringYear,
+                       s.section_name AS section,
+                       w.id AS workId,
+                       w.week_number AS weekNumber,
+                       w.title,
+                       w.deadline_ms AS dueDate,
+                       w.published_ms AS publishedMs,
+                       CASE WHEN w.published_ms IS NOT NULL THEN COALESCE(aud.cnt, 0) ELSE COALESCE(enr.cnt, 0) END AS enrolledCount,
+                       COALESCE(hs.submittedCount, 0) AS submittedCount,
+                       COALESCE(hs.lateCount, 0) AS lateCount,
+                       COALESCE(hs.reviewedCount, 0) AS reviewedCount
+                FROM academic_work w
+                JOIN academic_labs l ON l.id = w.lab_id
+                JOIN academic_lab_courses c ON c.id = l.course_id
+                JOIN academic_sections s ON s.id = l.section_id
+                """ + scopeJoin + """
+                LEFT JOIN handin_stats hs ON hs.work_id = w.id
+                LEFT JOIN audience_counts aud ON aud.work_id = w.id
+                LEFT JOIN enroll_counts enr ON enr.section_id = s.id
+                """ + whereSql + """
+                ORDER BY s.session_year DESC, s.semester DESC, c.lab_name, s.branch, s.year_level, s.section_name, w.week_number
+                """, queryParams);
+
+        String normalizedStatus = filter.status() == null ? "" : filter.status().trim().toUpperCase(Locale.ROOT);
+        List<Map<String, Object>> filteredRows = new ArrayList<>();
+        long totalSubmitted = 0;
+        long totalPending = 0;
+        long totalLate = 0;
+        long totalReviewed = 0;
+
+        for (var r : rawRows) {
+            long rowLabId = ((Number) r.get("labId")).longValue();
+            int enrolled = ((Number) r.get("enrolledCount")).intValue();
+            int submitted = ((Number) r.get("submittedCount")).intValue();
+            int late = ((Number) r.get("lateCount")).intValue();
+            int reviewed = ((Number) r.get("reviewedCount")).intValue();
+            int pending = Math.max(enrolled - submitted, 0);
+
+            if (!normalizedStatus.isEmpty() && !"ALL".equals(normalizedStatus)) {
+                boolean keep = switch (normalizedStatus) {
+                    case "SUBMITTED" -> submitted > 0;
+                    case "PENDING" -> pending > 0;
+                    case "LATE" -> late > 0;
+                    case "REVIEWED" -> reviewed > 0;
+                    default -> true;
+                };
+                if (!keep) continue;
+            }
+
+            totalSubmitted += submitted;
+            totalPending += pending;
+            totalLate += late;
+            totalReviewed += reviewed;
+
+            var row = new java.util.LinkedHashMap<String, Object>();
+            row.put("labId", rowLabId);
+            row.put("labName", r.get("labName"));
+            row.put("sessionYear", r.get("sessionYear"));
+            row.put("semester", r.get("semester"));
+            row.put("branch", r.get("branch"));
+            row.put("engineeringYear", r.get("engineeringYear"));
+            row.put("section", r.get("section"));
+            row.put("workId", r.get("workId"));
+            row.put("weekNumber", r.get("weekNumber"));
+            row.put("title", r.get("title"));
+            row.put("dueDate", r.get("dueDate"));
+            row.put("published", r.get("publishedMs") != null);
+            row.put("enrolledCount", enrolled);
+            row.put("submittedCount", submitted);
+            row.put("pendingCount", pending);
+            row.put("lateCount", late);
+            row.put("reviewedCount", reviewed);
+            if (isAdmin) {
+                var facList = facultyByLab.getOrDefault(rowLabId, List.of());
+                row.put("faculty", facList);
+                row.put("facultyNames", facList.stream().map(m -> String.valueOf(m.get("name"))).collect(java.util.stream.Collectors.joining(", ")));
+            }
+            filteredRows.add(row);
+        }
+
+        int totalRows = filteredRows.size();
+        int fromIdx = Math.min(safePage * safeSize, totalRows);
+        int toIdx = Math.min(fromIdx + safeSize, totalRows);
+        var pagedRows = filteredRows.subList(fromIdx, toIdx);
+
+        // Include facultyIds on accessible lab options for ADMIN so Faculty -> Lab dependent filtering works seamlessly
+        List<Map<String, Object>> labOptions = new ArrayList<>();
+        for (var l : accessibleLabs) {
+            var opt = new java.util.LinkedHashMap<String, Object>(l);
+            if (isAdmin) {
+                long optLabId = ((Number) l.get("labId")).longValue();
+                opt.put("facultyIds", facultyByLab.getOrDefault(optLabId, List.of()).stream()
+                        .map(m -> m.get("id")).toList());
+            }
+            labOptions.add(opt);
+        }
+
+        // Week options scoped to authorized labs (no extra N+1)
+        var weekOptions = jdbc.queryForList("""
+                SELECT w.id AS workId, w.lab_id AS labId, w.week_number AS weekNumber, w.title
+                FROM academic_work w
+                JOIN academic_labs l ON l.id = w.lab_id
+                """ + scopeJoin + """
+                WHERE (w.published_ms IS NOT NULL OR TRIM(w.title) <> '' OR EXISTS (SELECT 1 FROM academic_handins h WHERE h.work_id = w.id))
+                ORDER BY w.lab_id, w.week_number
+                """, baseParams);
+
+        var summary = new java.util.LinkedHashMap<String, Object>();
+        summary.put("totalClassesWeeks", totalRows);
+        summary.put("totalSubmitted", totalSubmitted);
+        summary.put("totalPending", totalPending);
+        summary.put("totalLate", totalLate);
+        summary.put("totalReviewed", totalReviewed);
+
+        var filterOptions = new java.util.LinkedHashMap<String, Object>();
+        filterOptions.put("labs", labOptions);
+        filterOptions.put("weeks", weekOptions);
+        filterOptions.put("faculty", facultyOptions);
+        filterOptions.put("defaultSessionYear", AcademicScope.currentSessionYear());
+        filterOptions.put("defaultSemester", AcademicScope.currentSemester());
+
+        var response = new java.util.LinkedHashMap<String, Object>();
+        response.put("role", actor.getRole().name());
+        response.put("summary", summary);
+        response.put("rows", pagedRows);
+        response.put("totalRows", totalRows);
+        response.put("page", safePage);
+        response.put("size", safeSize);
+        response.put("filterOptions", filterOptions);
+        return response;
+    }
+
+    /**
+     * Individual student-level submissions endpoint for TEACHER (strictly assigned labs) and ADMIN (all labs).
+     * Returns one row per (student, lab, week) with actual uploaded file metadata fetched in a single batch query.
+     */
+    public Map<String, Object> submissionsStudents(User actor, SubmissionsOverviewFilter filter) {
+        if (actor == null || (actor.getRole() != Role.TEACHER && actor.getRole() != Role.ADMIN)) {
+            throw new AccessDeniedException("Only faculty and administrators can view submissions.");
+        }
+        boolean isAdmin = actor.getRole() == Role.ADMIN;
+        int safePage = Math.max(0, filter.page());
+        int safeSize = Math.min(Math.max(1, filter.size()), 100);
+
+        // Explicit 403 checks for TEACHER requesting an unassigned labId or workId
+        if (!isAdmin) {
+            if (filter.labId() != null) {
+                Integer assigned = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM academic_lab_faculty WHERE lab_id = :labId AND faculty_id = :actor",
+                        Map.of("labId", filter.labId(), "actor", actor.getId()), Integer.class);
+                if (assigned == null || assigned == 0) {
+                    throw new AccessDeniedException("You are not assigned to the requested lab.");
+                }
+            }
+            if (filter.workId() != null) {
+                var workLab = jdbc.queryForList(
+                        "SELECT lab_id FROM academic_work WHERE id = :workId",
+                        Map.of("workId", filter.workId()), Long.class);
+                if (workLab.isEmpty()) {
+                    throw new ResourceNotFoundException("The requested academic work is unavailable.");
+                }
+                Integer assigned = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM academic_lab_faculty WHERE lab_id = :labId AND faculty_id = :actor",
+                        Map.of("labId", workLab.get(0), "actor", actor.getId()), Integer.class);
+                if (assigned == null || assigned == 0) {
+                    throw new AccessDeniedException("You are not assigned to the requested week.");
+                }
+            }
+        }
+
+        var baseParams = new MapSqlParameterSource();
+        String scopeJoin = "";
+        if (!isAdmin) {
+            scopeJoin = " JOIN academic_lab_faculty alf_scope ON alf_scope.lab_id = l.id AND alf_scope.faculty_id = :actor ";
+            baseParams.addValue("actor", actor.getId());
+        }
+
+        // Authorized labs for dependent filter dropdowns
+        var accessibleLabs = jdbc.queryForList("""
+                SELECT l.id AS labId, c.lab_name AS labName, c.id AS courseId,
+                       s.session_year AS sessionYear, s.semester, s.branch,
+                       s.year_level AS engineeringYear, s.section_name AS section
+                FROM academic_labs l
+                JOIN academic_lab_courses c ON c.id = l.course_id
+                JOIN academic_sections s ON s.id = l.section_id
+                """ + scopeJoin + """
+                ORDER BY s.session_year DESC, s.semester DESC, c.lab_name, s.branch, s.year_level, s.section_name
+                """, baseParams);
+
+        Map<Long, List<Map<String, Object>>> facultyByLab = new HashMap<>();
+        List<Map<String, Object>> facultyOptions = new ArrayList<>();
+        if (isAdmin) {
+            var facRows = jdbc.queryForList("""
+                    SELECT alf.lab_id AS labId, u.id AS facultyId,
+                           COALESCE(af.name, u.name, u.email) AS facultyName,
+                           u.email AS facultyEmail
+                    FROM academic_lab_faculty alf
+                    JOIN users u ON u.id = alf.faculty_id
+                    LEFT JOIN academic_faculty af ON af.user_id = u.id
+                    ORDER BY facultyName, u.id
+                    """, Map.of());
+            Map<Long, Map<String, Object>> uniqueFac = new java.util.LinkedHashMap<>();
+            for (var fr : facRows) {
+                long fLabId = ((Number) fr.get("labId")).longValue();
+                long fId = ((Number) fr.get("facultyId")).longValue();
+                String fName = String.valueOf(fr.get("facultyName"));
+                String fEmail = fr.get("facultyEmail") == null ? "" : String.valueOf(fr.get("facultyEmail"));
+                var entry = Map.<String, Object>of("id", fId, "name", fName, "email", fEmail);
+                facultyByLab.computeIfAbsent(fLabId, k -> new ArrayList<>()).add(entry);
+                uniqueFac.putIfAbsent(fId, entry);
+            }
+            facultyOptions.addAll(uniqueFac.values());
+        }
+
+        // Build filtered student-level query
+        var queryParams = new MapSqlParameterSource();
+        var whereClauses = new ArrayList<String>();
+        whereClauses.add("w.published_ms IS NOT NULL");
+        if (!isAdmin) {
+            queryParams.addValue("actor", actor.getId());
+        }
+        if (filter.sessionYear() != null) {
+            whereClauses.add("s.session_year = :sessionYear");
+            queryParams.addValue("sessionYear", filter.sessionYear());
+        }
+        if (filter.semester() != null) {
+            whereClauses.add("s.semester = :semester");
+            queryParams.addValue("semester", filter.semester());
+        }
+        if (filter.branch() != null && !filter.branch().isBlank() && !"ALL".equalsIgnoreCase(filter.branch().trim())) {
+            whereClauses.add("s.branch = :branch");
+            queryParams.addValue("branch", filter.branch().trim());
+        }
+        if (filter.engineeringYear() != null && !filter.engineeringYear().isBlank() && !"ALL".equalsIgnoreCase(filter.engineeringYear().trim())) {
+            whereClauses.add("s.year_level = :engineeringYear");
+            queryParams.addValue("engineeringYear", filter.engineeringYear().trim());
+        }
+        if (filter.section() != null && !filter.section().isBlank() && !"ALL".equalsIgnoreCase(filter.section().trim())) {
+            whereClauses.add("s.section_name = :section");
+            queryParams.addValue("section", filter.section().trim());
+        }
+        if (isAdmin && filter.facultyId() != null) {
+            whereClauses.add("EXISTS (SELECT 1 FROM academic_lab_faculty alf_f WHERE alf_f.lab_id = l.id AND alf_f.faculty_id = :facultyId)");
+            queryParams.addValue("facultyId", filter.facultyId());
+        }
+        if (filter.labId() != null) {
+            whereClauses.add("l.id = :labId");
+            queryParams.addValue("labId", filter.labId());
+        }
+        if (filter.workId() != null) {
+            whereClauses.add("w.id = :workId");
+            queryParams.addValue("workId", filter.workId());
+        }
+        if (filter.weekNumber() != null) {
+            whereClauses.add("w.week_number = :weekNumber");
+            queryParams.addValue("weekNumber", filter.weekNumber());
+        }
+        if (filter.search() != null && !filter.search().isBlank()) {
+            String pattern = "%" + filter.search().trim().toLowerCase(Locale.ROOT) + "%";
+            queryParams.addValue("search", pattern);
+            whereClauses.add("""
+                    (LOWER(r.student_id) LIKE :search
+                     OR LOWER(r.name) LIKE :search
+                     OR EXISTS (SELECT 1 FROM academic_handin_files sf WHERE sf.handin_id = h.id AND LOWER(sf.filename) LIKE :search))
+                    """);
+        }
+
+        String normalizedStatus = filter.status() == null ? "" : filter.status().trim().toUpperCase(Locale.ROOT);
+        switch (normalizedStatus) {
+            case "SUBMITTED" -> whereClauses.add("h.id IS NOT NULL");
+            case "ON_TIME" -> whereClauses.add("h.id IS NOT NULL AND h.late = 0 AND h.marks IS NULL AND (h.feedback IS NULL OR TRIM(h.feedback) = '')");
+            case "LATE" -> whereClauses.add("h.id IS NOT NULL AND h.late = 1");
+            case "PENDING" -> whereClauses.add("h.id IS NULL");
+            case "REVIEWED" -> whereClauses.add("h.id IS NOT NULL AND (h.marks IS NOT NULL OR (h.feedback IS NOT NULL AND TRIM(h.feedback) <> ''))");
+            default -> { }
+        }
+
+        String whereSql = " WHERE " + String.join(" AND ", whereClauses) + " ";
+
+        String ctePrefix = """
+                WITH latest AS (
+                    SELECT work_id, student_id, MAX(revision) AS revision
+                    FROM academic_handins
+                    GROUP BY work_id, student_id
+                )
+                """;
+        String fromSql = """
+                FROM academic_work_audience a
+                JOIN academic_work w ON w.id = a.work_id
+                JOIN academic_labs l ON l.id = w.lab_id
+                JOIN academic_lab_courses c ON c.id = l.course_id
+                JOIN academic_sections s ON s.id = l.section_id
+                JOIN student_roster r ON r.student_id = a.student_id
+                """ + scopeJoin + """
+                LEFT JOIN latest x ON x.work_id = a.work_id AND x.student_id = a.student_id
+                LEFT JOIN academic_handins h ON h.work_id = x.work_id AND h.student_id = x.student_id AND h.revision = x.revision
+                """ + whereSql;
+
+        Integer totalCountObj = jdbc.queryForObject(ctePrefix + "SELECT COUNT(*) " + fromSql, queryParams, Integer.class);
+        int totalRows = totalCountObj != null ? totalCountObj : 0;
+        int totalPages = totalRows == 0 ? 1 : (int) Math.ceil((double) totalRows / safeSize);
+        int clampedPage = Math.min(safePage, Math.max(0, totalPages - 1));
+        int offset = clampedPage * safeSize;
+
+        queryParams.addValue("limit", safeSize);
+        queryParams.addValue("offset", offset);
+
+        var rawRows = jdbc.queryForList(ctePrefix + """
+                SELECT a.work_id AS workId,
+                       w.lab_id AS labId,
+                       c.lab_name AS labName,
+                       s.session_year AS sessionYear,
+                       s.semester,
+                       s.branch,
+                       s.year_level AS engineeringYear,
+                       s.section_name AS section,
+                       w.week_number AS weekNumber,
+                       w.title AS weekTitle,
+                       w.deadline_ms AS dueDate,
+                       r.student_id AS studentId,
+                       r.name AS studentName,
+                       h.id AS handinId,
+                       h.revision,
+                       h.submitted_ms AS submittedAt,
+                       h.late,
+                       h.marks,
+                       h.feedback
+                """ + fromSql + """
+                ORDER BY (CASE WHEN h.id IS NULL THEN 1 ELSE 0 END),
+                         h.submitted_ms DESC,
+                         c.lab_name, s.section_name, w.week_number, r.student_id
+                LIMIT :limit OFFSET :offset
+                """, queryParams);
+
+        // Single batched query for all uploaded files belonging to this page's hand-ins (zero N+1)
+        List<Long> handinIds = rawRows.stream()
+                .map(r -> r.get("handinId"))
+                .filter(Objects::nonNull)
+                .map(v -> ((Number) v).longValue())
+                .distinct()
+                .toList();
+
+        Map<Long, List<Map<String, Object>>> filesByHandin = new HashMap<>();
+        if (!handinIds.isEmpty()) {
+            var fileRows = jdbc.queryForList("""
+                    SELECT id, handin_id AS handinId, filename
+                    FROM academic_handin_files
+                    WHERE handin_id IN (:ids)
+                    ORDER BY id
+                    """, Map.of("ids", handinIds));
+            for (var fr : fileRows) {
+                long hid = ((Number) fr.get("handinId")).longValue();
+                filesByHandin.computeIfAbsent(hid, k -> new ArrayList<>())
+                        .add(Map.of("id", fr.get("id"), "filename", fr.get("filename")));
+            }
+        }
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (var r : rawRows) {
+            long rowLabId = ((Number) r.get("labId")).longValue();
+            Long handinId = r.get("handinId") == null ? null : ((Number) r.get("handinId")).longValue();
+            boolean late = Boolean.TRUE.equals(r.get("late"))
+                    || (r.get("late") instanceof Number n && n.intValue() == 1);
+            Object marks = r.get("marks");
+            String feedback = r.get("feedback") == null ? null : String.valueOf(r.get("feedback"));
+            boolean reviewed = handinId != null && (marks != null || (feedback != null && !feedback.isBlank()));
+
+            String submissionStatus;
+            String reviewStatus;
+            if (handinId == null) {
+                submissionStatus = "PENDING";
+                reviewStatus = "—";
+            } else if (reviewed) {
+                submissionStatus = "REVIEWED";
+                reviewStatus = "Reviewed";
+            } else if (late) {
+                submissionStatus = "LATE";
+                reviewStatus = "Pending Review";
+            } else {
+                submissionStatus = "SUBMITTED";
+                reviewStatus = "Pending Review";
+            }
+
+            var row = new java.util.LinkedHashMap<String, Object>();
+            row.put("rowKey", r.get("workId") + ":" + r.get("studentId"));
+            row.put("studentId", r.get("studentId"));
+            row.put("studentName", r.get("studentName"));
+            row.put("branch", r.get("branch"));
+            row.put("engineeringYear", r.get("engineeringYear"));
+            row.put("section", r.get("section"));
+            row.put("sessionYear", r.get("sessionYear"));
+            row.put("semester", r.get("semester"));
+            row.put("labId", rowLabId);
+            row.put("labName", r.get("labName"));
+            row.put("workId", r.get("workId"));
+            row.put("weekNumber", r.get("weekNumber"));
+            row.put("weekTitle", r.get("weekTitle"));
+            row.put("dueDate", r.get("dueDate"));
+            row.put("handinId", handinId);
+            row.put("revision", r.get("revision"));
+            row.put("submittedAt", r.get("submittedAt"));
+            row.put("late", late);
+            row.put("marks", marks);
+            row.put("feedback", feedback);
+            row.put("reviewed", reviewed);
+            row.put("submissionStatus", submissionStatus);
+            row.put("reviewStatus", reviewStatus);
+            row.put("files", handinId == null ? List.of() : filesByHandin.getOrDefault(handinId, List.of()));
+            if (isAdmin) {
+                var facList = facultyByLab.getOrDefault(rowLabId, List.of());
+                row.put("facultyNames", facList.stream()
+                        .map(m -> String.valueOf(m.get("name")))
+                        .collect(java.util.stream.Collectors.joining(", ")));
+            }
+            rows.add(row);
+        }
+
+        // Include facultyIds on accessible lab options for ADMIN dependent filtering
+        List<Map<String, Object>> labOptions = new ArrayList<>();
+        for (var l : accessibleLabs) {
+            var opt = new java.util.LinkedHashMap<String, Object>(l);
+            if (isAdmin) {
+                long optLabId = ((Number) l.get("labId")).longValue();
+                opt.put("facultyIds", facultyByLab.getOrDefault(optLabId, List.of()).stream()
+                        .map(m -> m.get("id")).toList());
+            }
+            labOptions.add(opt);
+        }
+
+        var weekOptions = jdbc.queryForList("""
+                SELECT w.id AS workId, w.lab_id AS labId, w.week_number AS weekNumber, w.title
+                FROM academic_work w
+                JOIN academic_labs l ON l.id = w.lab_id
+                """ + scopeJoin + """
+                WHERE w.published_ms IS NOT NULL
+                ORDER BY w.lab_id, w.week_number
+                """, baseParams);
+
+        var filterOptions = new java.util.LinkedHashMap<String, Object>();
+        filterOptions.put("labs", labOptions);
+        filterOptions.put("weeks", weekOptions);
+        filterOptions.put("faculty", facultyOptions);
+        filterOptions.put("defaultSessionYear", AcademicScope.currentSessionYear());
+        filterOptions.put("defaultSemester", AcademicScope.currentSemester());
+
+        var response = new java.util.LinkedHashMap<String, Object>();
+        response.put("role", actor.getRole().name());
+        response.put("rows", rows);
+        response.put("totalRows", totalRows);
+        response.put("page", clampedPage);
+        response.put("size", safeSize);
+        response.put("totalPages", totalPages);
+        response.put("filterOptions", filterOptions);
+        return response;
     }
 
     public Map<String, Object> lab(User actor, long labId) {
@@ -143,13 +792,20 @@ public class AcademicWorkService {
         );
     }
 
+    private static final int MAX_WEEKS_PER_LAB = 12;
+
     @Transactional
     public Map<String, Object> createNextWeek(User actor, long labId) {
         labAccess(actor, labId, true);
-        Integer next = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(week_number), 0) + 1 FROM academic_work WHERE lab_id = :lab FOR UPDATE",
-                Map.of("lab", labId), Integer.class);
-        int weekNumber = next != null && next >= 1 ? next : 1;
+        var existing = jdbc.queryForList(
+                "SELECT id, week_number AS weekNumber FROM academic_work WHERE lab_id = :lab ORDER BY week_number ASC, id ASC FOR UPDATE",
+                Map.of("lab", labId));
+        if (existing.size() >= MAX_WEEKS_PER_LAB) {
+            throw new IllegalArgumentException("You can create a maximum of 12 weeks for this lab.");
+        }
+        // Normalize any pre-existing gaps before assigning the next sequential week number
+        renumberLabWeeks(labId, existing);
+        int weekNumber = existing.size() + 1;
         long workId = insert("""
                 INSERT INTO academic_work(
                     lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
@@ -244,6 +900,12 @@ public class AcademicWorkService {
         jdbc.update("DELETE FROM academic_work_resources WHERE work_id = :work", Map.of("work", workId));
         jdbc.update("DELETE FROM academic_work WHERE id = :work AND lab_id = :lab", Map.of("work", workId, "lab", labId));
 
+        // Renumber remaining weeks for THIS lab only inside the same transaction (preserving IDs & FKs)
+        var remainingWeeks = jdbc.queryForList(
+                "SELECT id, week_number AS weekNumber FROM academic_work WHERE lab_id = :lab ORDER BY week_number ASC, id ASC FOR UPDATE",
+                Map.of("lab", labId));
+        renumberLabWeeks(labId, remainingWeeks);
+
         for (String key : resourceKeys) {
             if (key == null || key.isBlank()) continue;
             Integer remaining = jdbc.queryForObject(
@@ -260,6 +922,36 @@ public class AcademicWorkService {
             if (remainingWb != null && remainingWb == 0) {
                 storage.deleteFile(workbookKey);
             }
+        }
+    }
+
+    /**
+     * Sequentially renumbers a single lab's academic_work rows starting from 1 while preserving
+     * primary keys and all foreign-key references (hand-ins, files, history, reviews, audience).
+     * Uses a collision-free positive temporary offset to safely satisfy uq_academic_week (lab_id, week_number).
+     */
+    private void renumberLabWeeks(long labId, List<Map<String, Object>> orderedWeeks) {
+        boolean needsRenumber = false;
+        int maxExisting = 0;
+        for (int i = 0; i < orderedWeeks.size(); i++) {
+            int current = ((Number) orderedWeeks.get(i).get("weekNumber")).intValue();
+            if (current > maxExisting) maxExisting = current;
+            if (current != i + 1) needsRenumber = true;
+        }
+        if (!needsRenumber) return;
+
+        int tempOffset = Math.max(maxExisting, orderedWeeks.size()) + 1000;
+        for (int i = 0; i < orderedWeeks.size(); i++) {
+            long id = ((Number) orderedWeeks.get(i).get("id")).longValue();
+            jdbc.update(
+                    "UPDATE academic_work SET week_number = :temp WHERE id = :id AND lab_id = :lab",
+                    Map.of("temp", tempOffset + i + 1, "id", id, "lab", labId));
+        }
+        for (int i = 0; i < orderedWeeks.size(); i++) {
+            long id = ((Number) orderedWeeks.get(i).get("id")).longValue();
+            jdbc.update(
+                    "UPDATE academic_work SET week_number = :seq WHERE id = :id AND lab_id = :lab",
+                    Map.of("seq", i + 1, "id", id, "lab", labId));
         }
     }
 

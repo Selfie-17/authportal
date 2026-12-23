@@ -111,15 +111,16 @@ class TeacherWeeklyLabManagementTest {
         assertThatThrownBy(() -> academicWorkService.listResources(student, week1Id))
                 .isInstanceOf(ResourceNotFoundException.class);
 
-        // 3. Create additional Week 13+ in Draft status
-        var week13 = academicWorkService.createNextWeek(teacher, labId);
-        assertThat(((Number) week13.get("week")).intValue()).isEqualTo(13);
-        long week13Id = ((Number) week13.get("id")).longValue();
+        // 3. Creating a 13th week is rejected by the 12-week cap
+        long week12Id = ((Number) weeks.getLast().get("id")).longValue();
+        assertThatThrownBy(() -> academicWorkService.createNextWeek(teacher, labId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("You can create a maximum of 12 weeks for this lab.");
 
         // 4. Unauthorized teacher is rejected
         assertThatThrownBy(() -> academicWorkService.createNextWeek(otherTeacher, labId))
                 .isInstanceOf(ResourceNotFoundException.class);
-        assertThatThrownBy(() -> academicWorkService.deleteWeek(otherTeacher, labId, week13Id))
+        assertThatThrownBy(() -> academicWorkService.deleteWeek(otherTeacher, labId, week12Id))
                 .isInstanceOf(ResourceNotFoundException.class);
 
         // 5. Publishing validates required title & uploaded material
@@ -173,9 +174,12 @@ class TeacherWeeklyLabManagementTest {
                 Map.of("w", week1Id), Integer.class);
         assertThat(handinsPreserved).isEqualTo(1);
 
-        // Clean up uploaded test files via deleteResource / deleteWeek on Week 13
+        // Clean up uploaded test files via deleteResource; delete Week 12 and recreate it as Week 12
         academicWorkService.deleteResource(teacher, resId);
-        academicWorkService.deleteWeek(teacher, labId, week13Id);
+        academicWorkService.deleteWeek(teacher, labId, week12Id);
+        assertThat((List<?>) academicWorkService.lab(teacher, labId).get("weeks")).hasSize(11);
+        var recreated12 = academicWorkService.createNextWeek(teacher, labId);
+        assertThat(((Number) recreated12.get("week")).intValue()).isEqualTo(12);
         assertThat((List<?>) academicWorkService.lab(teacher, labId).get("weeks")).hasSize(12);
     }
 }
