@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useMatch } from 'react-router-dom';
 import { authService } from '../services/authService';
 import ProfileAvatar from './ProfileAvatar';
 
-function StudentBrand() {
+function PortalBrand() {
   return (
     <svg className="student-brand-icon" width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <rect width="32" height="32" rx="8" fill="currentColor" />
@@ -65,6 +65,11 @@ export default function Sidebar() {
   const isStudent = role === 'STUDENT';
   const isTeacher = role === 'TEACHER';
   const isAdmin = role === 'ADMIN';
+  const adminConsole = useMatch('/admin');
+  const facultyBrand = isTeacher && location.pathname !== '/teacher';
+
+  const staffBrand = facultyBrand || (isAdmin && !adminConsole);
+  const showPortalBrand = isStudent || staffBrand;
 
   return (
     <>
@@ -86,10 +91,10 @@ export default function Sidebar() {
             </button>
 
             <Link to={isAdmin ? '/admin' : isTeacher ? '/teacher' : '/student/labs'} className="hamburger-brand-mini">
-              {isStudent ? <StudentBrand /> : <div className="portal-logo-icon mini">C</div>}
+              {showPortalBrand ? <PortalBrand /> : <div className="portal-logo-icon mini">C</div>}
               <div className="hamburger-brand-mini-text">
                 <span className="brand-title">RGUKT Lab Portal</span>
-                {!isStudent && <span className="brand-role-tag">{role}</span>}
+                {!isStudent && <span className="brand-role-tag">{facultyBrand ? 'Faculty' : role}</span>}
               </div>
             </Link>
           </div>
@@ -97,7 +102,7 @@ export default function Sidebar() {
           <div className="hamburger-top-right">
             <Link to="/profile" className="hamburger-user-pill" title="My Profile">
               <ProfileAvatar source={user?.profilePicture} name={user?.name} className="hamburger-user-avatar-placeholder" lazy={false} />
-              <span className="hamburger-user-name-short">{user?.name?.split(' ')[0] || 'User'}</span>
+              <span className="hamburger-user-name-short">{(staffBrand ? user?.name : user?.name?.split(' ')[0]) || 'User'}</span>
             </Link>
           </div>
         </div>
@@ -123,7 +128,7 @@ export default function Sidebar() {
             className="sidebar-brand"
             onClick={() => setIsOpen(false)}
           >
-            {isStudent ? <StudentBrand /> : <div className="portal-logo-icon">C</div>}
+            {showPortalBrand ? <PortalBrand /> : <div className="portal-logo-icon">C</div>}
             <div className="sidebar-brand-text">
               <h2>RGUKT Lab Portal</h2>
             </div>
@@ -153,7 +158,7 @@ export default function Sidebar() {
             <div className="sidebar-user-details">
               <span className="sidebar-user-name">{user?.name || 'Authenticated User'}</span>
               <span className="sidebar-user-email">{user?.email || ''}</span>
-              <span className={`portal-user-role ${role.toLowerCase()}`}>{role}</span>
+              <span className={`portal-user-role ${role.toLowerCase()}`}>{facultyBrand ? 'Faculty' : role}</span>
             </div>
           </Link>
         </div>

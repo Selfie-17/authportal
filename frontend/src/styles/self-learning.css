@@ -1117,7 +1117,7 @@
 }
 
 /* Size the embedded lesson from the space left by the navigation and tabs. */
-.student-portal {
+:is(.student-portal, .staff-portal) {
   .sl-full-shell {
     min-height: 0;
     height: 100dvh;

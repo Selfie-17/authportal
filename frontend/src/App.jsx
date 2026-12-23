@@ -5,6 +5,8 @@ import './styles/index.css';
 import './styles/auth.css';
 import './styles/portal.css';
 import './styles/student.css';
+import './styles/faculty.css';
+import './styles/admin-pages.css';
 
 // Route-level code splitting: lazy load pages on demand
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -55,7 +57,7 @@ function PageLoadingFallback() {
 /**
  * Route protection wrapper verifying JWT authentication and optional role access.
  */
-function ProtectedRoute({ children, allowedRoles }) {
+function ProtectedRoute({ children, allowedRoles, staffLayout = 'staff-portal' }) {
   if (!authService.isAuthenticated()) {
     return <Navigate to="/login" replace />;
   }
@@ -68,6 +70,10 @@ function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to="/student/labs" replace />;
   }
 
+  if (user?.role === 'ADMIN' && staffLayout) {
+    return <div className={`admin-portal ${staffLayout}`}>{children}</div>;
+  }
+  if (user?.role === 'TEACHER') return <div className={staffLayout}>{children}</div>;
   return user?.role === 'STUDENT' ? <div className="student-portal">{children}</div> : children;
 }
 
@@ -120,7 +126,7 @@ export default function App() {
           <Route
             path="/teacher"
             element={
-              <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']}>
+              <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']} staffLayout="faculty-dashboard">
                 <TeacherSubmissionsPage />
               </ProtectedRoute>
             }
@@ -163,7 +169,7 @@ export default function App() {
           <Route
             path="/admin"
             element={
-              <ProtectedRoute allowedRoles={['ADMIN']}>
+              <ProtectedRoute allowedRoles={['ADMIN']} staffLayout={null}>
                 <AdminDashboardPage />
               </ProtectedRoute>
             }

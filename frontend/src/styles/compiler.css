@@ -1321,7 +1321,7 @@
 }
 
 /* Student workbench: keep the active file and Run on the same row. */
-.student-portal {
+:is(.student-portal, .staff-portal) {
   .ide-toolbar-actions {
     max-width: 100%;
     flex-wrap: wrap;

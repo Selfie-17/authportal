@@ -213,9 +213,9 @@ export default function OnlineCompilerPage() {
   const [runHistory, setRunHistory] = useState([]);
   const [lastRunAt, setLastRunAt] = useState(null);
 
-  // Follow the viewport until the student explicitly sets an editor preference.
+  // Follow the viewport until the user explicitly sets an editor preference.
   const [narrowScreen, setNarrowScreen] = useState(() => window.innerWidth <= 720);
-  const compactEditor = user?.role === 'STUDENT' && narrowScreen;
+  const compactEditor = narrowScreen;
   const [editorPreferences, setEditorPreferences] = useState({
     fontSize: 14.5,
     tabSize: 4,

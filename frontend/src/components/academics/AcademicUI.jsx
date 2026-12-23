@@ -140,12 +140,12 @@ export function Field({ label, children }) {
   return <label className="academic-field"><span>{label}</span>{children}</label>;
 }
 
-export function AcademicTable({ columns, rows, empty = 'No records here yet.' }) {
+export function AcademicTable({ columns, rows, compact = false, empty = 'No records here yet.' }) {
   return rows.length ? <div className="modern-table-responsive academic-table-scroll" role="region" aria-label="Results table" tabIndex={0}>
-    <table className="modern-table academic-table">
+    <table className={`modern-table academic-table ${compact ? 'compact-table' : 'stackable-table'}`}>
       <thead><tr>{columns.map(([heading]) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={row.id ?? row.studentId ?? row.row ?? index}>
-        {columns.map(([heading, accessor]) => <td key={heading}>{typeof accessor === 'function' ? accessor(row) : row[accessor]}</td>)}
+        {columns.map(([heading, accessor]) => <td key={heading} data-label={heading}>{typeof accessor === 'function' ? accessor(row) : row[accessor]}</td>)}
       </tr>)}</tbody>
     </table>
   </div> : <p className="academic-state">{empty}</p>;

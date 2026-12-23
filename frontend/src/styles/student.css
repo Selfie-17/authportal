@@ -1,5 +1,5 @@
-/* Shared portal pages, scoped to signed-in students. */
-.student-portal {
+/* Shared student and faculty portal layout. */
+:is(.student-portal, .staff-portal) {
   .portal-layout {
     background: #f5f7fb;
   }

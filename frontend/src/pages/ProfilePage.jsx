@@ -309,19 +309,9 @@ export default function ProfilePage() {
                   Email
                 </label>
                 <div className="profile-input-wrapper">
-                  {user.role === 'STUDENT' ? (
-                    <output id="profile-email" className="profile-form-input profile-input-readonly">
-                      {user.email}
-                    </output>
-                  ) : (
-                    <input
-                      id="profile-email"
-                      type="email"
-                      className="profile-form-input profile-input-readonly"
-                      value={user.email || ''}
-                      disabled
-                    />
-                  )}
+                  <output id="profile-email" className="profile-form-input profile-input-readonly">
+                    {user.email}
+                  </output>
                   <span className="profile-verified-badge">
                     ✓ Verified
                   </span>
