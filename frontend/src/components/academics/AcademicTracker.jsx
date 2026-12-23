@@ -114,7 +114,7 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
                 {work.published && ` · ${students.filter((student) => student.handinId).length}/${students.length} submitted`}</p>
             </div>
             <div className="academic-row" style={{ gap: '0.5rem' }}>
-              {authService.getCurrentUser()?.role === 'ADMIN' && (
+              {authService.getAuthUser()?.role === 'ADMIN' && (
                 <Link
                   to={`/admin/academics?tab=ai-export&workId=${workId}`}
                   className="btn-secondary"

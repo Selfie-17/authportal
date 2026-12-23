@@ -173,11 +173,11 @@ function TeacherLabWeeksView({ labId }) {
                 {lab.branch} · {sessionLabel(lab.sessionYear)} · Sem {lab.semester} · Manage weekly lab materials and publishing
               </p>
             </div>
-            <Status tone="info">{weeks.length} Weeks</Status>
+            <Status tone="info">{weeks.length} / 12 Weeks</Status>
           </header>
 
-          <Notice tone="bad" message={error} onClose={() => setError('')} />
-          <Notice tone="good" message={notice} onClose={() => setNotice('')} />
+          <Notice error>{error}</Notice>
+          <Notice>{notice}</Notice>
 
           {weeks.length === 0 ? (
             <Panel>
@@ -244,11 +244,17 @@ function TeacherLabWeeksView({ labId }) {
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={busy}
+                  disabled={busy || weeks.length >= 12}
                   onClick={handleAddWeek}
+                  title={weeks.length >= 12 ? 'You can create a maximum of 12 weeks for this lab.' : 'Add a new week'}
                 >
                   {busy ? 'Adding…' : '+ Add Week'}
                 </button>
+                {weeks.length >= 12 && (
+                  <span className="academic-muted" style={{ fontSize: '0.84rem' }}>
+                    You can create a maximum of 12 weeks for this lab.
+                  </span>
+                )}
               </div>
             </>
           )}

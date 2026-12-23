@@ -3,6 +3,15 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { authService } from '../services/authService';
 import ProfileAvatar from './ProfileAvatar';
 
+function StudentBrand() {
+  return (
+    <svg className="student-brand-icon" width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="currentColor" />
+      <path d="M7 9q4-1 9 2 5-3 9-2v14q-4-1-9 2-5-3-9-2zM16 11v14" stroke="white" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /**
  * Modern Hamburger Menu Sidebar.
  * Features:
@@ -77,10 +86,10 @@ export default function Sidebar() {
             </button>
 
             <Link to={isAdmin ? '/admin' : isTeacher ? '/teacher' : '/student/labs'} className="hamburger-brand-mini">
-              <div className="portal-logo-icon mini">C</div>
+              {isStudent ? <StudentBrand /> : <div className="portal-logo-icon mini">C</div>}
               <div className="hamburger-brand-mini-text">
                 <span className="brand-title">RGUKT Lab Portal</span>
-                <span className="brand-role-tag">{role}</span>
+                {!isStudent && <span className="brand-role-tag">{role}</span>}
               </div>
             </Link>
           </div>
@@ -114,7 +123,7 @@ export default function Sidebar() {
             className="sidebar-brand"
             onClick={() => setIsOpen(false)}
           >
-            <div className="portal-logo-icon">C</div>
+            {isStudent ? <StudentBrand /> : <div className="portal-logo-icon">C</div>}
             <div className="sidebar-brand-text">
               <h2>RGUKT Lab Portal</h2>
             </div>
@@ -162,8 +171,23 @@ export default function Sidebar() {
               <rect x="3" y="4" width="18" height="16" rx="2" />
               <path d="M7 9h10M7 13h10M7 17h6" />
             </svg>
-            <span>{isAdmin ? 'Academics' : isTeacher ? 'My Labs' : 'Assigned Lab Work'}</span>
+            <span>{isAdmin ? 'Academics' : isTeacher ? 'My Labs' : 'My labs'}</span>
           </Link>
+
+          {(isTeacher || isAdmin) && (
+            <Link
+              to="/submissions"
+              className={`sidebar-nav-item ${location.pathname === '/submissions' ? 'active' : ''}`}
+              onClick={() => setIsOpen(false)}
+            >
+              <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <polyline points="9 15 11 17 15 13" />
+              </svg>
+              <span>View Submissions</span>
+            </Link>
+          )}
 
           <Link
             to="/compiler"

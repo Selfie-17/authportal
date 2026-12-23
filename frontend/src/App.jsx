@@ -4,6 +4,7 @@ import { authService } from './services/authService';
 import './styles/index.css';
 import './styles/auth.css';
 import './styles/portal.css';
+import './styles/student.css';
 
 // Route-level code splitting: lazy load pages on demand
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -17,6 +18,7 @@ const StudentRosterPage = lazy(() => import('./pages/StudentRosterPage'));
 const AdminAcademicsPage = lazy(() => import('./pages/AdminAcademicsPage'));
 const FacultyAcademicsPage = lazy(() => import('./pages/FacultyAcademicsPage'));
 const StudentAcademicsPage = lazy(() => import('./pages/StudentAcademicsPage'));
+const SubmissionsOverviewPage = lazy(() => import('./pages/SubmissionsOverviewPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const EmailReportsPage = lazy(() => import('./pages/EmailReportsPage'));
 const EmailTestsPage = lazy(() => import('./pages/EmailTestsPage'));
@@ -66,7 +68,7 @@ function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to="/student/labs" replace />;
   }
 
-  return children;
+  return user?.role === 'STUDENT' ? <div className="student-portal">{children}</div> : children;
 }
 
 /**
@@ -187,6 +189,14 @@ export default function App() {
           />
 
           {/* Catch-all fallback */}
+          <Route
+            path="/submissions"
+            element={
+              <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']}>
+                <SubmissionsOverviewPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/admin/academics" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminAcademicsPage /></ProtectedRoute>} />
           <Route path="/admin/coding-analytics" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminCodingAnalyticsPage /></ProtectedRoute>} />
           <Route path="/compiler" element={<ProtectedRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}><OnlineCompilerPage /></ProtectedRoute>} />

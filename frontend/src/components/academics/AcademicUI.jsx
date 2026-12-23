@@ -78,11 +78,11 @@ export function useAcademicResource(path, revision = 0) {
   return result.path === path ? result : { loading: Boolean(path) };
 }
 
-export function AcademicLayout({ title, description, metaLine, headerCard = false, actions, children, navigation }) {
+export function AcademicLayout({ title, description, metaLine, headerCard = false, actions, children, navigation, className = '' }) {
   return (
     <div className="portal-layout">
       <Navbar />
-      <main className="portal-container academics">
+      <main className={`portal-container academics${className ? ` ${className}` : ''}`}>
         {navigation && <nav className="academic-breadcrumb" aria-label="Academic navigation">{navigation}</nav>}
         <header className={headerCard ? 'academic-header-card' : 'admin-header-row academic-page-header'}>
           <div className="admin-header-info">
