@@ -119,7 +119,7 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
                   to={`/admin/academics?tab=ai-export&workId=${workId}`}
                   className="btn-secondary"
                 >
-                  Download for AI Evaluation
+                  AI evaluations
                 </Link>
               )}
               {work.published && students.some((student) => student.handinId) && (

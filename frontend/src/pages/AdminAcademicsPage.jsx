@@ -5,6 +5,7 @@ import AcademicTracker from '../components/academics/AcademicTracker';
 import StudentExcelImport from '../components/academics/StudentExcelImport';
 import LabAssignments from '../components/academics/LabAssignments';
 import AiExportPanel from '../components/academics/AiExportPanel';
+import AiEvaluationsWorkspace from '../components/academics/AiEvaluationsWorkspace';
 import AdminStatCard from '../components/admin/AdminStatCard';
 import Pagination from '../components/admin/Pagination';
 import {
@@ -12,7 +13,7 @@ import {
   currentTerm, istTime, sessionLabel, useAcademicResource,
 } from '../components/academics/AcademicUI';
 
-const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab assignments'], ['ai-export', 'AI export']];
+const TABS = [['analytics', 'Analytics'], ['students', 'Students'], ['labs', 'Lab assignments'], ['ai-export', 'AI evaluations']];
 const YEAR_LABELS = { PG1: 'MTech Year 1', PG2: 'MTech Year 2' };
 const BRANCH_BADGES = {
   CSE: 'CS', ECE: 'EC', EEE: 'EE', 'CSE AI & ML': 'AI',
@@ -365,7 +366,8 @@ export default function AdminAcademicsPage() {
   const branch = requestedBranch
     ? (BRANCHES.find(([id]) => id === requestedBranch) ?? [requestedBranch, requestedBranch])
     : null;
-  const activeBranchesResult = useAcademicResource(!branch ? `${ADMIN_ACADEMIC_API}/branches` : null, revision);
+  const evaluations = params.get('tab') === 'ai-export';
+  const activeBranchesResult = useAcademicResource(!branch && !evaluations ? `${ADMIN_ACADEMIC_API}/branches` : null, revision);
   const requestedSession = Number(params.get('session'));
   const session = requestedSession >= 2000 && requestedSession <= 2100 ? requestedSession : term.year;
   const semester = Number(params.get('semester'));
@@ -379,6 +381,13 @@ export default function AdminAcademicsPage() {
   const scope = branch && { branch: branch[0], session, semester };
   const title = branch ? (branch[0] === 'MTECH' ? 'MTech' : branch[0]) : 'Academics';
   const refresh = () => setRevision((value) => value + 1);
+
+  if (evaluations) return (
+    <AcademicLayout className="ai-eval-layout"
+      navigation={<><Link to="/admin">Admin console</Link><span aria-hidden="true">›</span>AI Evaluations</>}>
+      <AiEvaluationsWorkspace key={params.get('workId') || 'default'} initialWorkId={params.get('workId')} />
+    </AcademicLayout>
+  );
 
   return (
     <AcademicLayout
@@ -513,7 +522,7 @@ export default function AdminAcademicsPage() {
           </nav>
 
           <Resource result={result} loadingText={`Loading ${title} semester dashboard…`}>{(data) => {
-            if (tab === 'ai-export') return <AiExportPanel initialWorkId={params.get('workId')} />;
+            if (tab === 'ai-export') return <AiExportPanel key={base} initialScope={scope} />;
             if (tab === 'students') return <StudentDirectory key={base} base={base} data={data} onChanged={refresh} />;
             if (tab === 'labs') return <LabAssignments key={base} base={base} data={data} onChanged={refresh} />;
             return <Analytics key={base} data={data} />;

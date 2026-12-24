@@ -67,6 +67,8 @@ export default function Sidebar() {
   const isStudent = role === 'STUDENT';
   const isTeacher = role === 'TEACHER';
   const isAdmin = role === 'ADMIN';
+  const query = new URLSearchParams(location.search);
+  const aiView = location.pathname === '/admin/academics' && (query.get('tab') === 'ai-export' || query.get('view') === 'ai-export');
   const adminConsole = useMatch('/admin');
   const facultyBrand = isTeacher && location.pathname !== '/teacher';
 
@@ -171,7 +173,7 @@ export default function Sidebar() {
 
           <Link
             to={isAdmin ? '/admin/academics' : isTeacher ? '/teacher/labs' : '/student/labs'}
-            className={`sidebar-nav-item ${location.pathname === '/admin/academics' || location.pathname.startsWith('/teacher/labs') || location.pathname.startsWith('/student/labs') ? 'active' : ''}`}
+            className={`sidebar-nav-item ${(location.pathname === '/admin/academics' && !aiView) || location.pathname.startsWith('/teacher/labs') || location.pathname.startsWith('/student/labs') ? 'active' : ''}`}
             onClick={() => setIsOpen(false)}
           >
             <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -180,6 +182,17 @@ export default function Sidebar() {
             </svg>
             <span>{isAdmin ? 'Academics' : isTeacher ? 'My Labs' : 'My labs'}</span>
           </Link>
+
+          {isAdmin && (
+            <Link to="/admin/academics?tab=ai-export" className={`sidebar-nav-item ${aiView ? 'active' : ''}`}
+              onClick={() => setIsOpen(false)}>
+              <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="17" rx="2" />
+                <path d="M9 4V2h6v2M8 9h8m-8 5 3 3 5-5" />
+              </svg>
+              <span>AI evaluations</span>
+            </Link>
+          )}
 
           {(isTeacher || isAdmin) && (
             <Link

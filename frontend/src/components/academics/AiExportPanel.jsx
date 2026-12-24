@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { ACADEMIC_API } from '../../services/academicsService';
-import { authService } from '../../services/authService';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
+import { ACADEMIC_API, academicRequest } from '../../services/academicsService';
+import { EvaluationForm, EvaluationJobs } from './EvaluationJobs';
 import { AcademicTable, Notice, Panel, Status, currentTerm, sessionLabel } from './AcademicUI';
 
 const SUBMISSION_FLAGS = [
@@ -62,12 +62,18 @@ function MultiChipSelect({ label, options, selected, onToggle, onAll, getKey, ge
   );
 }
 
-export default function AiExportPanel({ initialWorkId = null }) {
+function apiPost(path, body, signal) {
+  return academicRequest(`${ACADEMIC_API}/ai-exports${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  });
+}
+
+export default function AiExportPanel({ initialWorkId = null, initialScope }) {
   const term = useMemo(() => currentTerm(), []);
   const [filters, setFilters] = useState(() => ({
-    sessionYears: initialWorkId ? [] : [term.year],
-    semesters: initialWorkId ? [] : [term.semester],
-    branches: [],
+    sessionYears: initialWorkId ? [] : [initialScope?.session || term.year],
+    semesters: initialWorkId ? [] : [initialScope?.semester || term.semester],
+    branches: initialScope ? [initialScope.branch] : [],
     years: [],
     courseIds: [],
     sectionIds: [],
@@ -86,71 +92,67 @@ export default function AiExportPanel({ initialWorkId = null }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const apiPost = useCallback(async (path, body) => {
-    const res = await fetch(`${ACADEMIC_API}/ai-exports${path}`, {
-      method: 'POST',
-      headers: { ...authService.getAuthHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      const err = new Error(data.message || `Request failed (${res.status}).`);
-      err.status = res.status;
-      err.code = data.code;
-      throw err;
-    }
-    return res;
-  }, []);
-
-  const fetchOptions = useCallback(async (nextFilters) => {
-    setLoadingOpts(true);
-    try {
-      const res = await apiPost('/filters', nextFilters);
-      const data = await res.json();
-      setOptions(data);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoadingOpts(false);
-    }
-  }, [apiPost]);
-
-  const fetchPreview = useCallback(async (nextFilters, explicitIds = []) => {
-    setLoadingPreview(true);
-    setError('');
-    try {
-      const res = await apiPost('/preview', { filters: nextFilters, selectedWorkIds: explicitIds });
-      const data = await res.json();
-      setPreview(data);
-      const validIds = (data.rows || []).map((r) => r.workId);
-      setSelectedWorkIds((prev) => {
-        if (explicitIds.length) return explicitIds.filter((id) => validIds.includes(id));
-        const kept = prev.filter((id) => validIds.includes(id));
-        return kept.length ? kept : validIds;
-      });
-    } catch (e) {
-      setError(e.message);
-      setPreview(null);
-    } finally {
-      setLoadingPreview(false);
-    }
-  }, [apiPost]);
+  const [revision, setRevision] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const [configuring, setConfiguring] = useState(false);
+  const [subset, setSubset] = useState(null);
+  const reports = useRef(null);
 
   useEffect(() => {
-    fetchOptions(filters);
-    fetchPreview(filters, initialWorkId ? [Number(initialWorkId)] : []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoadingOpts(true);
+    setLoadingPreview(true);
+    setError('');
+    const timer = setTimeout(() => {
+      apiPost('/filters', filters, signal).then(res => res.json())
+        .then(data => { if (!signal.aborted) setOptions(data); })
+        .catch(e => { if (!signal.aborted) setError(e.message); })
+        .finally(() => { if (!signal.aborted) setLoadingOpts(false); });
+      apiPost('/preview', { filters, selectedWorkIds: [] }, signal).then(res => res.json())
+        .then(data => {
+          if (signal.aborted) return;
+          const valid = data.rows.map(r => r.workId);
+          setPreview(data);
+          setSelectedWorkIds(prev => {
+            const kept = prev.filter(id => valid.includes(id));
+            return kept.length ? kept : valid;
+          });
+        }).catch(e => {
+          if (!signal.aborted) { setError(e.message); setPreview(null); }
+        }).finally(() => { if (!signal.aborted) setLoadingPreview(false); });
+    }, 220);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [filters, refresh]);
+
+  // Full preview remains available to reselect rows. A subset has its own snapshot hash.
+  const partial = !!preview && selectedWorkIds.length > 0 && selectedWorkIds.length !== preview.rows.length;
+  useEffect(() => {
+    if (!partial || loadingPreview) return undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      apiPost('/preview', { filters, selectedWorkIds }, signal).then(res => res.json())
+        .then(data => {
+          if (signal.aborted) return;
+          if (data.rows.length !== selectedWorkIds.length || data.rows.some(r => !selectedWorkIds.includes(r.workId))) {
+            throw new Error('Selection changed. Refresh the preview.');
+          }
+          setSubset({ data, selectedWorkIds, preview });
+          setError('');
+        }).catch(e => { if (!signal.aborted) setError(e.message); });
+    }, 150);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [partial, selectedWorkIds, filters, preview, loadingPreview]);
+
+  const exact = !partial ? preview : subset?.selectedWorkIds === selectedWorkIds && subset.preview === preview ? subset.data : null;
+  const request = !loadingPreview && selectedWorkIds.length && exact?.snapshotHash
+    ? { filters, selectedWorkIds, expectedSnapshotHash: exact.snapshotHash } : null;
 
   const updateFilter = (key, value, cascadeReset = []) => {
     setNotice('');
-    setFilters((prev) => {
-      const next = { ...prev, [key]: value };
-      cascadeReset.forEach((k) => { next[k] = []; });
-      fetchOptions(next);
-      fetchPreview(next, []);
-      return next;
-    });
+    setLoadingPreview(true);
+    setFilters(prev => ({ ...prev, ...Object.fromEntries(cascadeReset.map(k => [k, []])), [key]: value }));
   };
 
   const toggle = (key, item, cascadeReset = []) => {
@@ -175,21 +177,17 @@ export default function AiExportPanel({ initialWorkId = null }) {
     setError('');
     setFilters(fresh);
     setSelectedWorkIds([]);
-    fetchOptions(fresh);
-    fetchPreview(fresh, []);
+    setLoadingPreview(true);
+    setConfiguring(false);
   };
 
   const handleDownload = async () => {
-    if (!selectedWorkIds.length) return;
+    if (!request) return;
     setDownloading(true);
     setError('');
     setNotice('');
     try {
-      const res = await apiPost('/download', {
-        filters,
-        selectedWorkIds,
-        expectedSnapshotHash: preview?.snapshotHash || null,
-      });
+      const res = await apiPost('/download', request);
       const disp = res.headers.get('Content-Disposition') || '';
       const match = disp.match(/filename\*?=(?:UTF-8'')?["']?([^;"']+)/i);
       const filename = match ? decodeURIComponent(match[1]) : 'RGUKT_LabExport.zip';
@@ -206,7 +204,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
     } catch (e) {
       setError(e.message);
       if (e.status === 409 || e.code === 'STALE_PREVIEW') {
-        fetchPreview(filters, []);
+        setRefresh(n => n + 1);
       }
     } finally {
       setDownloading(false);
@@ -215,19 +213,20 @@ export default function AiExportPanel({ initialWorkId = null }) {
 
   const rows = preview?.rows || [];
   const selectedRows = rows.filter((r) => selectedWorkIds.includes(r.workId));
-  const totals = preview?.totals || {};
+  const totals = selectedWorkIds.length ? exact?.totals || {} : {};
 
   return (
     <div className="academic-detail">
+      <div ref={reports}><EvaluationJobs revision={revision} /></div>
       <Panel
-        title="Download for AI Evaluation (v2.0)"
+        title="Select lab assignments"
         actions={
           <div className="academic-row" style={{ gap: '0.5rem' }}>
             <button type="button" className="btn-secondary" onClick={resetAll}>Reset</button>
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => fetchPreview(filters, [])}
+              onClick={() => setRefresh(n => n + 1)}
               disabled={loadingPreview}
             >
               {loadingPreview ? 'Refreshing…' : 'Refresh Preview'}
@@ -236,7 +235,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
               type="button"
               className="btn-admin-add-user"
               onClick={handleDownload}
-              disabled={downloading || selectedWorkIds.length === 0 || loadingPreview}
+              disabled={downloading || !request}
             >
               {downloading ? 'Preparing ZIP…' : `Download ZIP (${selectedWorkIds.length})`}
             </button>
@@ -245,7 +244,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
       >
         <div className="academic-panel-body academic-detail">
           <p className="academic-muted" style={{ marginTop: 0 }}>
-            ADMIN-only filtered export using <code>schema_version &quot;2.0&quot;</code> (single root <code>manifest.json</code>, one independent batch per selected work ID, streaming SHA-256 hashes, no emails or credentials included).
+            Select labs and weeks below. Evaluate the latest submissions here or download a ZIP for offline review. All reports stay private to the admin.
           </p>
           <Notice error>{error}</Notice>
           <Notice>{notice}</Notice>
@@ -335,7 +334,7 @@ export default function AiExportPanel({ initialWorkId = null }) {
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', padding: '0.75rem 1rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.84rem' }}>
             <span><strong>Selected batches:</strong> {selectedRows.length} / {rows.length}</span>
-            <span><strong>Distinct students (matching):</strong> {totals.distinctStudents ?? 0}</span>
+            <span><strong>Distinct students (selected):</strong> {totals.distinctStudents ?? 0}</span>
             <span><strong>Student-assignment pairs:</strong> {totals.studentAssignments ?? 0}</span>
             <span><strong>Submitted:</strong> {totals.submittedCount ?? 0}</span>
             <span><strong>Missing:</strong> {totals.missingCount ?? 0}</span>
@@ -388,7 +387,20 @@ export default function AiExportPanel({ initialWorkId = null }) {
             ['Files', (row) => row.fileCount],
           ]}
         />
+        <div className="academic-panel-body academic-row">
+          <button type="button" className="btn-admin-add-user" onClick={() => setConfiguring(v => !v)}
+            disabled={!configuring && (!request || !totals.submittedCount)}>
+            {configuring ? 'Close setup' : `Evaluate selected (${selectedRows.length})`}
+          </button>
+          <span className="academic-muted">{partial && !exact ? 'Checking selected assignments…' :
+            `${totals.submittedCount ?? 0} submissions selected`}</span>
+        </div>
       </Panel>
+      {configuring && <EvaluationForm rows={selectedRows} request={totals.submittedCount ? request : null} onQueued={() => {
+        setRevision(r => r + 1);
+        setConfiguring(false);
+        reports.current?.scrollIntoView({ behavior: 'smooth' });
+      }} />}
     </div>
   );
 }
