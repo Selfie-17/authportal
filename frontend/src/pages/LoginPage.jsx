@@ -2,7 +2,6 @@ import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AuthLayout from '../components/AuthLayout';
 import LoginForm from '../components/LoginForm';
-import GoogleButton from '../components/GoogleButton';
 
 /**
  * Login Page view integrating form, Google button, and institutional layout.
@@ -13,25 +12,21 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      title="Sign in"
+      title="Welcome back"
+      description="Sign in with your institutional account."
       footerText="Don't have an account?"
-      footerLinkText="Register here"
+      footerLinkText="Create an account"
       footerLinkTo="/register"
     >
       {oauthError && (
-        <div className="alert alert-error" style={{ marginBottom: '1.25rem' }}>
-          <span className="alert-icon">⚠️</span>
+        <div className="alert-error" role="alert">
           <div>
-            <strong>Authentication Failed</strong>
+            <strong>Sign-in failed</strong>
             <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem' }}>{oauthError}</p>
           </div>
         </div>
       )}
       <LoginForm />
-      <div className="auth-divider">
-        <span>or</span>
-      </div>
-      <GoogleButton />
     </AuthLayout>
   );
 }

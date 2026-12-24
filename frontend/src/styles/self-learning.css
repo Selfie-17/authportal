@@ -1224,3 +1224,56 @@
     }
   }
 }
+
+/* Study room controls outside the embedded course catalogue. */
+:is(.student-portal, .staff-portal) .sl-full-shell {
+  .sl-outline-course-heading, .sl-tutor-head strong, .sl-runner-title strong {
+    font-family: var(--font-heading);
+    color: var(--color-text-main);
+  }
+
+  .sl-runner-stdin, .sl-runner-pre { font-family: var(--font-code); }
+
+  .sl-runner, .sl-runner-header, .sl-outline-sidebar, .sl-tutor-window, .sl-tutor-head {
+    border-color: var(--color-card-border);
+  }
+  .sl-full-compiler-pane, .sl-tutor-head, .sl-runner-header, .sl-outline-footer {
+    background: var(--color-bg);
+  }
+
+  .sl-outline-num, .sl-tutor-topic, .sl-tutor-welcome p {
+    color: var(--color-text-muted);
+  }
+  .sl-outline-item-title, .sl-tutor-msg.bot { color: var(--color-text-main); }
+  .sl-outline-item.current, .sl-runner-vresizer:hover, .sl-tutor-chip:hover {
+    background: var(--color-primary-light);
+  }
+  .sl-outline-item.current :is(.sl-outline-num, .sl-outline-item-title),
+  .sl-outline-check, .sl-mobile-tab.active, .sl-tutor-chip:hover {
+    color: var(--color-primary-hover);
+    font-weight: 600;
+  }
+  .sl-tutor-chip:hover { border-color: var(--color-primary); }
+  .sl-progress-fill, .sl-split-resizer:hover, .sl-runner-vresizer:hover .sl-runner-vresizer-grip {
+    background: var(--color-primary);
+  }
+
+  .sl-tutor-bubble, .sl-tutor-msg.user {
+    background: var(--color-text-main);
+    border-color: var(--color-text-main);
+  }
+  .sl-tutor-bubble { box-shadow: var(--shadow-sm); }
+  .sl-runner-btn-run, .sl-tutor-send { background: var(--color-primary); }
+  .sl-runner-btn-run:hover:not(:disabled), .sl-tutor-send:hover:not(:disabled), .sl-tutor-bubble:hover {
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+  }
+  .sl-runner-btn-run:disabled, .sl-tutor-send:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+  }
+  .sl-runner-stdin:focus, .sl-tutor-input:focus, .sl-runner-lang:focus {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}

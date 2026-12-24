@@ -242,7 +242,7 @@ export default function TeacherFeedbackPage() {
         <div className="admin-header-row" style={{ marginBottom: '1.5rem' }}>
           <div className="admin-header-info">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <h1 className="portal-title" style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+              <h1 className="portal-title" style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-text-main)', margin: 0 }}>
                 Student feedback
               </h1>
             </div>
@@ -376,7 +376,7 @@ export default function TeacherFeedbackPage() {
                 style={{
                   padding: '0.6rem 1.25rem',
                   borderRadius: '8px',
-                  background: '#2563eb',
+                  background: 'var(--color-primary)',
                   color: '#ffffff',
                   border: 'none',
                   fontWeight: 600,
@@ -474,7 +474,7 @@ export default function TeacherFeedbackPage() {
                 onClick={loadSubmissions}
                 style={{
                   padding: '0.5rem 1.25rem',
-                  background: '#2563eb',
+                  background: 'var(--color-primary)',
                   color: '#fff',
                   border: 'none',
                   borderRadius: '6px',
@@ -575,11 +575,11 @@ export default function TeacherFeedbackPage() {
                               display: 'inline-block',
                               padding: '0.25rem 0.6rem',
                               borderRadius: '6px',
-                              background: '#eff6ff',
-                              color: '#1d4ed8',
+                              background: 'var(--color-primary-light)',
+                              color: 'var(--color-primary-hover)',
                               fontWeight: 700,
                               fontSize: '0.8rem',
-                              border: '1px solid #bfdbfe',
+                              border: '1px solid var(--color-primary-border)',
                             }}
                           >
                             {rec.weekDisplay || `Week ${rec.week}`}
@@ -744,7 +744,7 @@ export default function TeacherFeedbackPage() {
                               padding: '0.45rem 0.85rem',
                               borderRadius: '6px',
                               background: '#f8fafc',
-                              color: '#2563eb',
+                              color: 'var(--color-primary)',
                               border: '1px solid #cbd5e1',
                               fontWeight: 600,
                               fontSize: '0.8rem',
@@ -819,7 +819,7 @@ export default function TeacherFeedbackPage() {
                 }}
               >
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#0f172a', fontWeight: 700 }}>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--color-text-main)', fontWeight: 700 }}>
                     Student feedback
                   </h3>
                   <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.2rem' }}>
@@ -890,9 +890,9 @@ export default function TeacherFeedbackPage() {
                           gap: '0.35rem',
                           padding: '0.4rem 0.75rem',
                           borderRadius: '6px',
-                          background: '#eff6ff',
-                          color: '#1d4ed8',
-                          border: '1px solid #bfdbfe',
+                          background: 'var(--color-primary-light)',
+                          color: 'var(--color-primary-hover)',
+                          border: '1px solid var(--color-primary-border)',
                           fontWeight: 600,
                           fontSize: '0.8rem',
                           cursor: 'pointer',
@@ -1009,7 +1009,7 @@ export default function TeacherFeedbackPage() {
                       padding: '0.55rem 1.25rem',
                       borderRadius: '6px',
                       border: 'none',
-                      background: '#2563eb',
+                      background: 'var(--color-primary)',
                       color: '#ffffff',
                       fontWeight: 600,
                       fontSize: '0.85rem',

@@ -1,9 +1,13 @@
 .staff-portal {
-  --ink: #223147;
-  --blue: #2457ba;
+  --ink: var(--color-text-main);
+  --blue: var(--color-primary);
   --gutter: clamp(1rem, 3vw, 2rem);
 
-  .portal-page-container { background: #f5f7fb; min-height: 100dvh; }
+  .portal-layout, .portal-page-container {
+    --line: var(--color-card-border);
+    --secondary: var(--color-text-muted);
+  }
+  .portal-page-container { background: var(--color-bg); min-height: 100dvh; }
   .hamburger-brand-mini-text .brand-role-tag {
     color: var(--secondary);
     text-transform: none;
@@ -11,8 +15,8 @@
     font-weight: 400;
     letter-spacing: normal;
   }
-  .hamburger-user-pill, .sidebar-nav-item, .sidebar-user-name, .brand-title { font-weight: 500; }
-  .sidebar-nav-item.active { background: #edf3ff; color: var(--blue); box-shadow: none; }
+  .hamburger-user-pill, .sidebar-nav-item, .sidebar-user-name { font-weight: 550; }
+  .sidebar-nav-item.active { box-shadow: none; }
   .portal-sidebar-drawer { max-width: 94vw; }
   .sidebar-nav { overflow-y: auto; min-height: 0; }
   .sidebar-nav-item { flex-shrink: 0; }
@@ -36,8 +40,9 @@
   .email-page-title, .email-reports-title-area h1, .profile-title {
     color: var(--ink) !important;
     font-size: clamp(1.375rem, 2.6vw, 1.75rem) !important;
-    font-weight: 500 !important;
-    letter-spacing: -.025em;
+    font-family: var(--font-heading);
+    font-weight: 800 !important;
+    letter-spacing: -.035em;
     line-height: 1.3;
     margin: 0;
     overflow-wrap: anywhere;
@@ -49,23 +54,53 @@
     font-weight: 400;
   }
   .feedback-page .portal-card, .academic-panel,
-  .academic-card, .email-composer-card, .faculty-weeks {
+  .academic-card, .email-composer-card, .faculty-weeks, .teacher-editor-card {
     background: white;
     border: 1px solid var(--line);
-    border-radius: 10px !important;
-    box-shadow: none !important;
+    border-radius: 14px !important;
+    box-shadow: var(--panel-shadow) !important;
     transform: none;
   }
-  .academic-panel-head { background: #f9fbfe; }
+  .academic-panel-head { background: var(--color-bg); }
   .admin-card-header-title, .email-composer-card h3, .profile-card-title,
   .profile-account-info-title, .profile-header-name, .teacher-editor-label {
-    font-weight: 500 !important;
+    font-family: var(--font-heading);
+    font-weight: 750 !important;
     text-transform: none;
-    letter-spacing: normal;
+    letter-spacing: -.02em;
     color: var(--ink);
   }
   .profile-badge-pill.muted { display: none; }
-  .profile-header-initials { background: #e9f0fd; color: var(--blue); box-shadow: none; }
+  .profile-header-initials { color: white; }
+  .role-badge, .portal-user-role {
+    background: var(--color-primary-light);
+    color: var(--color-primary-hover);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  :is(.btn-primary, .btn-send-reports, .btn-admin-add-user):enabled {
+    background: var(--blue);
+    color: white;
+    border-radius: 8px;
+    box-shadow: none;
+  }
+  :is(.btn-primary, .btn-send-reports, .btn-admin-add-user):enabled:hover {
+    background: var(--color-primary-hover);
+    transform: none;
+  }
+  .btn-secondary {
+    color: var(--ink);
+    border-color: var(--color-input-border);
+  }
+  .btn-secondary:enabled:hover, a.btn-secondary:hover {
+    background: var(--color-primary-light);
+    border-color: var(--color-primary-border);
+    color: var(--color-primary-hover);
+  }
+  :is(.form-select, .filter-select, .faculty-class-picker select, .session-filters input, .session-filters select):focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--color-input-focus-ring);
+  }
   .feedback-page .feedback-results { padding: 0; }
   .feedback-page .admin-modal-card { overflow-y: auto !important; }
   .feedback-page .admin-header-toolbar { width: auto; }
@@ -108,7 +143,7 @@
     width: 100%;
     min-height: 42px;
     background: white;
-    border: 1px solid #cdd7e4;
+    border: 1px solid var(--color-input-border);
     border-radius: 7px;
     font-size: .875rem;
     font-weight: 400;
@@ -126,7 +161,7 @@
     padding: 0 .95rem;
     min-height: 42px;
     border-radius: 7px;
-    border: 1px solid #cdd7e4;
+    border: 1px solid var(--color-input-border);
     background: white;
     color: var(--ink);
   }
@@ -140,8 +175,8 @@
     background: center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23586a82' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 5h18M6 12h12M10 19h4'/%3E%3C/svg%3E");
   }
   .faculty-filter-toggle:hover, .faculty-filter-toggle[aria-expanded=true] {
-    background: #edf3ff;
-    border-color: #aec6ee;
+    background: var(--color-primary-light);
+    border-color: var(--color-primary-border);
     color: var(--blue);
   }
   .faculty-sub-actions .btn-filter-clear { border: none; padding-inline: .35rem; color: var(--blue); }
@@ -149,7 +184,7 @@
   .faculty-class-picker select {
     min-height: 36px;
     background: #fff;
-    border: 1px solid #d2dbe7;
+    border: 1px solid var(--color-input-border);
     color: var(--ink);
     font: inherit;
     padding: 0 .5rem;
@@ -165,8 +200,8 @@
   }
   .sub-st-compact-row .col-student strong { font-weight: 500; }
   .feedback-student-avatar {
-    background-color: #eaf0fa !important;
-    color: #365786;
+    background-color: var(--color-primary-light) !important;
+    color: var(--color-primary-hover);
     font-weight: 500;
     box-shadow: none;
   }
@@ -176,20 +211,33 @@
 
   /* Assigned classes and the 12-week course outline */
   .faculty-class-picker { display: none; }
-  .faculty-classroom-shell { background: #f5f7fb; }
+  .faculty-classroom-shell { background: var(--color-bg); }
   .faculty-classes-sidebar, .faculty-classroom-main { padding-top: 2rem; }
   .faculty-main-inner { grid-template-columns: minmax(0, 1fr); gap: 1.35rem; }
-  .faculty-sidebar-title, .faculty-class-name, .faculty-class-item.active .faculty-class-name {
-    font-weight: 500;
-    letter-spacing: normal;
+  .faculty-sidebar-title {
+    font-family: var(--font-heading);
+    font-weight: 800;
+    color: var(--ink);
+    letter-spacing: -.025em;
   }
+  .faculty-class-name, .faculty-class-item.active .faculty-class-name { font-weight: 650; }
+  .faculty-class-item.active {
+    border-color: var(--color-primary-border);
+    background: var(--color-primary-light);
+    color: var(--color-primary-hover);
+  }
+  .faculty-class-item.active .faculty-class-icon {
+    background: var(--blue);
+    color: white;
+  }
+  .faculty-class-meta { color: var(--secondary); }
   .faculty-class-name, .faculty-class-meta { white-space: normal; overflow-wrap: anywhere; }
   .faculty-add-week-bar { align-items: center; gap: .85rem; flex-wrap: wrap; padding: 0; }
   .faculty-add-week-bar .btn-secondary { min-height: 40px; }
   .faculty-class-header { align-items: center; overflow-wrap: anywhere; }
   .faculty-class-header .academic-meta-line { margin: .45rem 0 0; }
   .faculty-weeks { list-style: none; overflow: hidden; }
-  .faculty-weeks li + li { border-top: 1px solid #e9edf4; }
+  .faculty-weeks li + li { border-top: 1px solid var(--line); }
   .faculty-weeks button {
     width: 100%;
     min-height: 56px;
@@ -204,11 +252,11 @@
     color: var(--ink);
     font-size: .9rem;
   }
-  .faculty-weeks button:enabled:hover { background: #f7faff; color: var(--blue); }
+  .faculty-weeks button:enabled:hover { background: var(--color-bg); color: var(--blue); }
   .faculty-weeks button:focus-visible { outline-offset: -3px; }
   .faculty-weeks button:disabled { cursor: default; }
   .faculty-weeks svg { color: #798ba4; }
-  .faculty-week-number { font-weight: 500; }
+  .faculty-week-number { font-weight: 650; }
   .faculty-week-title { color: var(--secondary); overflow-wrap: anywhere; }
   .faculty-weeks .academic-status { grid-column: 3; font-weight: 500; }
   .faculty-weeks .academic-status.neutral { color: #697990; border: none; background: transparent; font-weight: 400; }
@@ -242,8 +290,8 @@
   }
   .email-nav-tabs { max-width: 100%; flex-wrap: wrap; width: fit-content; box-shadow: none; }
   .email-nav-tab { font-weight: 500; }
-  .email-nav-tab.active { box-shadow: none; background: #eaf1ff; color: #2154ae; }
-  .email-composer-card :is(label, button) { font-weight: 500 !important; }
+  .email-nav-tab.active { box-shadow: none; background: var(--color-primary-light); color: var(--blue); }
+  .email-composer-card :is(label, button) { font-weight: 600 !important; }
   .email-composer-card > div > div, .academic-card > div > div { min-width: 0; }
   .email-composer-card > div, .email-modal-actions, .history-row-actions, .modal-footer { flex-wrap: wrap; }
   .email-modal-content, .confirmation-modal-card, .history-detail-modal-card, .admin-modal-card {

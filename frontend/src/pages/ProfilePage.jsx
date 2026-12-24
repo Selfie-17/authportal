@@ -190,6 +190,7 @@ export default function ProfilePage() {
   };
 
   const isGoogleUser = user.authProvider === 'GOOGLE';
+  const isStudent = user.role === 'STUDENT';
 
   return (
     <div className="portal-layout">
@@ -240,29 +241,15 @@ export default function ProfilePage() {
             </div>
 
             <div className="profile-header-badges">
-              {user.branch ? (
-                <span className="profile-badge-pill" title="Academic Branch">
-                  🏛️ {user.branch}
+              {[
+                ['Academic Branch', user.branch, 'Branch not set'],
+                ['Academic Year', user.academicYear, 'Year not set'],
+                ['Section / Classroom', user.section, 'Section not set'],
+              ].map(([label, value, fallback]) => (
+                <span key={label} className={`profile-badge-pill${value ? '' : ' muted'}`} title={label}>
+                  {value || fallback}
                 </span>
-              ) : (
-                <span className="profile-badge-pill muted">🏛️ Branch not set</span>
-              )}
-
-              {user.academicYear ? (
-                <span className="profile-badge-pill" title="Academic Year">
-                  📅 {user.academicYear}
-                </span>
-              ) : (
-                <span className="profile-badge-pill muted">📅 Year not set</span>
-              )}
-
-              {user.section ? (
-                <span className="profile-badge-pill" title="Section / Classroom">
-                  🏷️ {user.section}
-                </span>
-              ) : (
-                <span className="profile-badge-pill muted">🏷️ Section not set</span>
-              )}
+              ))}
             </div>
           </div>
         </div>
@@ -331,7 +318,7 @@ export default function ProfilePage() {
                   <option value="">-- Select Branch --</option>
                   {BRANCH_OPTIONS.map((b) => (
                     <option key={b.code} value={b.code}>
-                      {b.name}
+                      {isStudent ? `${b.code} — ${b.name.replace(/ \(\w+\)$/, '')}` : b.name}
                     </option>
                   ))}
                 </select>
@@ -418,7 +405,7 @@ export default function ProfilePage() {
           {/* Card 2: Account Security */}
           <div className="profile-dash-card">
             <div className="profile-card-header">
-              <h3 className="profile-card-title">ACCOUNT SECURITY</h3>
+              <h3 className="profile-card-title">Account Security</h3>
             </div>
 
             {isGoogleUser ? (
@@ -542,7 +529,7 @@ export default function ProfilePage() {
 
         {/* Account Information Card */}
         <div className="profile-account-info-card">
-          <h3 className="profile-account-info-title">ACCOUNT INFORMATION</h3>
+          <h3 className="profile-account-info-title">Account Information</h3>
 
           <div className="profile-account-info-grid">
             <div className="profile-info-stat">

@@ -200,9 +200,16 @@ function AssignedLabsDashboard({ labs }) {
   const firstClass = labs.length ? labLabel(labs[0]) : null;
   const commonClass = firstClass && labs.every((lab) => labLabel(lab) === firstClass);
   return (
-    <AcademicLayout title="My labs" metaLine={commonClass && <LabDetails lab={labs[0]} />}>
+    <AcademicLayout
+      className="my-labs"
+      title="My labs"
+      metaLine={commonClass && <LabDetails lab={labs[0]} />}
+    >
       {!labs.length ? (
-        <p className="lab-empty">Your labs will appear here once your section and labs are assigned.</p>
+        <div className="lab-empty">
+          <LabFolder />
+          <p>Your labs will appear here once your section and labs are assigned.</p>
+        </div>
       ) : (
         <ul className="lab-grid">
           {labs.map((lab) => {
@@ -563,7 +570,7 @@ function MultiFileUploadSection({
     >
       <div className="student-multi-dropzone-head">
         <div>
-          <strong style={{ color: '#0f172a', fontSize: '0.94rem' }}>{title}</strong>
+          <strong>{title}</strong>
           <p className="academic-muted" style={{ margin: '0.15rem 0 0', fontSize: '0.8rem' }}>
             {hint}
           </p>

@@ -1,9 +1,13 @@
 <!doctype html><html lang="en"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}*,*::before,*::after{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px/1.5 'Inter','Noto Sans Telugu',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#F8FAFC;color:#0F172A}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>CSE Career Compass — RGUKT Lab Portal</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;600&display=swap">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/student-theme.css">
+<script>
+if (new URLSearchParams(location.search).get('theme') === 'student') {
+  document.documentElement.classList.add('student-portal');
+}
+</script>
 <style>
 /* AuthPortal Design System tokens & layout for CSE Career Compass */
 :root{
@@ -38,6 +42,31 @@
   --radius-md:10px;
   --radius-lg:14px;
   --skin:#f1c6a0;--hair:#3a2a22;--s1:#3B82F6;--s2:#6366F1;--wood:#c89a68;--screen:#1E293B;--drop:#38BDF8;--plate:#64748B;--couch:#DBEAFE;--paper:#FFFFFF;
+}
+
+html.student-portal {
+  --sans: var(--font-family);
+  --mono: var(--font-code);
+  --page-bg: var(--color-bg);
+  --fg: var(--color-text-main);
+  --muted: var(--color-text-muted);
+  --rule: var(--color-card-border);
+  --input-border: var(--color-input-border);
+  --accent: var(--color-primary);
+  --accent-bright: var(--color-primary);
+  --accent-hover: var(--color-primary-hover);
+  --accent-indigo: var(--color-text-main);
+  --soft2: var(--color-primary-light);
+  --soft2-border: var(--color-primary-border);
+  --focus-ring: var(--color-input-focus-ring);
+}
+.student-portal body { background-image: none; }
+.student-portal :is(.brand, h1, h2, h3) { font-family: var(--font-heading); }
+.student-portal .brand::before {
+  width: 30px;
+  height: 27px;
+  background: url('/portal.svg') center / contain no-repeat;
+  box-shadow: none;
 }
 
 body{

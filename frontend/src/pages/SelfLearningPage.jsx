@@ -241,7 +241,7 @@ export default function SelfLearningPage() {
           <div className={`sl-iframe-pane ${showCompiler && mobileTab === 'compiler' ? 'sl-mobile-hidden' : ''}`}>
             <iframe
               ref={iframeRef}
-              src="/self-learning/index.html?view=student"
+              src="/self-learning/index.html?view=student&theme=student"
               title="Self-learning programming courses"
               className="sl-iframe"
               onLoad={handleIframeLoad}

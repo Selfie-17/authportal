@@ -226,8 +226,8 @@ export default function AdminCodingAnalyticsPage() {
                 fontSize: '0.84rem',
                 fontWeight: 500,
                 cursor: statusBusy ? 'not-allowed' : 'pointer',
-                border: trackingEnabled ? '1px solid #FECACA' : '1px solid #2563EB',
-                background: trackingEnabled ? '#FEF2F2' : '#2563EB',
+                border: trackingEnabled ? '1px solid #FECACA' : '1px solid var(--color-primary)',
+                background: trackingEnabled ? '#FEF2F2' : 'var(--color-primary)',
                 color: trackingEnabled ? '#DC2626' : '#FFFFFF',
                 opacity: statusBusy ? 0.65 : 1,
               }}
@@ -267,9 +267,9 @@ export default function AdminCodingAnalyticsPage() {
               marginBottom: 16,
               padding: '10px 14px',
               borderRadius: 10,
-              background: '#EFF6FF',
-              border: '1px solid #BFDBFE',
-              color: '#1D4ED8',
+              background: 'var(--color-primary-light)',
+              border: '1px solid var(--color-primary-border)',
+              color: 'var(--color-primary-hover)',
               fontSize: '0.86rem',
               fontWeight: 600,
             }}
@@ -588,7 +588,7 @@ export default function AdminCodingAnalyticsPage() {
                         >
                           <span style={{ color: '#64748B' }}>{formatTimeOnly(ev.timestamp)}</span>
                           {' — '}
-                          <strong style={{ color: ev.type.includes('FAILURE') || ev.type.includes('ERROR') ? '#DC2626' : '#1E40AF' }}>
+                          <strong style={{ color: ev.type.includes('FAILURE') || ev.type.includes('ERROR') ? '#DC2626' : 'var(--color-primary-hover)' }}>
                             {ev.type}
                           </strong>
                           {ev.filePath ? ` (${ev.filePath})` : ''}

@@ -5,7 +5,7 @@ import { authService } from '../services/authService';
 import { careerCompassService } from '../services/careerCompassService';
 import '../styles/portal.css';
 
-const CSE_CAREER_COMPASS_URL = '/cse-career-compass.html';
+const CSE_CAREER_COMPASS_URL = '/cse-career-compass.html?theme=student';
 
 /**
  * Student launch hub card for CSE Career Compass.

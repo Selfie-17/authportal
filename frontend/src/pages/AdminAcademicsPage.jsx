@@ -172,7 +172,7 @@ function Analytics({ data }) {
         icon={<StatIcon type="enrolled" />}
         label="Enrolled Students"
         value={enrolledCount.toLocaleString()}
-        accentColor="#2563eb"
+        accentColor="#2356c4"
       />
       <AdminStatCard
         icon={<StatIcon type="registered" />}
@@ -184,7 +184,7 @@ function Analytics({ data }) {
         icon={<StatIcon type="submitted" />}
         label="Submitted Work"
         value={submittedCount.toLocaleString()}
-        accentColor="#6366f1"
+        accentColor="#5387e7"
       />
       <AdminStatCard
         icon={<StatIcon type="missing" />}
