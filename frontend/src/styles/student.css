@@ -445,36 +445,6 @@
     color: var(--color-text-main);
   }
 
-  .student-shortcuts {
-    display: none;
-    align-self: stretch;
-    gap: clamp(1.4rem, 2.6vw, 2.5rem);
-  }
-
-  @media (min-width: 1000px) {
-    .student-shortcuts { display: flex; }
-  }
-
-  .student-shortcuts a {
-    display: flex;
-    align-items: center;
-    font-size: 0.9rem;
-    color: var(--color-text-muted);
-    font-weight: 550;
-    border-bottom: 3px solid transparent;
-    padding-top: 3px;
-  }
-
-  .student-shortcuts a:hover,
-  .student-shortcuts a.active {
-    color: var(--color-primary);
-  }
-
-  .student-shortcuts a.active {
-    border-bottom-color: currentColor;
-    font-weight: 650;
-  }
-
   .hamburger-trigger-btn {
     border-color: transparent;
   }
