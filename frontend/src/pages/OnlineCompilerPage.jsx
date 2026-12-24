@@ -68,6 +68,26 @@ public class Main {
 `,
   },
   {
+    path: 'python/main.py',
+    content: `import sys
+
+def main():
+    raw = sys.stdin.read().strip()
+    if not raw:
+        print("Enter a number: ")
+        return
+    try:
+        n = int(raw.split()[0])
+    except ValueError:
+        print("Invalid integer input", file=sys.stderr)
+        return
+    print(f"{n} is {'Even' if n % 2 == 0 else 'Odd'}")
+
+if __name__ == "__main__":
+    main()
+`,
+  },
+  {
     path: 'tests/input1.txt',
     content: '10\n',
   },
@@ -82,6 +102,7 @@ public class Main {
 Supported Languages:
 - C (GCC 13.3.0, C11 standard with -Wall -Wextra -lm)
 - Java (OpenJDK 21)
+- Python 3
 
 Shortcuts:
 - Ctrl + Enter     : Compile & Run
@@ -101,6 +122,7 @@ function getMonacoLang(path) {
   const ext = getExt(path);
   if (ext === 'c' || ext === 'h') return 'c';
   if (ext === 'java') return 'java';
+  if (ext === 'py') return 'python';
   if (ext === 'md') return 'markdown';
   return 'plaintext';
 }
@@ -109,7 +131,15 @@ function detectCompilerLangFromPath(path) {
   const ext = getExt(path);
   if (ext === 'c' || ext === 'h') return 'c';
   if (ext === 'java') return 'java';
+  if (ext === 'py') return 'python';
   return null;
+}
+
+function matchesEntryExt(path, lang) {
+  if (lang === 'c') return path.endsWith('.c');
+  if (lang === 'java') return path.endsWith('.java');
+  if (lang === 'python') return path.endsWith('.py');
+  return false;
 }
 
 function buildTree(files, extraFolders) {
@@ -139,13 +169,9 @@ export default function OnlineCompilerPage() {
           const active = parsed.activeFile || parsed.files[0].path;
           const inferredLang = detectCompilerLangFromPath(active) || parsed.language || 'c';
           const validEntry =
-            inferredLang === 'c'
-              ? parsed.files.find((f) => f.path === parsed.entryFile && f.path.endsWith('.c'))?.path ||
-                parsed.files.find((f) => f.path.endsWith('.c'))?.path ||
-                parsed.entryFile
-              : parsed.files.find((f) => f.path === parsed.entryFile && f.path.endsWith('.java'))?.path ||
-                parsed.files.find((f) => f.path.endsWith('.java'))?.path ||
-                parsed.entryFile;
+            parsed.files.find((f) => f.path === parsed.entryFile && matchesEntryExt(f.path, inferredLang))?.path ||
+            parsed.files.find((f) => matchesEntryExt(f.path, inferredLang))?.path ||
+            parsed.entryFile;
           return { ...parsed, language: inferredLang, entryFile: validEntry };
         }
       }
@@ -158,8 +184,8 @@ export default function OnlineCompilerPage() {
       entryFile: 'programs/main.c',
       files: STARTER_FILES,
       savedMap: Object.fromEntries(STARTER_FILES.map((f) => [f.path, f.content])),
-      folders: ['programs', 'java', 'tests'],
-      openTabs: ['programs/main.c', 'java/Main.java'],
+      folders: ['programs', 'java', 'python', 'tests'],
+      openTabs: ['programs/main.c', 'java/Main.java', 'python/main.py'],
       activeFile: 'programs/main.c',
       stdin: '10\n',
     };
@@ -370,13 +396,13 @@ export default function OnlineCompilerPage() {
   );
 
   const entryCandidates = useMemo(
-    () => files.filter((f) => (language === 'c' ? f.path.endsWith('.c') : f.path.endsWith('.java'))),
+    () => files.filter((f) => matchesEntryExt(f.path, language)),
     [files, language]
   );
 
   const tree = useMemo(() => buildTree(files, folders), [files, folders]);
 
-  // Sync language & entryFile when opening a C or Java file so language never mismatches active source
+  // Sync language & entryFile when opening a C, Java, or Python file so language never mismatches active source
   const openFile = useCallback(
     (path) => {
       setActiveFile(path);
@@ -384,9 +410,7 @@ export default function OnlineCompilerPage() {
       const detected = detectCompilerLangFromPath(path);
       if (detected) {
         setLanguage(detected);
-        if (detected === 'c' && path.endsWith('.c')) {
-          setEntryFile(path);
-        } else if (detected === 'java' && path.endsWith('.java')) {
+        if (matchesEntryExt(path, detected)) {
           setEntryFile(path);
         }
       }
@@ -409,7 +433,16 @@ export default function OnlineCompilerPage() {
 
   const handleLanguageChange = (newLang) => {
     setLanguage(newLang);
-    const matching = files.find((f) => (newLang === 'c' ? f.path.endsWith('.c') : f.path.endsWith('.java')));
+    let matching = files.find((f) => matchesEntryExt(f.path, newLang));
+    if (!matching && newLang === 'python') {
+      const pyStarter = STARTER_FILES.find((f) => f.path === 'python/main.py');
+      if (pyStarter) {
+        matching = pyStarter;
+        setFiles((prev) => [...prev, pyStarter]);
+        setSavedMap((prev) => ({ ...prev, [pyStarter.path]: pyStarter.content }));
+        setFolders((prev) => (prev.includes('python') ? prev : [...prev, 'python']));
+      }
+    }
     if (matching) {
       setEntryFile(matching.path);
       setActiveFile(matching.path);
@@ -468,16 +501,15 @@ export default function OnlineCompilerPage() {
     if (isRunning) return;
 
     // Never silently run with mismatched compiler/entry file
-    const validEntry =
-      (language === 'c' && entryFile.endsWith('.c')) ||
-      (language === 'java' && entryFile.endsWith('.java'))
-        ? entryFile
-        : entryCandidates[0]?.path;
+    const validEntry = matchesEntryExt(entryFile, language)
+      ? entryFile
+      : entryCandidates[0]?.path;
 
     if (!validEntry) {
+      const expectedExt = language === 'c' ? '.c' : language === 'java' ? '.java' : '.py';
       updateActiveTerminal({
         result: null,
-        error: `No ${language === 'c' ? '.c' : '.java'} entry file found for ${language.toUpperCase()} launch configuration.`,
+        error: `No ${expectedExt} entry file found for ${language.toUpperCase()} launch configuration.`,
       });
       setBottomCollapsed(false);
       setBottomTab('terminal');
@@ -568,13 +600,13 @@ export default function OnlineCompilerPage() {
   };
 
   const handleResetWorkspace = () => {
-    if (!window.confirm('Reset workspace to starter C & Java files? Unsaved changes will be lost.')) {
+    if (!window.confirm('Reset workspace to starter C, Java & Python files? Unsaved changes will be lost.')) {
       return;
     }
     setFiles(STARTER_FILES);
     setSavedMap(Object.fromEntries(STARTER_FILES.map((f) => [f.path, f.content])));
-    setFolders(['programs', 'java', 'tests']);
-    setOpenTabs(['programs/main.c', 'java/Main.java']);
+    setFolders(['programs', 'java', 'python', 'tests']);
+    setOpenTabs(['programs/main.c', 'java/Main.java', 'python/main.py']);
     setActiveFile('programs/main.c');
     setLanguage('c');
     setEntryFile('programs/main.c');
@@ -584,7 +616,7 @@ export default function OnlineCompilerPage() {
 
   const handleCreateFile = (baseFolder = '') => {
     const name = window.prompt(
-      'New file path (e.g. programs/helper.c or java/Helper.java):',
+      'New file path (e.g. programs/helper.c, java/Helper.java, or python/script.py):',
       baseFolder ? `${baseFolder}/` : ''
     );
     if (!name) return;
@@ -882,6 +914,7 @@ export default function OnlineCompilerPage() {
             >
               <option value="c">C (GCC 13.3.0)</option>
               <option value="java">Java (OpenJDK 21)</option>
+              <option value="python">Python 3</option>
             </select>
 
             <select
