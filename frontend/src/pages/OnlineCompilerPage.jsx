@@ -221,6 +221,7 @@ export default function OnlineCompilerPage() {
     tabSize: 4,
   });
   const editorSettings = {
+    fontFamily: '"JetBrains Mono", Consolas, monospace',
     minimap: !compactEditor,
     wordWrap: compactEditor ? 'on' : 'off',
     ...editorPreferences,
@@ -1304,7 +1305,7 @@ export default function OnlineCompilerPage() {
                             onClick={() => jumpToProblem({ file: m.path, line: m.line, column: 1 })}
                           >
                             <div style={{ overflow: 'hidden' }}>
-                              <div style={{ fontWeight: 600, color: '#2563EB', fontSize: '0.75rem' }}>
+                              <div className="ide-search-location" style={{ fontWeight: 600, fontSize: '0.75rem' }}>
                                 {m.path}:{m.line}
                               </div>
                               <div style={{ color: '#475569', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -1544,6 +1545,7 @@ export default function OnlineCompilerPage() {
                         });
                       }}
                       options={{
+                        fontFamily: editorSettings.fontFamily,
                         fontSize: editorSettings.fontSize,
                         lineHeight: 22,
                         tabSize: editorSettings.tabSize,
@@ -1602,6 +1604,7 @@ export default function OnlineCompilerPage() {
                         value={secondaryFileObj?.content ?? ''}
                         onChange={(val) => handleCodeChange(secondaryFile, val)}
                         options={{
+                          fontFamily: editorSettings.fontFamily,
                           fontSize: editorSettings.fontSize,
                           lineHeight: 22,
                           tabSize: editorSettings.tabSize,

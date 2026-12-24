@@ -1,0 +1,27 @@
+/* The standalone Teacher Dashboard and Admin Console use separate layouts. */
+.auth-container,
+.student-portal,
+.staff-portal {
+  --font-family: 'Inter', 'Noto Sans Telugu', 'Segoe UI', sans-serif;
+  --font-heading: 'Manrope', var(--font-family);
+  --font-code: 'JetBrains Mono', Consolas, monospace;
+  --color-text-main: #142a4b;
+  --color-text-muted: #526581;
+  --color-bg: #f5f8fe;
+  --color-primary: #2356c4;
+  --color-primary-hover: #193f96;
+  --color-primary-light: #eaf1ff;
+  --color-primary-border: #acc4f1;
+  --color-primary-icon: #5387e7;
+  --color-banner: #e1ecff;
+  --color-banner-text: #405779;
+  --color-accent: #ee9b30;
+  --color-card-border: #dce4f2;
+  --color-input-border: #becce0;
+  --color-input-border-focus: var(--color-primary);
+  --color-input-focus-ring: rgb(35 86 196 / 15%);
+  --color-error: #b42318;
+  font-family: var(--font-family);
+  color: var(--color-text-main);
+  accent-color: var(--color-primary);
+}

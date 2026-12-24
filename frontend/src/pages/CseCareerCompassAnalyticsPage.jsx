@@ -126,7 +126,7 @@ export default function CseCareerCompassAnalyticsPage() {
             icon={null}
             label="Unique users"
             value={loading ? '…' : analytics.uniqueUserClicks}
-            accentColor="#2563eb"
+            accentColor="#2356c4"
             onClick={() => handleSelectFilter('UNIQUE')}
             isActive={isUniqueMode}
             activeBadge="Filtered"
@@ -135,7 +135,7 @@ export default function CseCareerCompassAnalyticsPage() {
             icon={null}
             label="Total clicks"
             value={loading ? '…' : analytics.totalClicks}
-            accentColor="#7c3aed"
+            accentColor="#5387e7"
             onClick={() => handleSelectFilter('ALL')}
             isActive={!isUniqueMode}
             activeBadge="Filtered"

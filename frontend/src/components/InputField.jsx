@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
 
+function FieldIcon({ type }) {
+  return (
+    <svg className="auth-field-icon" viewBox="0 0 24 24" width="19" height="19" fill="none"
+      stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {type === 'email' && <><rect x="2.5" y="4.5" width="19" height="15" rx="3" /><path d="m3 6 9 7 9-7" /></>}
+      {type === 'password' && <><rect x="4" y="10" width="16" height="11" rx="2.5" /><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" /></>}
+      {type === 'text' && <><circle cx="12" cy="7" r="4" /><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2" /></>}
+    </svg>
+  );
+}
+
 /**
  * Reusable Form Input Field with label, optional password visibility toggle,
  * validation message, and helper text.
@@ -44,12 +55,13 @@ export default function InputField({
     <div className="form-group">
       {label && (
         <label htmlFor={inputId} className="form-label">
-          {label} {required && <span style={{ color: 'var(--color-error)' }}>*</span>}
+          {label}
         </label>
       )}
-      {isPasswordField ? (
-        <div className="input-password-wrapper">
-          {inputElement}
+      <div className="auth-input-wrapper">
+        <FieldIcon type={type} />
+        {inputElement}
+        {isPasswordField && (
           <button
             type="button"
             className="btn-password-toggle"
@@ -73,10 +85,8 @@ export default function InputField({
               </svg>
             )}
           </button>
-        </div>
-      ) : (
-        inputElement
-      )}
+        )}
+      </div>
       {error && (
         <span id={`${inputId}-error`} className="field-error-text" role="alert">
           {error}

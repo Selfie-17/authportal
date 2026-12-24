@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useLocation, useMatch } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useLocation, useMatch } from 'react-router-dom';
 import { authService } from '../services/authService';
 import ProfileAvatar from './ProfileAvatar';
 
 function PortalBrand() {
+  const dashboard = useMatch('/teacher');
+  if (!dashboard) return <img className="student-brand-icon" src="/portal.svg" width="38" height="34" alt="" />;
   return (
     <svg className="student-brand-icon" width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <rect width="32" height="32" rx="8" fill="currentColor" />
@@ -99,6 +101,14 @@ export default function Sidebar() {
             </Link>
           </div>
 
+          {isStudent && (
+            <nav className="student-shortcuts" aria-label="Student tools">
+              <NavLink to="/student/labs">My labs</NavLink>
+              <NavLink to="/student/self-learning">Self learning</NavLink>
+              <NavLink to="/compiler">Compiler</NavLink>
+              <NavLink to="/cse-career-compass">Career Compass</NavLink>
+            </nav>
+          )}
           <div className="hamburger-top-right">
             <Link to="/profile" className="hamburger-user-pill" title="My Profile">
               <ProfileAvatar source={user?.profilePicture} name={user?.name} className="hamburger-user-avatar-placeholder" lazy={false} />

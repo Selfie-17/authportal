@@ -247,7 +247,7 @@ export default function EmailTestsPage() {
         {/* Step 1: Upload & Selectors Card */}
         <div className="email-composer-card" style={{ marginBottom: '1.75rem' }}>
           <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1.25rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text-main)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span>1. Upload reports</span>
             </h3>
           </div>
@@ -303,9 +303,9 @@ export default function EmailTestsPage() {
                     padding: '0.35rem 0.75rem',
                     fontSize: '0.75rem',
                     fontWeight: 600,
-                    background: '#eff6ff',
-                    color: '#1d4ed8',
-                    border: '1px solid #bfdbfe',
+                    background: 'var(--color-primary-light)',
+                    color: 'var(--color-primary-hover)',
+                    border: '1px solid var(--color-primary-border)',
                     borderRadius: '6px',
                     cursor: 'pointer',
                   }}
@@ -390,7 +390,7 @@ export default function EmailTestsPage() {
         {/* Step 2: Destination Mode Card (Crucial Feature!) */}
         <div className="email-composer-card" style={{ marginBottom: '1.75rem' }}>
           <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '0.85rem', marginBottom: '1.25rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text-main)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span>2. Choose recipients</span>
             </h3>
           </div>
@@ -399,10 +399,10 @@ export default function EmailTestsPage() {
             {/* Mode A: Safe Testing Mode */}
             <div
               style={{
-                border: dispatchMode === 'test_override' ? '2px solid #2563eb' : '1px solid #e2e8f0',
+                border: dispatchMode === 'test_override' ? '2px solid var(--color-primary)' : '1px solid #e2e8f0',
                 borderRadius: '8px',
                 padding: '1.25rem',
-                background: dispatchMode === 'test_override' ? '#f0f7ff' : '#ffffff',
+                background: dispatchMode === 'test_override' ? 'var(--color-primary-light)' : '#ffffff',
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
               }}
@@ -446,7 +446,7 @@ export default function EmailTestsPage() {
                         marginTop: '0.35rem',
                         background: 'none',
                         border: 'none',
-                        color: '#2563eb',
+                        color: 'var(--color-primary)',
                         fontSize: '0.75rem',
                         cursor: 'pointer',
                         padding: 0,
@@ -496,7 +496,7 @@ export default function EmailTestsPage() {
         <div className="email-composer-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text-main)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <span>3. Review reports ({parsedData?.reports?.length || 0})</span>
               </h3>
             </div>
@@ -546,7 +546,7 @@ export default function EmailTestsPage() {
                   padding: '0.5rem 1.1rem',
                   fontSize: '0.85rem',
                   fontWeight: 600,
-                  background: '#2563eb',
+                  background: 'var(--color-primary)',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '6px',
@@ -604,7 +604,7 @@ export default function EmailTestsPage() {
                           <div style={{ display: 'flex', flexDirection: 'column' }}>
                             <span style={{ fontSize: '0.85rem', color: '#1e293b' }}>{destinationEmail}</span>
                             {dispatchMode === 'test_override' && (
-                              <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                              <span style={{ fontSize: '0.72rem', color: 'var(--color-primary)', fontWeight: 600 }}>
                                 (Original: {report.email})
                               </span>
                             )}
@@ -646,9 +646,9 @@ export default function EmailTestsPage() {
                               padding: '0.3rem 0.65rem',
                               fontSize: '0.78rem',
                               fontWeight: 600,
-                              background: '#eff6ff',
-                              color: '#1d4ed8',
-                              border: '1px solid #bfdbfe',
+                              background: 'var(--color-primary-light)',
+                              color: 'var(--color-primary-hover)',
+                              border: '1px solid var(--color-primary-border)',
                               borderRadius: '4px',
                               cursor: 'pointer',
                             }}
@@ -678,7 +678,7 @@ export default function EmailTestsPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                 <span style={{ fontSize: '1.4rem' }}>{sendResult.success ? '✓' : '⚠️'}</span>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#0f172a' }}>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--color-text-main)' }}>
                     {sendResult.message}
                   </h3>
                   <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
@@ -757,7 +757,7 @@ export default function EmailTestsPage() {
                   <div style={{ marginBottom: '0.35rem' }}>
                     <strong>Destination Mode:</strong>{' '}
                     {dispatchMode === 'test_override' ? (
-                      <span style={{ color: '#2563eb', fontWeight: 700 }}>
+                      <span style={{ color: 'var(--color-primary)', fontWeight: 700 }}>
                         Safe Test: ALL {selectedStudentIds.size} sent to {targetOverrideEmail}
                       </span>
                     ) : (
@@ -799,7 +799,7 @@ export default function EmailTestsPage() {
           <div className="email-modal-overlay">
             <div className="email-modal-content" style={{ maxWidth: '440px', textAlign: 'center', padding: '2rem 1.5rem' }}>
               <div className="spinner" style={{ margin: '0 auto 1rem' }} />
-              <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.15rem', color: '#0f172a' }}>
+              <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.15rem', color: 'var(--color-text-main)' }}>
                 Sending Evaluation Reports...
               </h3>
               <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>

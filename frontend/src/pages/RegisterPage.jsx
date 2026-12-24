@@ -1,7 +1,6 @@
 import React from 'react';
 import AuthLayout from '../components/AuthLayout';
 import RegisterForm from '../components/RegisterForm';
-import GoogleButton from '../components/GoogleButton';
 
 /**
  * Register Page view integrating form, Google button, and institutional layout.
@@ -10,16 +9,13 @@ import GoogleButton from '../components/GoogleButton';
 export default function RegisterPage() {
   return (
     <AuthLayout
-      title="Create account"
+      title="Create your account"
+      description="Register with your institutional email."
       footerText="Already have an account?"
       footerLinkText="Sign in"
       footerLinkTo="/login"
     >
       <RegisterForm />
-      <div className="auth-divider">
-        <span>or</span>
-      </div>
-      <GoogleButton />
     </AuthLayout>
   );
 }

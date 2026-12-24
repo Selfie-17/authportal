@@ -141,6 +141,7 @@ export default function LessonCodeRunner({ courseId, externalCode, externalVersi
           onChange={(val) => setCode(val ?? '')}
           options={{
             minimap: { enabled: false },
+            fontFamily: '"JetBrains Mono", Consolas, monospace',
             fontSize: 14,
             lineNumbers: 'on',
             scrollBeyondLastLine: false,

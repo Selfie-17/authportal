@@ -422,3 +422,232 @@
   letter-spacing: 0.03em;
   flex-shrink: 0;
 }
+
+/* Shared navigation, profile and lab workspaces. */
+:is(.student-portal, .staff-portal) {
+  min-height: 100vh;
+  background: var(--color-bg);
+  --panel-shadow: 0 2px 5px rgb(20 42 75 / 4%);
+
+  .portal-layout {
+    background: var(--color-bg);
+  }
+
+  .hamburger-top-bar {
+    border-color: var(--color-card-border);
+    box-shadow: none;
+  }
+
+  .hamburger-brand-mini-text .brand-title,
+  .sidebar-brand-text h2 {
+    font: 800 1.1rem/1.2 var(--font-heading);
+    letter-spacing: -0.035em;
+    color: var(--color-text-main);
+  }
+
+  .student-shortcuts {
+    display: none;
+    align-self: stretch;
+    gap: clamp(1.4rem, 2.6vw, 2.5rem);
+  }
+
+  @media (min-width: 1000px) {
+    .student-shortcuts { display: flex; }
+  }
+
+  .student-shortcuts a {
+    display: flex;
+    align-items: center;
+    font-size: 0.9rem;
+    color: var(--color-text-muted);
+    font-weight: 550;
+    border-bottom: 3px solid transparent;
+    padding-top: 3px;
+  }
+
+  .student-shortcuts a:hover,
+  .student-shortcuts a.active {
+    color: var(--color-primary);
+  }
+
+  .student-shortcuts a.active {
+    border-bottom-color: currentColor;
+    font-weight: 650;
+  }
+
+  .hamburger-trigger-btn {
+    border-color: transparent;
+  }
+
+  .hamburger-trigger-btn:hover,
+  .hamburger-user-pill:hover,
+  .profile-back-btn:hover,
+  .sidebar-nav-item:hover,
+  .sidebar-nav-item.active {
+    background: var(--color-primary-light);
+    color: var(--color-primary-hover);
+    border-color: transparent;
+    transform: none;
+  }
+
+  .hamburger-user-pill {
+    background: white;
+    border-color: var(--color-card-border);
+    min-width: 0;
+  }
+
+  .hamburger-user-avatar-placeholder,
+  .sidebar-user-avatar-placeholder,
+  .profile-header-initials {
+    background: var(--color-primary);
+    box-shadow: none;
+  }
+
+  .sidebar-user-card, .sidebar-footer { background: var(--color-bg); }
+  .sidebar-nav { overflow-y: auto; min-height: 0; }
+  .sidebar-nav-item { flex-shrink: 0; }
+  .sidebar-section-title { color: var(--color-text-muted); }
+
+  .academics, .roster-page {
+    --academic-line: var(--color-card-border);
+    --academic-accent: var(--color-primary);
+    --academic-accent-dark: var(--color-primary-hover);
+    --academic-wash: var(--color-bg);
+  }
+
+  .academics :is(a, button, summary, input, select, textarea, [tabindex="0"]):focus-visible {
+    outline-color: var(--color-primary);
+  }
+
+  .academic-page-header .portal-title,
+  .profile-title-block .profile-title,
+  .profile-header-name,
+  .career-compass-title {
+    font-family: var(--font-heading);
+    color: var(--color-text-main);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+  }
+
+  .academic-page-header .academic-meta-line,
+  .profile-header-email,
+  .academic-muted {
+    color: var(--color-text-muted);
+  }
+
+  .lab-details svg { stroke: var(--color-primary); }
+
+  .my-labs .academic-page-header {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: 9.5rem;
+    flex-direction: row;
+    align-items: center;
+    padding: clamp(1.25rem, 3.2vw, 2.2rem);
+    border-radius: 1rem;
+    background: linear-gradient(115deg, var(--color-banner) 35%, #c7ddff);
+  }
+
+  .my-labs .portal-title {
+    font-size: clamp(1.75rem, 3vw, 2.25rem);
+  }
+
+  .my-labs .admin-header-info { max-width: 54%; }
+  .my-labs .lab-details { color: var(--color-banner-text); }
+  .academic-breadcrumb a:hover,
+  .academic-history .btn-secondary,
+  .student-download-all-btn {
+    color: var(--color-primary);
+  }
+
+  .profile-header-card,
+  .profile-dash-card,
+  .profile-account-info-card,
+  .career-compass-card,
+  .academic-panel,
+  .student-academics-stack > .student-materials-card {
+    background: white;
+    border: 1px solid var(--color-card-border);
+    border-radius: 14px;
+    box-shadow: var(--panel-shadow);
+  }
+
+  .student-academics-stack > .student-materials-card {
+    padding: clamp(0.9rem, 2.5vw, 1.5rem);
+  }
+
+  .profile-card-title,
+  .profile-account-info-title,
+  .academic-panel-head h2,
+  .student-materials-heading {
+    font-family: var(--font-heading);
+    color: var(--color-text-main);
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    font-size: 1.05rem;
+    text-transform: none;
+  }
+
+  .profile-header-email { word-break: normal; overflow-wrap: anywhere; }
+  .profile-badge-pill.muted { color: var(--color-text-muted); }
+  .profile-form-input:focus, .profile-form-select:focus, .form-input:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-input-focus-ring);
+  }
+
+  .btn-profile-save, .career-compass-cta,
+  .academics .btn-admin-add-user, .student-week-upload-actions .btn-primary {
+    color: white;
+    background: var(--color-primary);
+    border-radius: 8px;
+  }
+
+  :is(.btn-profile-save, .career-compass-cta, .academics .btn-admin-add-user, .student-week-upload-actions .btn-primary):hover:not(:disabled) {
+    color: white;
+    background: var(--color-primary-hover);
+    box-shadow: var(--panel-shadow);
+    transform: none;
+  }
+
+  .role-badge-student, .portal-user-role.student, .career-compass-icon-badge,
+  .student-file-slot-state:not(.attached), .academic-status.info {
+    border-color: transparent;
+    background: var(--color-primary-light);
+    color: var(--color-primary-hover);
+    box-shadow: none;
+  }
+
+  .student-week-row-body {
+    background: #f8faff;
+    border-radius: 0 0 13px 13px;
+  }
+  .profile-info-label { color: var(--color-text-muted); }
+  .profile-verified-badge { color: #136649; }
+  .profile-form-select { text-overflow: ellipsis; }
+  .academic-spinner { border-top-color: var(--color-primary); }
+  .student-multi-dropzone { border-color: var(--color-primary-border); }
+  .student-multi-dropzone.dragging, .student-multi-dropzone:focus-within {
+    background: var(--color-primary-light);
+    border-color: var(--color-primary);
+  }
+
+  @media (max-width: 760px) {
+    .my-labs .academic-page-header {
+      min-height: 8rem;
+      margin-bottom: 1.25rem;
+    }
+    .my-labs .academic-page-header .admin-header-info {
+      min-width: 0;
+      max-width: 68%;
+    }
+    .my-labs .lab-details { font-size: 0.8rem; }
+  }
+
+  @media (max-width: 480px) {
+    .hamburger-brand-mini-text .brand-title, .sidebar-brand-text h2 { font-size: 0.95rem; }
+    .my-labs .academic-page-header { padding: 1.1rem; }
+    .my-labs .academic-page-header .admin-header-info { max-width: 77%; }
+    .lab-details svg { flex-shrink: 0; }
+  }
+}

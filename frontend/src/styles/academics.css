@@ -1564,14 +1564,14 @@
 .lab-list > li,
 .lab-empty {
   background: #fff;
-  border: 1px solid #dfe5ef;
+  border: 1px solid var(--color-card-border);
   border-radius: 14px;
-  box-shadow: 0 2px 5px #1c324608;
+  box-shadow: var(--panel-shadow);
   transition: border-color 150ms, box-shadow 150ms;
 }
 
 .lab-grid .lab-link {
-  --progress-color: #3269db;
+  --progress-color: var(--color-primary);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: 1fr auto;
@@ -1579,25 +1579,26 @@
   gap: 1.4rem 1rem;
   height: 100%;
   padding: 1.5rem;
-  color: #18243a;
+  color: var(--color-text-main);
 }
 
 .lab-grid .lab-link:hover,
 .lab-list > li:hover,
 .lab-list > li:has(.lab-week[aria-expanded="true"]) {
-  border-color: #b5c8eb;
-  box-shadow: 0 4px 14px #28436e0e;
+  border-color: var(--color-primary-border);
+  box-shadow: 0 4px 14px rgb(25 63 150 / 8%);
 }
 
 .lab-folder {
-  color: #3365c8;
-  --folder-front: #729ff4;
+  color: var(--color-primary-hover);
+  --folder-front: var(--color-primary-icon);
 }
 
 .lab-info h2,
 .lab-section-heading h2 {
-  font-size: 1.05rem;
-  font-weight: 500;
+  font-family: var(--font-heading);
+  font-size: 1.125rem;
+  font-weight: 750;
   line-height: 1.4;
   letter-spacing: -0.02em;
 }
@@ -1606,7 +1607,7 @@
 .lab-week-heading small,
 .lab-section-heading span,
 .lab-empty {
-  color: #64748b;
+  color: var(--color-text-muted);
   font-size: 0.875rem;
   font-weight: 400;
 }
@@ -1625,10 +1626,10 @@
   gap: 0.65rem;
   min-height: 3.5rem;
   padding-top: 1rem;
-  border-top: 1px solid #e9edf4;
+  border-top: 1px solid var(--color-card-border);
   font-size: 0.8125rem;
   font-weight: 500;
-  color: #526176;
+  color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1638,7 +1639,7 @@
   align-items: center;
   gap: 0.5rem;
   font-weight: 400;
-  color: #69788f;
+  color: var(--color-text-muted);
 }
 
 .lab-progress-state {
@@ -1647,7 +1648,7 @@
 }
 
 .lab-link.complete {
-  --progress-color: #128262;
+  --progress-color: #207345;
 }
 
 .lab-progress progress {
@@ -1658,10 +1659,10 @@
   overflow: hidden;
   border: none;
   border-radius: 4px;
-  background: #e8edf3;
+  background: var(--color-primary-light);
 }
 
-.lab-progress progress::-webkit-progress-bar { background: #e8edf3; }
+.lab-progress progress::-webkit-progress-bar { background: var(--color-primary-light); }
 .lab-progress progress::-webkit-progress-value { background: var(--progress-color); }
 .lab-progress progress::-moz-progress-bar { background: var(--progress-color); }
 
@@ -1675,12 +1676,12 @@
   height: 30px;
   padding: 6px;
   border-radius: 50%;
-  background: #f2f5fa;
+  background: var(--color-bg);
 }
 
 .lab-link:hover .lab-chevron {
-  color: #2457ba;
-  background: #eaf1ff;
+  color: var(--color-primary);
+  background: var(--color-primary-light);
 }
 
 .lab-chevron.open {
@@ -1711,7 +1712,7 @@
   gap: 1.25rem;
   width: 100%;
   padding: 1.25rem 1.5rem;
-  color: #18243a;
+  color: var(--color-text-main);
   font: inherit;
   text-align: left;
   background: transparent;
@@ -1721,8 +1722,8 @@
 }
 
 .lab-week-number {
-  background: #eef4ff;
-  color: #2858b1;
+  background: var(--color-primary-light);
+  color: var(--color-primary-hover);
   border-radius: 7px;
   padding: 0.5rem 0.75rem;
   font-size: 0.825rem;
@@ -1731,7 +1732,7 @@
 
 .lab-week-heading {
   font-size: 0.95rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .lab-week-status {

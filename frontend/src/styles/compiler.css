@@ -1103,6 +1103,10 @@
   border-color: #bfdbfe;
 }
 
+.ide-search-location {
+  color: #2563eb;
+}
+
 .ide-sev-badge {
   font-size: 0.66rem;
   font-weight: 700;
@@ -1451,4 +1455,63 @@
       max-height: 48%;
     }
   }
+}
+
+/* Keep the editor's own syntax, file-type and diagnostic colors. */
+:is(.student-portal, .staff-portal) .ide-page-wrap {
+  accent-color: var(--color-primary);
+
+  .ide-toolbar-brand {
+    font-family: var(--font-heading);
+    color: var(--color-text-main);
+  }
+
+  .ide-toolbar-badge, .ide-kbd, .ide-file-badge, .ide-telemetry-item strong,
+  .ide-stdin-input, .ide-terminal-pre {
+    font-family: var(--font-code);
+  }
+
+  .ide-toolbar, .ide-sidebar-pane, .ide-panel-tabs {
+    background: var(--color-bg);
+    border-color: var(--color-card-border);
+  }
+
+  .ide-toolbar-badge, .ide-act-badge, .ide-act-btn.active::before,
+  .ide-resizer-v:hover, .ide-resizer-h:hover, .ide-btn-run {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+
+  .ide-btn-run:hover:not(:disabled) {
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+  }
+
+  .ide-lang-select:focus, .ide-stdin-input:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-input-focus-ring);
+  }
+
+  .ide-btn.active, .ide-term-pill.active, .ide-problem-item:hover {
+    border-color: var(--color-primary);
+    background: var(--color-primary-light);
+    color: var(--color-primary-hover);
+  }
+
+  .ide-act-btn.active, .ide-icon-sm.active, .ide-tree-row:hover,
+  .ide-tree-row.active, .ide-tree-row.drag-over, .ide-tree-mini-btn:not(.danger):hover,
+  .ide-crumb-dropdown button:hover, .ide-context-menu button:not(.danger):hover {
+    color: var(--color-primary-hover);
+    background: var(--color-primary-light);
+  }
+
+  .ide-tree-row.active, .ide-tree-row.drag-over { border-left-color: var(--color-primary); }
+  .ide-tab.active { border-top-color: var(--color-primary); }
+  .ide-panel-tab.active { border-bottom-color: currentColor; }
+  .ide-panel-tab.active, .ide-panel-select, .ide-search-location, .ide-stdin-row label {
+    color: var(--color-primary);
+  }
+
+  .ide-status-bar { background: var(--color-text-main); }
+  .ide-status-btn:focus-visible { outline-color: white; outline-offset: -2px; }
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import InputField from './InputField';
+import { AuthSubmitButton } from './AuthLayout';
 import { authService } from '../services/authService';
 
 /**
@@ -133,7 +134,6 @@ export default function RegisterForm() {
       {/* General Error Alert */}
       {generalError && (
         <div className="alert-error" role="alert">
-          <span className="notice-icon" aria-hidden="true">⚠️</span>
           <span>{generalError}</span>
         </div>
       )}
@@ -147,7 +147,7 @@ export default function RegisterForm() {
       )}
 
       <InputField
-        label="Full Name"
+        label="Full name"
         id="register-name"
         name="name"
         type="text"
@@ -161,13 +161,13 @@ export default function RegisterForm() {
       />
 
       <InputField
-        label="Email"
+        label="Institutional email"
         id="register-email"
         name="email"
         type="email"
         value={formData.email}
         onChange={handleChange}
-        placeholder="Enter your email"
+        placeholder="Enter your email address"
         error={errors.email}
         required
         disabled={isLoading}
@@ -189,7 +189,7 @@ export default function RegisterForm() {
       />
 
       <InputField
-        label="Confirm Password"
+        label="Confirm password"
         id="register-confirm-password"
         name="confirmPassword"
         type="password"
@@ -202,20 +202,7 @@ export default function RegisterForm() {
         autoComplete="new-password"
       />
 
-      <button
-        type="submit"
-        className="btn-primary"
-        disabled={isLoading}
-      >
-        {isLoading ? (
-          <>
-            <span className="spinner" aria-hidden="true" />
-            <span>Creating Account...</span>
-          </>
-        ) : (
-          <span>Create Account</span>
-        )}
-      </button>
+      <AuthSubmitButton busy={isLoading} label="Create account" busyLabel="Creating account…" />
     </form>
   );
 }

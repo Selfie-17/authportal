@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import InputField from './InputField';
+import { AuthSubmitButton } from './AuthLayout';
 import { authService } from '../services/authService';
 
 /**
@@ -97,20 +98,18 @@ export default function LoginForm() {
       {/* General Error Alert */}
       {generalError && (
         <div className="alert-error" role="alert">
-          <span className="notice-icon" aria-hidden="true">⚠️</span>
           <span>{generalError}</span>
         </div>
       )}
 
       <InputField
-        label="Email"
+        label="Institutional email"
         id="login-email"
         name="email"
         type="email"
         value={formData.email}
         onChange={handleChange}
-        placeholder="Enter your email"
-        helperText=""
+        placeholder="Enter your email address"
         error={errors.email}
         required
         disabled={isLoading}
@@ -124,27 +123,14 @@ export default function LoginForm() {
         type="password"
         value={formData.password}
         onChange={handleChange}
-        placeholder="••••••••"
+        placeholder="Enter your password"
         error={errors.password}
         required
         disabled={isLoading}
         autoComplete="current-password"
       />
 
-      <button
-        type="submit"
-        className="btn-primary"
-        disabled={isLoading}
-      >
-        {isLoading ? (
-          <>
-            <span className="spinner" aria-hidden="true" />
-            <span>Signing In...</span>
-          </>
-        ) : (
-          <span>Sign In</span>
-        )}
-      </button>
+      <AuthSubmitButton busy={isLoading} label="Sign in" busyLabel="Signing in…" />
     </form>
   );
 }

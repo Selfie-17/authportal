@@ -4,9 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Self-learning programming courses</title>
+<link rel="stylesheet" href="/student-theme.css">
 <meta name="claude:search" content="A student page for five self-learning courses: C Programming, Object Oriented Programming with Java, Data Structures and Algorithms in Python, Git and GitHub, and Presenting Your Work (resume writing, with cartoons of common mistakes), in English and Telugu. The landing page lists each course's topics with ticks; every topic opens a study room that shows the lesson part by part, with activities, interview questions and a tutor chat beside the lesson. Laid out like an online course catalogue and lesson player.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<script>
+// The embedded document has its own style and font scope, separate from React.
+{
+  const studentTheme = new URLSearchParams(location.search).get('theme') === 'student';
+  if (studentTheme) document.documentElement.classList.add('student-portal');
+  const fonts = document.createElement('link');
+  fonts.rel = 'stylesheet';
+  fonts.href = studentTheme ? '/fonts/fonts.css'
+    : 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;600&family=JetBrains+Mono:wght@400&display=swap';
+  document.head.appendChild(fonts);
+}
+</script>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f5f6f8,#0f1115);--ink:light-dark(#1f2328,#e6e8eb);--soft:light-dark(#59636e,#9aa3ad);--card:light-dark(#ffffff,#181b21);--line:light-dark(#e3e6ea,#2a2f37);--codebg:light-dark(#f3f4f6,#11141a);--blue:light-dark(#1a73b5,#5aa9e0);--tint:light-dark(#e8f1f9,#1b2836);--coral:#c94343;--purple:light-dark(#7b3fc4,#9a6ae0);--pink:var(--blue);--deep:var(--card);--ice:var(--ink);--me-bg:var(--tint);--me-ink:var(--ink);--shadow:0 1px 3px rgba(16,24,40,.08),0 1px 2px rgba(16,24,40,.04)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -313,6 +324,34 @@ html.portal-embedded .wrap { max-width: 1280px; }
   border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .code .try-compiler:hover { background: #1d4ed8; }
+
+html.student-portal {
+  color-scheme: light;
+  --ink: var(--color-text-main);
+  --soft: var(--color-text-muted);
+  --bg: var(--color-bg);
+  --line: var(--color-card-border);
+  --blue: var(--color-primary);
+  --tint: var(--color-primary-light);
+  --coral: var(--blue);
+  --purple: var(--ink);
+  --shadow: 0 1px 3px rgb(20 42 75 / 6%);
+}
+.student-portal :is(.brand, .meta b, .num, .hero svg > g, h1, h2, h3, h4) {
+  font-family: var(--font-heading);
+  font-weight: 700;
+}
+.student-portal:lang(te) :is(h1, h2, h3, h4) { line-height: 1.5; }
+.student-portal .tag { background: var(--tint); color: var(--blue); border-color: transparent; }
+.student-portal .hero svg [stroke="#1a73b5"] { stroke: var(--blue); }
+.student-portal .hero svg [fill="#7b3fc4"] { fill: var(--ink); }
+.student-portal .btn.ghost { border: 1px solid var(--line); background: var(--card); }
+.student-portal .lang button[aria-pressed=true],
+.student-portal .code .try-compiler { background: var(--blue); border-color: var(--blue); }
+.student-portal .btn.pink:hover, .student-portal .code .try-compiler:hover {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
 
 
 html.portal-embedded,
