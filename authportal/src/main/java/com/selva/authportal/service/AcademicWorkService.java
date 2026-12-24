@@ -54,6 +54,7 @@ public class AcademicWorkService {
     private final NamedParameterJdbcTemplate jdbc;
     private final StorageService storage;
     private final SubmissionService legacySubmissions;
+    private final FileFormatRegistry fileFormatRegistry;
 
     private static final long MAX_RESOURCE_BYTES = 25L * 1024 * 1024;
     private static final Map<String, String> RESOURCE_MIME_TYPES = Map.ofEntries(
@@ -107,6 +108,10 @@ public class AcademicWorkService {
             int page,
             int size
     ) {}
+
+    public Map<String, Object> getUploadConfig() {
+        return fileFormatRegistry.toConfigResponse();
+    }
 
     public List<Map<String, Object>> facultyLabs(User actor) {
         return jdbc.queryForList("""
@@ -1218,10 +1223,12 @@ public class AcademicWorkService {
     @Transactional(rollbackFor = IOException.class)
     public long submit(User actor, long workId, List<MultipartFile> files) throws IOException {
         studentWork(actor, workId);
-        validateHandinFiles(files);
-        var names = files.stream().map(file -> filename(file.getOriginalFilename())).toList();
+        var names = validateHandinFiles(files);
         var keys = new java.util.ArrayList<String>();
-        for (MultipartFile file : files) keys.add(store(file, "handins"));
+        for (int i = 0; i < files.size(); i++) {
+            MultipartFile file = files.get(i);
+            keys.add(store(file, "handins", fileFormatRegistry.resolveMimeType(names.get(i))));
+        }
         var params = Map.of("work", workId, "email", actor.getEmail());
         var work = one(WORK + "WHERE w.id=:work AND w.published_ms IS NOT NULL FOR SHARE", params);
         String studentId = (String) one("""
@@ -1503,6 +1510,10 @@ public class AcademicWorkService {
     }
 
     private String store(MultipartFile file, String directory) throws IOException {
+        return store(file, directory, "application/octet-stream");
+    }
+
+    private String store(MultipartFile file, String directory, String contentType) throws IOException {
         String key = "academics/" + directory + "/" + UUID.randomUUID();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCompletion(int status) {
@@ -1513,7 +1524,7 @@ public class AcademicWorkService {
             }
         });
         try (var stream = file.getInputStream()) {
-            return storage.storeFile(stream, key, "application/octet-stream", file.getSize());
+            return storage.storeFile(stream, key, contentType != null ? contentType : "application/octet-stream", file.getSize());
         }
     }
 
@@ -1585,30 +1596,27 @@ public class AcademicWorkService {
         }
     }
 
-    private static void validateHandinFiles(List<MultipartFile> files) throws IOException {
+    private List<String> validateHandinFiles(List<MultipartFile> files) throws IOException {
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("Attach at least one file to submit.");
         }
         if (files.size() > MAX_HANDIN_FILES) {
             throw new IllegalArgumentException("Upload up to " + MAX_HANDIN_FILES + " files per submission.");
         }
+        var safeNames = new ArrayList<String>(files.size());
         for (MultipartFile file : files) {
-            if (file == null || file.isEmpty() || file.getSize() > MAX_HANDIN_BYTES) {
-                throw new IllegalArgumentException("Each submitted file must be non-empty and up to 20 MB.");
+            if (file == null || file.isEmpty()) {
+                throw new IllegalArgumentException("Each submitted file must be non-empty.");
             }
-            String ext = extension(filename(file.getOriginalFilename()));
-            if (!".pdf".equals(ext) && !CODE_HANDIN_EXTENSIONS.contains(ext)) {
-                throw new IllegalArgumentException("Unsupported submission file type: " + ext);
-            }
-            validateResourceBytes(file, ext);
+            String safeName = filename(file.getOriginalFilename());
+            fileFormatRegistry.validateFile(file, safeName);
+            safeNames.add(safeName);
         }
+        return safeNames;
     }
 
-    private static boolean hasCodeExtension(List<String> names) {
-        return names.stream().anyMatch(name -> {
-            String lower = name.toLowerCase(Locale.ROOT);
-            return CODE_HANDIN_EXTENSIONS.stream().anyMatch(lower::endsWith);
-        });
+    private boolean hasCodeExtension(List<String> names) {
+        return names.stream().anyMatch(fileFormatRegistry::isCodeOrNotebook);
     }
 
     private static long number(Map<String, Object> row, String key) { return ((Number) row.get(key)).longValue(); }

@@ -41,6 +41,8 @@ import java.util.zip.ZipOutputStream;
 public class AiExportService {
 
     public static final String SCHEMA_VERSION = "2.0";
+    private static final FileFormatRegistry FORMAT_REGISTRY = new FileFormatRegistry();
+
     private static final Pattern COURSE_CODE_PATTERN = Pattern.compile("\\(([A-Za-z0-9\\-]+)\\)\\s*$");
     private static final Pattern CODE_EXT = Pattern.compile("\\.(c|h|cpp|cc|cxx|hpp|java|py|js|mjs|ts|tsx|jsx|html|htm|css|sql|sh|ipynb|zip|txt|json|xml|md)$", Pattern.CASE_INSENSITIVE);
     private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC);
@@ -422,6 +424,8 @@ public class AiExportService {
                         fe.put("path", relPath);
                         fe.put("size_bytes", digest.sizeBytes());
                         fe.put("content_type", guessContentType(cf.originalFilename()));
+                        fe.put("file_category", FORMAT_REGISTRY.resolveCategory(cf.originalFilename()));
+                        fe.put("evaluator_key", FORMAT_REGISTRY.resolveEvaluatorKey(cf.originalFilename()));
                         fe.put("sha256", digest.sha256());
                         fe.put("order", codeOrder++);
                         codeEntries.add(fe);
@@ -446,6 +450,8 @@ public class AiExportService {
                         fe.put("path", relPath);
                         fe.put("size_bytes", digest.sizeBytes());
                         fe.put("content_type", guessContentType(rf.originalFilename()));
+                        fe.put("file_category", FORMAT_REGISTRY.resolveCategory(rf.originalFilename()));
+                        fe.put("evaluator_key", FORMAT_REGISTRY.resolveEvaluatorKey(rf.originalFilename()));
                         fe.put("sha256", digest.sha256());
                         fe.put("order", i + 1);
                         reportEntries.add(fe);
@@ -888,18 +894,7 @@ public class AiExportService {
     }
 
     private static String guessContentType(String name) {
-        if (name == null) return "application/octet-stream";
-        String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".pdf")) return "application/pdf";
-        if (lower.endsWith(".c") || lower.endsWith(".h")) return "text/x-c";
-        if (lower.endsWith(".java")) return "text/x-java-source";
-        if (lower.endsWith(".py")) return "text/x-python";
-        if (lower.endsWith(".zip")) return "application/zip";
-        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
-        if (lower.endsWith(".css")) return "text/css";
-        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
-        if (lower.endsWith(".md") || lower.endsWith(".txt")) return "text/plain";
-        return "application/octet-stream";
+        return FORMAT_REGISTRY.resolveMimeType(name);
     }
 
     private static String isoUtc(long epochMs) {

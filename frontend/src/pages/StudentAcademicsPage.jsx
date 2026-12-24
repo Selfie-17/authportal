@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { API_ENDPOINTS } from '../config/api';
 import { authService } from '../services/authService';
@@ -19,10 +19,12 @@ import {
   useAcademicResource,
 } from '../components/academics/AcademicUI';
 
-const CODE_EXTENSIONS = [
-  '.c', '.h', '.cpp', '.cc', '.py', '.java', '.js', '.jsx', '.ts', '.tsx', '.html', '.css', '.sql', '.zip',
+const FALLBACK_CODE_EXTENSIONS = [
+  '.c', '.h', '.cpp', '.hpp', '.cc', '.java', '.py', '.js', '.jsx', '.ts', '.tsx', '.html', '.css', '.sql', '.ipynb', '.zip',
 ];
-const CODE_ACCEPT = CODE_EXTENSIONS.join(',');
+const FALLBACK_DOC_EXTENSIONS = [
+  '.pdf', '.doc', '.docx', '.txt', '.md', '.ppt', '.pptx', '.xls', '.xlsx', '.csv',
+];
 const MAX_HANDIN_FILES = 20;
 
 function formatBytes(bytes) {
@@ -610,6 +612,7 @@ function MultiFileUploadSection({
             return (
               <div key={key} className="student-file-chip" role="listitem">
                 <div className="student-file-chip-meta">
+                  <span className="student-file-chip-ext">{getExt(file.name).replace('.', '').toUpperCase() || 'FILE'}</span>
                   <span className="student-file-chip-name" title={file.name}>{file.name}</span>
                   <span className="student-file-chip-size">{formatBytes(file.size)}</span>
                 </div>
@@ -642,6 +645,29 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
   const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`);
   const resources = Array.isArray(resourcesResult.data) ? resourcesResult.data : [];
+  const uploadConfigResult = useAcademicResource(`${ACADEMIC_API}/upload-config`);
+  const uploadConfig = uploadConfigResult.data;
+  const maxHandinFiles = uploadConfig?.maxFilesPerSubmission || MAX_HANDIN_FILES;
+  const codeExtensions = useMemo(() => {
+    const cats = uploadConfig?.categories;
+    if (!cats) return FALLBACK_CODE_EXTENSIONS;
+    const merged = [
+      ...(cats.PROGRAMMING || []),
+      ...(cats.NOTEBOOK || []),
+      ...(cats.ARCHIVE || []),
+    ];
+    return merged.length > 0 ? merged : FALLBACK_CODE_EXTENSIONS;
+  }, [uploadConfig]);
+  const docExtensions = useMemo(() => {
+    const cats = uploadConfig?.categories;
+    if (!cats) return FALLBACK_DOC_EXTENSIONS;
+    const merged = [
+      ...(cats.DOCUMENT || []),
+      ...(cats.PRESENTATION || []),
+      ...(cats.SPREADSHEET || []),
+    ];
+    return merged.length > 0 ? merged : FALLBACK_DOC_EXTENSIONS;
+  }, [uploadConfig]);
 
   const status = weekStatus(week);
   const pastDue = week.deadline != null && Date.now() > week.deadline;
@@ -649,12 +675,13 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
   const needsCode = Boolean(week.requireCode);
   const needsPdf = Boolean(week.requirePdf);
 
+  const hasPdfAttached = pdfFiles.some((f) => getExt(f.name) === '.pdf');
   const totalFiles = codeFiles.length + pdfFiles.length;
   const meetsRequirements =
     totalFiles > 0 &&
-    totalFiles <= MAX_HANDIN_FILES &&
+    totalFiles <= maxHandinFiles &&
     (!needsCode || codeFiles.length > 0) &&
-    (!needsPdf || pdfFiles.length > 0);
+    (!needsPdf || hasPdfAttached);
 
   const addCodeFiles = (incoming) => {
     setCodeError('');
@@ -664,12 +691,12 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
     incoming.forEach((file) => {
       const ext = getExt(file.name);
-      if (CODE_EXTENSIONS.includes(ext)) accepted.push(file);
+      if (codeExtensions.includes(ext)) accepted.push(file);
       else rejected.push(file.name);
     });
 
     if (rejected.length > 0) {
-      setCodeError(`Unsupported code file(s): ${rejected.join(', ')}. Allowed: ${CODE_EXTENSIONS.join(', ')}`);
+      setCodeError(`Unsupported code/notebook file(s): ${rejected.join(', ')}. Allowed: ${codeExtensions.join(', ')}`);
     }
 
     if (accepted.length > 0) {
@@ -696,12 +723,12 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
     incoming.forEach((file) => {
       const ext = getExt(file.name);
-      if (ext === '.pdf' || file.type === 'application/pdf') accepted.push(file);
+      if (docExtensions.includes(ext)) accepted.push(file);
       else rejected.push(file.name);
     });
 
     if (rejected.length > 0) {
-      setPdfError(`Only .pdf files are allowed in PDF Report Upload. Skipped: ${rejected.join(', ')}`);
+      setPdfError(`Unsupported document/office file(s): ${rejected.join(', ')}. Allowed: ${docExtensions.join(', ')}`);
     }
 
     if (accepted.length > 0) {
@@ -795,13 +822,13 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
             {canSubmitWindow ? (
               <form className="academic-detail" onSubmit={handleSubmit}>
-                {/* Section 3: Code File Upload */}
+                {/* Section 3: Code / Notebook / Archive Upload */}
                 <MultiFileUploadSection
-                  title="Code File Upload"
-                  buttonLabel="+ Add Code Files"
-                  hint="Supports multiple source files (.c, .h, .cpp, .py, .java, .js, .zip, etc.)."
+                  title="Code & Notebook Upload"
+                  buttonLabel="+ Add Code / Notebook Files"
+                  hint="Supports programming files (.c, .cpp, .h, .hpp, .java, .py, .js, .ts, .sql, .html, .css), Jupyter notebooks (.ipynb), and .zip archives."
                   required={needsCode}
-                  accept={CODE_ACCEPT}
+                  accept={codeExtensions.join(',')}
                   files={codeFiles}
                   onAddFiles={addCodeFiles}
                   onRemoveFile={(key) => setCodeFiles((prev) => prev.filter((f) => getFileKey(f) !== key))}
@@ -809,13 +836,15 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
                   errorText={codeError}
                 />
 
-                {/* Section 4: PDF Report Upload */}
+                {/* Section 4: PDF & Documents / Presentations / Spreadsheets Upload */}
                 <MultiFileUploadSection
-                  title="PDF Report Upload"
-                  buttonLabel="+ Add PDF Reports"
-                  hint="Accepts one or more .pdf lab observation reports."
+                  title="Reports & Documents Upload"
+                  buttonLabel="+ Add Report / Document Files"
+                  hint={needsPdf
+                    ? 'At least one .pdf report is required. Also supports .doc, .docx, .txt, .md, .ppt, .pptx, .xls, .xlsx, and .csv.'
+                    : 'Supports .pdf, .doc, .docx, .txt, .md, .ppt, .pptx, .xls, .xlsx, and .csv.'}
                   required={needsPdf}
-                  accept=".pdf,application/pdf"
+                  accept={docExtensions.join(',')}
                   files={pdfFiles}
                   onAddFiles={addPdfFiles}
                   onRemoveFile={(key) => setPdfFiles((prev) => prev.filter((f) => getFileKey(f) !== key))}
@@ -823,12 +852,16 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
                   errorText={pdfError}
                 />
 
+                {needsPdf && pdfFiles.length > 0 && !hasPdfAttached && (
+                  <Notice error>This week requires at least one .pdf report file in addition to other documents.</Notice>
+                )}
+
                 {/* Section 5: Submission Summary & Action */}
                 <div className="student-submission-summary">
                   <div className="student-submission-counts">
-                    <span>Code files: <strong>{codeFiles.length}</strong></span>
-                    <span>PDF files: <strong>{pdfFiles.length}</strong></span>
-                    <span>Total selected: <strong>{totalFiles}</strong>{totalFiles > MAX_HANDIN_FILES ? ` (max ${MAX_HANDIN_FILES})` : ''}</span>
+                    <span>Code / Notebook files: <strong>{codeFiles.length}</strong></span>
+                    <span>Report / Document files: <strong>{pdfFiles.length}</strong></span>
+                    <span>Total selected: <strong>{totalFiles}</strong>{totalFiles > maxHandinFiles ? ` (max ${maxHandinFiles})` : ''}</span>
                   </div>
 
                   <button

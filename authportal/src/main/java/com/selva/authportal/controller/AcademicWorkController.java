@@ -33,6 +33,12 @@ public class AcademicWorkController {
     private final StorageService storage;
     private final JwtService jwt;
 
+    @GetMapping("/upload-config")
+    @PreAuthorize("isAuthenticated()")
+    public Map<String, Object> uploadConfig() {
+        return work.getUploadConfig();
+    }
+
     @GetMapping("/faculty/labs")
     @PreAuthorize("hasRole('TEACHER')")
     public List<Map<String, Object>> facultyLabs(@AuthenticationPrincipal CustomUserDetails principal) {
