@@ -52,7 +52,7 @@ public class SecurityConfig {
     private String allowedOrigins;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, com.selva.authportal.security.AnalysisWorkerAccess worker) throws Exception {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
@@ -91,6 +91,8 @@ public class SecurityConfig {
                     }
 
                     registry
+                            .requestMatchers("/api/analysis-worker/**").access((authn, ctx) -> worker.authorize(ctx))
+                            .requestMatchers("/api/academics/ai-evaluations", "/api/academics/ai-evaluations/**").hasRole("ADMIN")
                             .requestMatchers("/api/test/student").hasRole("STUDENT")
                             .requestMatchers("/api/test/teacher").hasRole("TEACHER")
                             .requestMatchers("/api/test/admin").hasRole("ADMIN")
