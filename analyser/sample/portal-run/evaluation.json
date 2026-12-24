@@ -1,0 +1,350 @@
+{
+  "faculty_view": {
+    "evidence": [
+      {
+        "id": "E1",
+        "location": {
+          "source": "code_file",
+          "file": "201-main.c",
+          "line_start": 3,
+          "line_end": 9
+        },
+        "finding": "The code defines an integer array and iterates through it using a for loop to print elements and compute the sum.",
+        "basis": "verified",
+        "experiment_id": "Experiment 1",
+        "dimensions": [
+          "D1",
+          "D2"
+        ]
+      },
+      {
+        "id": "E2",
+        "location": {
+          "source": "report",
+          "page": 1
+        },
+        "finding": "The report includes the input values (2, 4, 6, 8), the output string ('2 4 6 8 Sum = 20'), and a brief observation explaining the loop logic.",
+        "basis": "verified",
+        "experiment_id": "Experiment 1",
+        "dimensions": [
+          "D3"
+        ]
+      },
+      {
+        "id": "E3",
+        "location": {
+          "source": "code_file",
+          "file": "201-main.c",
+          "line_start": 5,
+          "line_end": 5
+        },
+        "finding": "The code uses sizeof to determine array length, which is a standard and correct approach for static arrays in C.",
+        "basis": "verified",
+        "experiment_id": "Experiment 1",
+        "dimensions": [
+          "D2"
+        ]
+      },
+      {
+        "id": "E4",
+        "location": {
+          "source": "report",
+          "page": 1
+        },
+        "finding": "The report states 'Synthetic example for ZIP layout review only.' This text is likely a placeholder or note from the system and not part of the student's intended record content.",
+        "basis": "verified",
+        "experiment_id": "Experiment 1",
+        "dimensions": [
+          "D5"
+        ]
+      },
+      {
+        "id": "E5",
+        "location": {
+          "source": "code_file",
+          "file": "201-main.c",
+          "line_start": 3,
+          "line_end": 9
+        },
+        "finding": "The code does not include comments explaining the functions or steps, which is a minor gap in documentation.",
+        "basis": "verified",
+        "experiment_id": "Experiment 1",
+        "dimensions": [
+          "D5"
+        ]
+      }
+    ],
+    "experiments": [
+      {
+        "experiment_id": "Experiment 1",
+        "title": "Array traversal",
+        "completion": "complete",
+        "mapping_confidence": "high",
+        "code_locations": [
+          {
+            "source": "code_file",
+            "file": "201-main.c"
+          }
+        ],
+        "report_locations": [
+          {
+            "source": "report",
+            "page": 1
+          }
+        ],
+        "requirements": [
+          {
+            "requirement": "Write a C program to print the elements and compute their sum.",
+            "mandatory": true,
+            "status": "met",
+            "evidence_refs": [
+              "E1",
+              "E3"
+            ]
+          },
+          {
+            "requirement": "Include the input, output and a short observation in the record.",
+            "mandatory": true,
+            "status": "met",
+            "evidence_refs": [
+              "E2"
+            ]
+          }
+        ],
+        "implementation": {
+          "rating": "strong",
+          "note": "The implementation is simple and correct. It uses a standard for loop and integer addition."
+        },
+        "results": {
+          "source": "reported_only",
+          "note": "Results are present in the report transcription but no saved outputs were found in the code analysis."
+        },
+        "observations": {
+          "rating": "strong",
+          "note": "The observation explains the loop logic clearly."
+        },
+        "understanding": {
+          "rating": "strong",
+          "note": "The student correctly implements array traversal and sum calculation."
+        },
+        "feedback": "The code is correct and the report matches the output.",
+        "marks": {
+          "dimensions": [
+            {
+              "id": "D1",
+              "score": 20,
+              "confidence": "high",
+              "rationale": "All mandatory requirements for Experiment 1 are present in both code and report.",
+              "evidence_refs": [
+                "E1",
+                "E2"
+              ],
+              "max": 20,
+              "name": "Experiment completion and adherence to objectives",
+              "band": "excellent"
+            },
+            {
+              "id": "D2",
+              "score": 20,
+              "confidence": "high",
+              "rationale": "The logic is correct; the loop iterates over all elements and sums them properly.",
+              "evidence_refs": [
+                "E1",
+                "E3"
+              ],
+              "max": 20,
+              "name": "Implementation and logical correctness",
+              "band": "excellent"
+            },
+            {
+              "id": "D3",
+              "score": 20,
+              "confidence": "high",
+              "rationale": "Input, output, and observation are clearly recorded in the report.",
+              "evidence_refs": [
+                "E2"
+              ],
+              "max": 20,
+              "name": "Results and observation quality",
+              "band": "excellent"
+            },
+            {
+              "id": "D4",
+              "score": 20,
+              "confidence": "high",
+              "rationale": "The explanation of the loop logic is accurate and matches the code.",
+              "evidence_refs": [
+                "E1",
+                "E2"
+              ],
+              "max": 20,
+              "name": "Conceptual understanding and code-report consistency",
+              "band": "excellent"
+            },
+            {
+              "id": "D5",
+              "score": 16,
+              "confidence": "medium",
+              "rationale": "Documentation is minimal (no comments), and a system placeholder text appears in the report.",
+              "evidence_refs": [
+                "E4",
+                "E5"
+              ],
+              "max": 20,
+              "name": "Organization, documentation and demonstration readiness",
+              "band": "good"
+            }
+          ],
+          "max_total": 100,
+          "total": 96.0
+        },
+        "course_outcomes": [
+          "CO1",
+          "CO3"
+        ]
+      }
+    ],
+    "unmapped": [],
+    "inconsistencies": [
+      {
+        "id": "I1",
+        "type": "suspicious_content",
+        "description": "The report contains the text 'Synthetic example for ZIP layout review only.' This appears to be a system artifact rather than student content.",
+        "locations": [
+          {
+            "source": "report",
+            "page": 1
+          }
+        ],
+        "severity": "minor"
+      }
+    ],
+    "recurring_issues": [],
+    "overall_strengths": [
+      "Correct implementation of array traversal and sum calculation.",
+      "Clear recording of input, output, and observation in the report."
+    ],
+    "viva_questions": [
+      {
+        "question": "How does the expression sizeof(values)/sizeof(values[0]) determine the number of elements in the array?",
+        "checks": "Understanding of array size calculation in C.",
+        "experiment_id": "Experiment 1",
+        "related_refs": [
+          "E3"
+        ]
+      },
+      {
+        "question": "What would happen if you tried to access values[i] where i equals the result of sizeof(values)/sizeof(values[0])?",
+        "checks": "Understanding of array bounds and potential undefined behavior.",
+        "experiment_id": "Experiment 1",
+        "related_refs": [
+          "E1"
+        ]
+      },
+      {
+        "question": "Why is it important to initialize sum = 0 before the loop starts?",
+        "checks": "Understanding of accumulator initialization.",
+        "experiment_id": "Experiment 1",
+        "related_refs": [
+          "E1"
+        ]
+      }
+    ],
+    "limitations": [
+      "No saved outputs were found in the submission, so runtime behavior was not verified directly from code execution logs."
+    ],
+    "attention_flags": [],
+    "concepts_understood": [
+      {
+        "concept": "Array traversal",
+        "evidence_refs": [
+          "E1"
+        ]
+      },
+      {
+        "concept": "Summation logic",
+        "evidence_refs": [
+          "E1"
+        ]
+      }
+    ],
+    "concepts_needing_practice": []
+  },
+  "student_view": {
+    "overall_summary": "You have completed Experiment 1 correctly. Your code prints the array elements and calculates the sum as required.",
+    "did_well": [
+      "Your code correctly iterates through the array and computes the sum.",
+      "Your report clearly shows the input, output, and a relevant observation."
+    ],
+    "improve": [
+      "Add comments to your code to explain what each part does.",
+      "Remove any system-generated text like 'Synthetic example' from your report."
+    ],
+    "next_steps": [
+      "Review how array size is calculated using sizeof in C.",
+      "Practice writing observations that explain the output, not just repeat it."
+    ],
+    "concepts_to_revise": [
+      {
+        "concept": "Array bounds",
+        "why": "To understand why accessing an index equal to the array size is invalid."
+      }
+    ],
+    "provisional_marks": {
+      "experiments": [
+        {
+          "title": "Array traversal",
+          "scores": {
+            "D1": 20,
+            "D2": 20,
+            "D3": 20,
+            "D4": 20,
+            "D5": 16
+          },
+          "total": 96.0,
+          "max_total": 100,
+          "comment": "Your provisional score is 96 out of 100."
+        }
+      ],
+      "dimension_labels": {
+        "D1": "Experiment completion",
+        "D2": "Correct implementation",
+        "D3": "Results and observations",
+        "D4": "Understanding and consistency",
+        "D5": "Organisation and presentation"
+      },
+      "notice": "These marks are provisional. Your faculty will confirm your marks after review and viva."
+    },
+    "experiments_to_finish": []
+  },
+  "schema_version": "1.0",
+  "status": "provisional",
+  "inputs_summary": {
+    "lab_profile": "data_structures_lab",
+    "submission_type": "source_files",
+    "units_received": 1,
+    "manual_provided": true,
+    "raw_code_provided": true,
+    "execution_verified": false,
+    "report_pages": 1,
+    "report_low_legibility_sections": []
+  },
+  "student": {
+    "id": "DEMO002",
+    "lab": "data_structures_lab",
+    "name": null,
+    "batch": null
+  },
+  "marks_summary": {
+    "experiments": [
+      {
+        "experiment_id": "Experiment 1",
+        "title": "Array traversal",
+        "completion": "complete",
+        "total": 96.0,
+        "max_total": 100
+      }
+    ],
+    "average_total": 96.0
+  }
+}

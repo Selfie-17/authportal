@@ -1,0 +1,88 @@
+"""Synthetic workstation tests. No portal, Ollama, or mail connections."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import requests
+
+from portal_agent import Job, Portal, Rejected
+
+TOKEN = "x" * 32
+CLAIM = dict(id="job-1", lease="samplelease", assignments=[{"workId": 7}])
+ARCHIVE = (Path(__file__).parent / "portal-fixture.zip").read_bytes()
+
+
+def reply(code=200, content=b"", length=None):
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.status_code = code
+    response.headers = {"Content-Length": str(len(content) if length is None else length)}
+    response.iter_content.return_value = [content]
+    response.json.return_value = CLAIM
+    return response
+
+
+class AgentTests(unittest.TestCase):
+    def setUp(self):
+        self.portal = Portal("https://example.invalid", TOKEN)
+        self.job = Job(self.portal, CLAIM)
+        mock = patch("requests.Session.post")
+        self.post = mock.start()
+        self.addCleanup(mock.stop)
+
+    def test_invalid_configuration(self):
+        for host in ["http://example.invalid", "https://name@host", "file:///tmp", "http://localhost.attacker.invalid"]:
+            with self.assertRaises(ValueError):
+                Portal(host, TOKEN)
+        with self.assertRaises(ValueError):
+            Portal("http://localhost:8080", "x")
+
+    def test_no_redirect_or_empty_claim(self):
+        self.post.side_effect = [reply(302), reply(204)]
+        with self.assertRaises(Rejected):
+            self.portal.claim()
+        self.assertIsNone(self.portal.claim())
+        self.assertFalse(self.post.call_args.kwargs["allow_redirects"])
+
+    def test_delivery(self):
+        self.post.side_effect = [reply(), reply(content=ARCHIVE), reply(204)]
+        job = Job(self.portal, self.portal.claim())
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "worker.py"
+            path.write_text("""import os, sys, json
+from pathlib import Path
+root = Path(sys.argv[1])
+assert 'RGUKT_WORKER_TOKEN' not in os.environ
+assert (root/'input.zip').is_file()
+assert json.loads((root/'config.json').read_text()) == {'assignments':[{'workId':7}]}
+(root/'result.json').write_text('{"results":[{"workId":7}], "irrelevant":42}')
+""")
+            with patch("portal_agent.WORKER", path), patch.dict("os.environ", RGUKT_WORKER_TOKEN=TOKEN):
+                self.assertTrue(job.run())
+        self.assertEqual(self.post.call_args.kwargs["json"], {"results": [{"workId":7}]})
+        self.assertEqual(self.post.call_args.kwargs["headers"]["X-Job-Lease"], "samplelease")
+        self.assertEqual(self.post.call_args.kwargs["headers"]["X-Worker-Token"], TOKEN)
+        self.assertTrue(self.post.call_args.args[0].endswith("/job-1/complete"))
+
+    def test_truncated_archive(self):
+        self.post.side_effect = [reply(content=ARCHIVE, length=len(ARCHIVE)+1), reply(204)]
+        self.assertFalse(self.job.run())
+        self.assertTrue(self.post.call_args.args[0].endswith("/job-1/fail"))
+
+    def test_ambiguous_completion(self):
+        self.post.side_effect = [requests.Timeout(), reply(409)]
+        with patch.object(self.job, "analyse", return_value={"results":[]}), patch.object(self.job.stop, "wait", return_value=False), patch.object(self.job,"heartbeat"):
+            self.assertFalse(self.job.run())
+        self.assertEqual([item.args[0].split("/")[-1] for item in self.post.call_args_list], ["complete", "complete"])
+
+    def test_expired_lease(self):
+        self.post.return_value = reply(409)
+        with patch.object(self.job.stop, "wait", return_value=False):
+            self.job.heartbeat()
+        self.assertFalse(self.job.active())
+
+
+if __name__=="__main__":
+    unittest.main()

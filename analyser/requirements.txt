@@ -1,0 +1,3 @@
+Pillow
+jsonschema>=4.18
+requests>=2.31

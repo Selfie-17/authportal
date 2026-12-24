@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/code_reader_schema/v1",
+  "title": "Stage 1 code reader output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "lab_profile",
+    "submission_type",
+    "units",
+    "groups",
+    "issues",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "submission_type": {
+      "enum": [
+        "source_files",
+        "notebook",
+        "mixed"
+      ]
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "unit_id",
+          "kind",
+          "description",
+          "defines",
+          "imports",
+          "saved_output",
+          "notes"
+        ],
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "description": "Filename, or 'cell <index>'."
+          },
+          "kind": {
+            "enum": [
+              "source_file",
+              "code_cell",
+              "markdown_cell"
+            ]
+          },
+          "execution_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "defines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Functions/classes defined."
+          },
+          "imports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "uses_from_earlier": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Variables or functions taken from earlier units."
+          },
+          "saved_output": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "present",
+              "summary"
+            ],
+            "properties": {
+              "present": {
+                "type": "boolean"
+              },
+              "summary": {
+                "type": "string",
+                "description": "Exact values as shown; empty if none."
+              },
+              "is_error": {
+                "type": "boolean",
+                "description": "Saved output is a traceback."
+              }
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "group_id",
+          "unit_ids",
+          "suggested_experiment_id",
+          "confidence",
+          "reason",
+          "methods"
+        ],
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "pattern": "^G[0-9]+$"
+          },
+          "unit_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "suggested_experiment_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Methods and parameters exactly as written."
+          }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issue_id",
+          "category",
+          "location",
+          "description",
+          "severity",
+          "basis"
+        ],
+        "properties": {
+          "issue_id": {
+            "type": "string",
+            "pattern": "^C[0-9]+$"
+          },
+          "category": {
+            "enum": [
+              "syntax",
+              "runtime_risk",
+              "logic",
+              "incomplete",
+              "output_mismatch",
+              "suspicious_content"
+            ]
+          },
+          "location": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file_or_cell"
+            ],
+            "properties": {
+              "file_or_cell": {
+                "type": "string",
+                "description": "Filename, or 'cell <index>'."
+              },
+              "line_start": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "line_end": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "minor",
+              "moderate",
+              "major"
+            ]
+          },
+          "basis": {
+            "enum": [
+              "verified",
+              "inferred"
+            ]
+          },
+          "inferred_from": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "basis": {
+              "const": "inferred"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "inferred_from"
+          ]
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lab_profile": {
+      "enum": [
+        "data_structures_lab",
+        "oop_java_lab",
+        "data_science_python_lab",
+        "web_technologies_lab",
+        "ann_lab",
+        "ads_python_lab",
+        "dbms_lab",
+        "python_for_data_science_lab"
+      ],
+      "description": "dbms_lab and python_for_data_science_lab are reserved until their syllabi arrive."
+    }
+  }
+}

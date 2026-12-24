@@ -1,0 +1,15 @@
+[Unit]
+Description=RGUKT private lab evaluation worker
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/Documents/authportal/analyser
+EnvironmentFile=%h/.config/rgukt/evaluator.env
+ExecStart=%h/Documents/authportal/analyser/.venv/bin/python portal_agent.py
+Restart=on-failure
+RestartSec=20
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
