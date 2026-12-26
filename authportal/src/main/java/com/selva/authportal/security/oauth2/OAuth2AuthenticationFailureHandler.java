@@ -6,6 +6,7 @@ import com.selva.authportal.util.LogSafe;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
@@ -28,11 +29,19 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
             "oauth_processing_error");
 
     private final List<String> configuredOrigins;
+    private final String publicBaseUrl;
 
+    public OAuth2AuthenticationFailureHandler(String frontendUrl) {
+        this(frontendUrl, "");
+    }
+
+    @Autowired
     public OAuth2AuthenticationFailureHandler(
-            @Value("${app.cors.allowed-origins:http://localhost:5173}") String frontendUrl
+            @Value("${app.cors.allowed-origins:http://localhost:5173}") String frontendUrl,
+            @Value("${app.public-base-url:}") String publicBaseUrl
     ) {
         this.configuredOrigins = OAuth2FrontendUrlResolver.parseOrigins(frontendUrl);
+        this.publicBaseUrl = publicBaseUrl;
     }
 
     @Override
@@ -45,7 +54,7 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
                 : exception.getClass().getSimpleName();
         log.warn("google_sign_in result=refused code={}", LogSafe.clean(code), OWN_CODES.contains(code) ? null : exception);
 
-        String frontendUrl = OAuth2FrontendUrlResolver.resolveFrontendUrl(request, configuredOrigins);
+        String frontendUrl = OAuth2FrontendUrlResolver.resolveFrontendUrl(request, configuredOrigins, publicBaseUrl);
         String targetUrl = UriComponentsBuilder.fromUriString(frontendUrl + "/login")
                 .queryParam("error", "oauth_failed")
                 .queryParam("message", message(exception))

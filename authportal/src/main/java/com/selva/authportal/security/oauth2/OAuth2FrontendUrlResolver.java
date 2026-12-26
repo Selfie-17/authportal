@@ -30,6 +30,41 @@ public final class OAuth2FrontendUrlResolver {
         return origins.isEmpty() ? List.of(DEFAULT_ORIGIN) : origins;
     }
 
+    public static String normalizeOrigin(String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        String trimmed = url.trim();
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(trimmed);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (scheme == null || host == null || host.isBlank()) {
+                return null;
+            }
+            if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) {
+                return null;
+            }
+            return trimmed;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    static String resolveFrontendUrl(HttpServletRequest request, List<String> configuredOrigins, String publicBaseUrl) {
+        String normalizedPublic = normalizeOrigin(publicBaseUrl);
+        if (normalizedPublic != null) {
+            return normalizedPublic;
+        }
+        return resolveFrontendUrl(request, configuredOrigins);
+    }
+
     static String resolveFrontendUrl(HttpServletRequest request, List<String> configuredOrigins) {
         if (configuredOrigins.size() == 1 || request == null) {
             return configuredOrigins.get(0);

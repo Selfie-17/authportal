@@ -4,6 +4,7 @@ import org.springframework.security.core.AuthenticationException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -26,15 +27,27 @@ import java.util.List;
 public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final List<String> configuredOrigins;
+    private final String publicBaseUrl;
     private final OAuth2ExchangeCodeStore exchangeCodeStore;
     private final CustomOAuth2UserService customOAuth2UserService;
 
     public OAuth2AuthenticationSuccessHandler(
+            String frontendUrl,
+            OAuth2ExchangeCodeStore exchangeCodeStore,
+            CustomOAuth2UserService customOAuth2UserService
+    ) {
+        this(frontendUrl, "", exchangeCodeStore, customOAuth2UserService);
+    }
+
+    @Autowired
+    public OAuth2AuthenticationSuccessHandler(
             @Value("${app.cors.allowed-origins:http://localhost:5173}") String frontendUrl,
+            @Value("${app.public-base-url:}") String publicBaseUrl,
             OAuth2ExchangeCodeStore exchangeCodeStore,
             CustomOAuth2UserService customOAuth2UserService
     ) {
         this.configuredOrigins = OAuth2FrontendUrlResolver.parseOrigins(frontendUrl);
+        this.publicBaseUrl = publicBaseUrl;
         this.exchangeCodeStore = exchangeCodeStore;
         this.customOAuth2UserService = customOAuth2UserService;
     }
@@ -45,7 +58,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
             HttpServletResponse response,
             Authentication authentication
     ) throws IOException {
-        String frontendUrl = OAuth2FrontendUrlResolver.resolveFrontendUrl(request, configuredOrigins);
+        String frontendUrl = OAuth2FrontendUrlResolver.resolveFrontendUrl(request, configuredOrigins, publicBaseUrl);
         String email;
         Object principal = authentication.getPrincipal();
 
