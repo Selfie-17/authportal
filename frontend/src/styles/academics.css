@@ -3635,10 +3635,14 @@
 /* ==============================================================================
    Redesigned Admin AI Evaluations Workspace (minimal mockup layout)
    ============================================================================== */
-.portal-container.academics.ai-eval-layout {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 1.5rem clamp(1rem, 3vw, 2rem) 5rem;
+.portal-container.academics.ai-eval-layout,
+.portal-layout:has(> .ai-eval-layout) .hamburger-top-content {
+  max-width: none;
+  padding-inline: clamp(0.75rem, 2.5vw, 3rem);
+}
+
+.ai-eval-layout > .academic-page-header {
+  display: none; /* The workspace supplies its own heading. */
 }
 
 .aie-shell {
@@ -4195,8 +4199,124 @@
   color: #64748b;
 }
 
-.aie-nowrap {
+/* Size the reports view against the available space inside the workspace. */
+.aie-jobs {
+  container: jobs / inline-size;
+}
+
+.aie-jobs .aie-table :is(th, td) {
+  padding-inline: clamp(0.4rem, 0.7cqi, 0.875rem);
   white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.aie-jobs .aie-table td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.aie-job-actions {
+  text-align: right;
+}
+
+.aie-job-actions button + button {
+  margin-inline-start: 0.4rem;
+}
+
+@container jobs (max-width: 70rem) {
+  .aie-jobs .aie-table,
+  .aie-jobs tbody {
+    display: block;
+  }
+
+  .aie-jobs thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .aie-jobs tbody tr {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1rem;
+    padding: 1rem 0;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .aie-jobs .aie-table tbody td {
+    padding: 0;
+    border: 0;
+  }
+
+  .aie-jobs td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.25rem;
+    color: #64748b;
+    font-size: 0.78rem;
+  }
+
+  .aie-jobs .aie-job-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+  }
+
+  .aie-jobs .aie-job-actions::before {
+    display: none;
+  }
+
+  .aie-job-actions button + button {
+    margin: 0;
+  }
+}
+
+@container jobs (58rem < width <= 70rem) {
+  .aie-job-created {
+    grid-column: span 2;
+  }
+}
+
+@container jobs (max-width: 58rem) {
+  .aie-jobs tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container jobs (max-width: 36rem) {
+  .aie-jobs tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: dense;
+  }
+
+  .aie-job-created {
+    grid-column: 1 / -1;
+  }
+}
+
+@container jobs (max-width: 17rem) {
+  .aie-jobs tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 36rem) {
+  .ai-eval-layout .aie-shell {
+    padding: 1rem;
+  }
+
+  .aie-header {
+    flex-wrap: wrap;
+  }
+
+  .aie-tabs {
+    gap: 1rem;
+  }
 }
 
 .aie-muted-sm {

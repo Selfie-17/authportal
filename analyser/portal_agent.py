@@ -1,5 +1,6 @@
 """Outbound RGUKT workstation agent. Set RGUKT_PORTAL_URL and RGUKT_WORKER_TOKEN."""
 import argparse
+from collections import Counter
 import json
 import os
 import re
@@ -109,11 +110,18 @@ class Job:
         self.download(folder / "input.zip")
         # Keep portal credentials out of OCR, Poppler and evaluator subprocesses.
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
-        with subprocess.Popen([sys.executable, str(WORKER), str(folder)],
-                              env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL) as child:
+        # Only forward the worker's dedicated log. Its other streams can contain
+        # student data or raw validation failures.
+        with (folder / "diagnostics.log").open("w+", encoding="utf-8") as events, subprocess.Popen(
+                [sys.executable, str(WORKER), str(folder)], env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+            def forward_events():
+                for event in events:
+                    print(event.rstrip(), flush=True)
+
             try:
                 while child.poll() is None and self.active():
+                    forward_events()
                     self.stop.wait(2)
             finally:
                 if child.poll() is None:
@@ -122,6 +130,7 @@ class Job:
                         child.wait(5)
                     except subprocess.TimeoutExpired:
                         child.kill()
+                forward_events()
             if child.returncode != 0:
                 raise ValueError("Worker failed")
         data = json.loads((folder / "result.json").read_text(encoding="utf-8"))
@@ -136,7 +145,8 @@ class Job:
             try:
                 with tempfile.TemporaryDirectory(prefix="rgukt-job-") as root:
                     payload = self.analyse(Path(root))
-            except Exception:
+            except Exception as exc:
+                print(f"Evaluation interrupted ({type(exc).__name__})", flush=True)
                 if self.active():
                     with self.post("fail"):
                         pass
@@ -148,12 +158,16 @@ class Job:
                     return False
                 try:
                     with self.post("complete", payload):
+                        counts = Counter(row.get("status") for row in payload["results"])
+                        print(f"Results delivered: drafts={counts['DRAFT']} skipped={counts['SKIPPED']} "
+                              f"failed={counts['FAILED']}", flush=True)
                         return True
                 except Rejected as exc:
+                    print(f"Completion rejected (HTTP {exc.status})", flush=True)
                     if exc.status < 500 and exc.status not in (408, 429):
                         return False
-                except requests.RequestException:
-                    pass
+                except requests.RequestException as exc:
+                    print(f"Completion request failed ({type(exc).__name__})", flush=True)
             return False
         finally:
             self.stop.set()
@@ -175,7 +189,8 @@ def main():
             if claim:
                 print("Processing evaluation", flush=True)
                 ok = Job(portal, claim).run()
-                print("Results delivered" if ok else "Job interrupted or rejected", flush=True)
+                if not ok:
+                    print("Job interrupted or rejected", flush=True)
                 if args.once:
                     return int(not ok)
             elif args.once:
@@ -183,8 +198,9 @@ def main():
             delay = 10
             if not claim:
                 time.sleep(delay)
-        except Exception:
-            print("Portal request failed. Check connectivity and worker configuration.", flush=True)
+        except Exception as exc:
+            reason = f"HTTP {exc.status}" if isinstance(exc, Rejected) else type(exc).__name__
+            print(f"Portal request failed ({reason}). Check connectivity and worker configuration.", flush=True)
             if args.once:
                 return 1
             time.sleep(delay)

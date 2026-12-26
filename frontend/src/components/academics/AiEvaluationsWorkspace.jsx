@@ -214,8 +214,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       ) : jobs.length === 0 ? (
         <div className="aie-empty-state">No evaluation jobs yet. Use the Evaluate tab to send student submissions.</div>
       ) : (
-        <div className="aie-table-scroll">
-          <table className="aie-table">
+        <div className="aie-jobs">
+          <table className="aie-table" aria-label="Evaluation jobs">
             <thead>
               <tr>
                 <th>Subject / Lab</th>
@@ -240,12 +240,12 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                 const tone = job.status === 'COMPLETED' ? 'good' : isActiveJob(job) ? 'info' : job.status === 'PARTIAL' ? 'warn' : 'bad';
                 return (
                   <tr key={job.id} className={isSelected ? 'aie-row-selected' : ''}>
-                    <td><strong>{meta ? meta.courseName : job.workIds.map((id) => `#${id}`).join(', ')}</strong></td>
-                    <td>{meta ? formatSectionLabel(meta.sectionName, meta.branch) : '—'}</td>
-                    <td>{meta ? `Week ${meta.weekNumber}` : '—'}</td>
-                    <td>{total || '—'}</td>
-                    <td>{job.reportCount}</td>
-                    <td>
+                    <td data-label="Subject / Lab"><strong>{meta ? meta.courseName : job.workIds.map((id) => `#${id}`).join(', ')}</strong></td>
+                    <td data-label="Section">{meta ? formatSectionLabel(meta.sectionName, meta.branch) : '—'}</td>
+                    <td data-label="Week">{meta ? `Week ${meta.weekNumber}` : '—'}</td>
+                    <td data-label="Students">{total || '—'}</td>
+                    <td data-label="Completed">{job.reportCount}</td>
+                    <td data-label="Progress">
                       <div className="aie-progress-wrap">
                         <div className="aie-progress-bar">
                           <div className={`aie-progress-fill ${tone}`} style={{ width: `${isActiveJob(job) ? 35 : pct}%` }} />
@@ -253,17 +253,16 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                         <span className="aie-progress-text">{isActiveJob(job) ? 'Running' : `${pct}%`}</span>
                       </div>
                     </td>
-                    <td><Status tone={tone}>{job.status}</Status></td>
-                    <td className="aie-nowrap">{istTime(new Date(job.createdAt))}</td>
-                    <td><span className="aie-muted-sm">{job.notification}</span></td>
-                    <td style={{ textAlign: 'right' }} className="aie-nowrap">
+                    <td data-label="Status"><Status tone={tone}>{job.status}</Status></td>
+                    <td data-label="Created" className="aie-job-created">{istTime(new Date(job.createdAt))}</td>
+                    <td data-label="Email"><span className="aie-muted-sm">{job.notification}</span></td>
+                    <td data-label="Actions" className="aie-job-actions">
                       {job.canRetry && (
                         <button
                           type="button"
                           className="aie-btn-ghost"
                           disabled={retryingId === job.id}
                           onClick={() => handleRetry(job.id)}
-                          style={{ marginRight: '0.4rem' }}
                         >
                           {retryingId === job.id ? 'Retrying…' : 'Retry failed'}
                         </button>

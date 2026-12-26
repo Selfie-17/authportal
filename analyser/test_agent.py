@@ -1,4 +1,5 @@
 """Synthetic workstation tests. No portal, Ollama, or mail connections."""
+import io
 import json
 import tempfile
 import unittest
@@ -57,11 +58,18 @@ root = Path(sys.argv[1])
 assert 'RGUKT_WORKER_TOKEN' not in os.environ
 assert (root/'input.zip').is_file()
 assert json.loads((root/'config.json').read_text()) == {'assignments':[{'workId':7}]}
-(root/'result.json').write_text('{"results":[{"workId":7}], "irrelevant":42}')
+print("private output", flush=True)
+print("private stderr", file=sys.stderr)
+(root/'diagnostics.log').write_text("row=1 status=FAILED")
+(root/'result.json').write_text('{"results":[{"workId":7,"status":"FAILED"}], "irrelevant":42}')
 """)
             with patch("portal_agent.WORKER", path), patch.dict("os.environ", RGUKT_WORKER_TOKEN=TOKEN):
-                self.assertTrue(job.run())
-        self.assertEqual(self.post.call_args.kwargs["json"], {"results": [{"workId":7}]})
+                with patch("sys.stdout", new_callable=io.StringIO) as output:
+                    self.assertTrue(job.run())
+                self.assertIn("row=1 status=FAILED", output.getvalue())
+                self.assertIn("drafts=0 skipped=0 failed=1", output.getvalue())
+                self.assertNotIn("private", output.getvalue())
+        self.assertEqual(self.post.call_args.kwargs["json"], {"results": [{"workId":7,"status":"FAILED"}]})
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Job-Lease"], "samplelease")
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Worker-Token"], TOKEN)
         self.assertTrue(self.post.call_args.args[0].endswith("/job-1/complete"))

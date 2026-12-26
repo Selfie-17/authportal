@@ -38,6 +38,10 @@ Only the initiating admin can view that job in the portal. If at least one repor
 
 ## Troubleshooting
 
+- On the workstation, run `journalctl --user -u rgukt-evaluator.service -f` to follow new jobs. Look for the stage, prompt size, validation rule and attempt number. Row numbers follow export order. The delivery summary counts drafts, skipped rows and failures separately. A successful delivery can contain zero drafts.
+- **Input too long** means the combined instructions and submission exceed the worker's 76,000-character guard. Larger prompts use a 32,768-token model context. The worker also rejects truncated responses. Split large assignments by experiment and retain the required evidence.
+- **Model output failed validation** means three attempts failed checks. Inspect the stage and rule in the workstation log. The worker omits raw validation messages because they can include student work.
+- After fixing a failure, use **Retry failed** on the original job to queue only failed submissions. Skipped submissions require separate review.
 - **Queued** means the workstation has yet to claim the job. Check the backend URL, shared secret and worker process.
 - **Partial** means some submissions were skipped or failed. Read the row messages before retrying.
 - If submissions changed before download, refresh the preview and start a new job. A stopped worker's lease expires after ten minutes. After three interrupted attempts, the next poll marks the job failed.
