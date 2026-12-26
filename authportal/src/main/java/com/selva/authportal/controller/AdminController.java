@@ -1,5 +1,7 @@
 package com.selva.authportal.controller;
 
+import com.selva.authportal.service.ZipDownload;
+import com.selva.authportal.service.AdminSubmissionService;
 import com.selva.authportal.dto.*;
 import com.selva.authportal.exception.ResourceNotFoundException;
 import com.selva.authportal.model.Role;
@@ -32,7 +34,11 @@ import java.util.List;
 public class AdminController {
 
     private final AdminService adminService;
+    private final com.selva.authportal.service.SubmissionService submissionService;
     private final UserRepository userRepository;
+    private final com.selva.authportal.service.AuditService auditService;
+    private final AdminSubmissionService adminSubmissions;
+    private final com.selva.authportal.service.StorageService storage;
 
     /**
      * Aggregates metrics and counts for the admin dashboard.
@@ -136,39 +142,56 @@ public class AdminController {
     }
 
     @GetMapping(value = "/submissions", params = "page")
-    public ResponseEntity<SubmissionPageResponse> listSubmissionsPage(
-            @RequestParam(value = "week", required = false) Integer week,
-            @RequestParam(value = "year", required = false) YearLevel year,
-            @RequestParam(value = "section", required = false) Integer section,
-            @RequestParam(value = "studentId", required = false) String studentId,
-            @RequestParam(value = "semester", required = false) Integer semester,
-            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
-            @RequestParam(value = "courseId", required = false) Long courseId,
+    public AdminSubmissionService.Page listSubmissionsPage(
+            AdminSubmissionService.Filter filter,
+            @RequestParam(value = "sort", defaultValue = "SUBMITTED") AdminSubmissionService.Sort sort,
+            @RequestParam(value = "ascending", defaultValue = "false") boolean ascending,
             @RequestParam("page") int page,
             @RequestParam(value = "size", defaultValue = "12") int size
     ) {
+        requirePage(page, size);
+        return adminSubmissions.page(filter, sort, ascending, page, size);
+    }
+
+    private static void requirePage(int page, int size) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("Invalid submission page or size. Page size must be between 1 and 100.");
+            throw new IllegalArgumentException("Invalid page or page size. Page size must be between 1 and 100.");
         }
-        SubmissionPageResponse response = (semester == null && sessionYear == null && courseId == null)
-                ? adminService.getSubmissionsPage(week, year, section, studentId, page, size)
-                : (courseId == null
-                        ? adminService.getSubmissionsPage(week, year, section, studentId, semester, sessionYear, page, size)
-                        : adminService.getSubmissionsPage(week, year, section, studentId, semester, sessionYear, courseId, page, size));
-        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/submissions/filters")
-    public ResponseEntity<java.util.Map<String, Object>> getSubmissionFilters() {
-        return ResponseEntity.ok(adminService.getSubmissionFilters());
+    public java.util.Map<String, Object> getSubmissionFilters() {
+        return adminSubmissions.filterOptions();
+    }
+
+    /** The files of every submission in the filtered list, not only of the page on screen. */
+    @GetMapping("/submissions/zip")
+    public ResponseEntity<org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody> downloadSubmissionsZip(
+            AdminSubmissionService.Filter filter) {
+        var items = adminSubmissions.zipItems(filter);
+        String name = "week-" + filter.week() + (filter.section() == null ? "" : "-sec-" + filter.section()) + ".zip";
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"" + name + "\"")
+                .header("Cache-Control", "no-store")
+                .header("X-Accel-Buffering", "no")
+                .contentType(org.springframework.http.MediaType.parseMediaType("application/zip"))
+                .body(output -> ZipDownload.write(output, storage, items, "No submitted files match the chosen filters.\n"));
+    }
+
+    @DeleteMapping("/submissions/lab/{id}")
+    public ApiResponse deleteLabSubmission(@PathVariable("id") long id) {
+        adminSubmissions.deleteLabSubmission(id);
+        return ApiResponse.builder().success(true).message("Submission deleted successfully.").build();
     }
 
     /**
      * Deletes a submission record and purges its stored files on disk.
      */
     @DeleteMapping("/submissions/{id}")
-    public ResponseEntity<ApiResponse> deleteSubmission(@PathVariable("id") Long id) {
-        adminService.deleteSubmission(id);
+    public ResponseEntity<ApiResponse> deleteSubmission(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.selva.authportal.security.CustomUserDetails principal,
+            @PathVariable("id") Long id) {
+        submissionService.deleteSubmission(principal.getUser(), id);
         return ResponseEntity.ok(ApiResponse.builder()
                 .success(true)
                 .message("Submission deleted successfully.")
@@ -178,7 +201,7 @@ public class AdminController {
     /**
      * Lists all teacher feedbacks with optional filters for student ID, week, teacher email, reviewed, and query.
      */
-    @GetMapping("/feedbacks")
+    @GetMapping(value = "/feedbacks", params = "!page")
     public ResponseEntity<List<TeacherFeedbackResponse>> listFeedbacks(
             @RequestParam(value = "studentId", required = false) String studentId,
             @RequestParam(value = "week", required = false) String week,
@@ -188,6 +211,20 @@ public class AdminController {
     ) {
         List<TeacherFeedbackResponse> feedbacks = adminService.getAllFeedbacks(studentId, week, teacherEmail, reviewed, query);
         return ResponseEntity.ok(feedbacks);
+    }
+
+    @GetMapping(value = "/feedbacks", params = "page")
+    public AdminService.FeedbackPage listFeedbacksPage(
+            @RequestParam(value = "studentId", required = false) String studentId,
+            @RequestParam(value = "week", required = false) String week,
+            @RequestParam(value = "teacherEmail", required = false) String teacherEmail,
+            @RequestParam(value = "reviewed", required = false) Boolean reviewed,
+            @RequestParam(value = "query", required = false) String query,
+            @RequestParam("page") int page,
+            @RequestParam(value = "size", defaultValue = "50") int size
+    ) {
+        requirePage(page, size);
+        return adminService.getFeedbacksPage(studentId, week, teacherEmail, reviewed, query, page, size);
     }
 
     /**
@@ -208,5 +245,18 @@ public class AdminController {
         }
         return userRepository.findByEmail(userDetails.getUsername())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userDetails.getUsername()));
+    }
+
+    /** Who changed what, newest first. */
+    @GetMapping("/audit-events")
+    public com.selva.authportal.service.AuditService.Page auditEvents(
+            com.selva.authportal.service.AuditService.Filter filter,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return auditService.list(filter, page, size);
+    }
+
+    @GetMapping("/audit-events/options")
+    public java.util.Map<String, Object> auditOptions() {
+        return auditService.options();
     }
 }

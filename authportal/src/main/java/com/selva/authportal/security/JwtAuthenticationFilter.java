@@ -1,5 +1,11 @@
 package com.selva.authportal.security;
 
+import org.springframework.transaction.TransactionException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataAccessException;
+import io.jsonwebtoken.JwtException;
+import com.selva.authportal.web.RequestContextFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,6 +32,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
+    private final SecurityErrorWriter errors;
 
     @Override
     protected void doFilterInternal(
@@ -55,10 +62,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     );
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
+                    if (userDetails instanceof CustomUserDetails details) {
+                        RequestContextFilter.actor(request, details.getUser().getRole().name(), details.getUser().getId());
+                    }
                 }
             }
-        } catch (Exception e) {
-            log.warn("Cannot set user authentication from JWT: {}", e.getMessage());
+        } catch (JwtException | IllegalArgumentException | UsernameNotFoundException e) {
+            // An expired or invalid token: continue signed out, so protected pages answer 401.
+            log.debug("Ignored session token: {}", e.getClass().getSimpleName());
+        } catch (DataAccessException | TransactionException e) {
+            // The session may well be valid, so do not make the browser throw it away.
+            log.error("session_check result=database_unavailable", e);
+            errors.write(response, HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
+                    "The service is temporarily unavailable. Please try again in a moment.");
+            return;
         }
 
         filterChain.doFilter(request, response);

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.dto.*;
+import com.selva.authportal.exception.ConflictException;
 import com.selva.authportal.exception.ResourceNotFoundException;
 import com.selva.authportal.model.FileType;
 import com.selva.authportal.model.Role;
@@ -22,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -34,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Service managing Teacher Evaluations and Human Teacher Feedback.
@@ -63,6 +66,18 @@ public class EvaluationService {
 
     @Autowired(required = false)
     private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private TeacherAccessService access;
+
+    @Autowired(required = false)
+    private EmailRecipients emailRecipients;
+
+    @Autowired(required = false)
+    private AuditService audit;
+
+    @Autowired(required = false)
+    private OfficialMarks officialMarks;
 
     // Regex for parsing week identifier e.g. "week-01", "week-2", "Week 5", "week_10", "1"
     private static final Pattern WEEK_NUMBER_PATTERN = Pattern.compile("(?i)(?:week[_-]?0*(\\d+)|\\b(\\d+)\\b)");
@@ -101,45 +116,29 @@ public class EvaluationService {
         return new WeekInfo(trimmed, 999);
     }
 
-    /**
-     * Uploads and parses evaluation JSON from a MultipartFile.
-     */
-    @Transactional
-    public EvaluationUploadResponse processJsonUpload(MultipartFile file) throws IOException {
-        return processJsonUpload(file, null, null);
-    }
-
-    /**
-     * Uploads and parses evaluation JSON from a MultipartFile with optional forced provider.
-     */
-    @Transactional
-    public EvaluationUploadResponse processJsonUpload(MultipartFile file, String forcedProvider) throws IOException {
-        return processJsonUpload(file, forcedProvider, null);
-    }
-
-    /**
-     * Uploads and parses evaluation JSON from a MultipartFile with optional forced provider and semester.
-     */
-    @Transactional
-    public EvaluationUploadResponse processJsonUpload(MultipartFile file, String forcedProvider, Integer semester) throws IOException {
+    /** Imports an evaluation file. Nothing is saved unless every entry is valid. */
+    @Transactional(isolation = Isolation.READ_COMMITTED) // sees marks that were saved while it waited
+    public EvaluationUploadResponse processJsonUpload(MultipartFile file, String provider, Integer semester,
+                                                      Integer sessionYear, Long courseId) throws IOException {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded JSON file is empty.");
         }
-        String jsonContent = new String(file.getBytes(), StandardCharsets.UTF_8);
-        return processJsonString(jsonContent, forcedProvider, semester);
+        return processJsonString(new String(file.getBytes(), StandardCharsets.UTF_8), provider, semester, sessionYear, courseId);
     }
 
-    /**
-     * Uploads and parses evaluation JSON from a raw JSON string.
-     */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED) // sees marks that were saved while it waited
     public EvaluationUploadResponse processJsonString(String jsonContent) throws IOException {
         return processJsonString(jsonContent, null, null);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED) // sees marks that were saved while it waited
     public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider) throws IOException {
         return processJsonString(jsonContent, forcedProvider, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED) // sees marks that were saved while it waited
+    public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider, Integer semester) throws IOException {
+        return processJsonString(jsonContent, forcedProvider, semester != null ? semester : AcademicScope.currentSemester(), null, null);
     }
 
     private record StudentEvaluationInput(String studentId, JsonNode node) {}
@@ -147,16 +146,22 @@ public class EvaluationService {
     private record StudentCohort(String branch, String year, String section) {}
 
     /**
-     * Uploads and parses evaluation JSON with optional forced provider and semester.
+     * Imports evaluation JSON for one term. Subject, session and semester come from the request or the file.
      * Supports both Schema 2.0 (Gemini, Ollama object dictionaries) and Schema 1.0 (arrays).
      */
-    @Transactional
-    public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider, Integer semester) throws IOException {
-        JsonNode root = objectMapper.readTree(jsonContent);
+    @Transactional(isolation = Isolation.READ_COMMITTED) // sees marks that were saved while it waited
+    public EvaluationUploadResponse processJsonString(String jsonContent, String forcedProvider, Integer semester,
+                                                      Integer sessionYear, Long courseId) throws IOException {
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(jsonContent);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException("The file is not valid JSON.");
+        }
+        if (root == null) throw new IllegalArgumentException("Uploaded JSON file is empty.");
         List<StudentEvaluationInput> studentInputs = new ArrayList<>();
         String rootWeek = null;
         String rootSection = null;
-        Integer rootSemester = semester != null ? resolveSemester(semester) : null;
         String rootProvider = (forcedProvider != null && !forcedProvider.trim().isEmpty())
                 ? forcedProvider.trim().toLowerCase()
                 : null;
@@ -167,10 +172,6 @@ public class EvaluationService {
 
             if (root.hasNonNull("section_id")) rootSection = root.get("section_id").asText();
             else if (root.hasNonNull("section")) rootSection = root.get("section").asText();
-
-            if (rootSemester == null && root.hasNonNull("semester")) {
-                rootSemester = resolveSemester(root.get("semester").asInt());
-            }
 
             if (rootProvider == null && root.hasNonNull("provider")) {
                 rootProvider = root.get("provider").asText().trim().toLowerCase();
@@ -206,104 +207,249 @@ public class EvaluationService {
             throw new IllegalArgumentException("No student evaluations found in the provided JSON.");
         }
 
-        Set<String> processedWeeks = new LinkedHashSet<>();
-        int count = 0;
+        List<String> problems = new ArrayList<>();
+        Map<String, StudentEvaluation> incoming = new LinkedHashMap<>();
+        Map<String, Set<Long>> subjects = new HashMap<>();
+        Integer usedSemester = null;
+        Integer usedSession = null;
+        int position = 0;
 
         for (StudentEvaluationInput input : studentInputs) {
-            String studentId = input.studentId();
+            position++;
             JsonNode sNode = input.node();
+            String studentId = input.studentId() == null ? "" : input.studentId().trim().toUpperCase(Locale.ROOT);
+            String label = studentId.isEmpty() ? "Entry " + position : studentId;
+            try {
+                if (!studentId.matches("[A-Z]\\d{6}")) throw new IllegalArgumentException("the student ID is missing or invalid");
+                if (sNode == null || !sNode.isObject()) throw new IllegalArgumentException("there is no evaluation");
 
-            if (studentId == null && sNode.hasNonNull("student_id")) {
-                studentId = sNode.get("student_id").asText();
+                String provider = rootProvider != null ? rootProvider
+                        : sNode.hasNonNull("provider") ? sNode.get("provider").asText().trim().toLowerCase(Locale.ROOT) : "gemini";
+                if (!provider.matches("[a-z0-9._-]{1,32}")) throw new IllegalArgumentException("the AI provider name is invalid");
+
+                String rawWeek = text(sNode, "week_id", "week");
+                WeekInfo week = normalizeWeek(rawWeek != null ? rawWeek : rootWeek);
+                if ((rawWeek == null && rootWeek == null) || week.weekNumber() < 1 || week.weekNumber() > 52) {
+                    throw new IllegalArgumentException("the week is missing or invalid");
+                }
+
+                Integer itemSemester = agreed("semester", semester, sNode, root);
+                if (itemSemester == null) throw new IllegalArgumentException("the semester is missing");
+                resolveSemester(itemSemester);
+                Integer itemSession = agreed("session_year", sessionYear, sNode, root);
+                if (itemSession == null) itemSession = AcademicScope.latestSessionYear(itemSemester);
+                if (itemSession < 2000 || itemSession > 2100) throw new IllegalArgumentException("the academic year is invalid");
+                Integer fileCourse = agreed("course_id", courseId == null ? null : Math.toIntExact(courseId), sNode, root);
+                usedSemester = itemSemester;
+                usedSession = itemSession;
+
+                Long subject = resolveSubject(studentId, itemSession, itemSemester,
+                        fileCourse == null ? null : fileCourse.longValue(), subjects);
+                ParsedScores scores = parseScores(sNode);
+                requireValidScore(scores.finalScore());
+
+                String section = text(sNode, "section_id", "section");
+                StudentEvaluation evaluation = StudentEvaluation.builder()
+                        .studentId(studentId).week(week.displayName()).weekNumber(week.weekNumber())
+                        .provider(provider).semester(itemSemester).sessionYear(itemSession).courseId(subject)
+                        .sectionId(section != null ? section : rootSection)
+                        .modelName(text(sNode, "model_name")).grade(text(sNode, "grade")).status(text(sNode, "status"))
+                        .objectiveScore(scores.objectiveScore())
+                        .problemUnderstandingScore(scores.problemUnderstandingScore())
+                        .logicScore(scores.logicScore()).variablesScore(scores.variablesScore())
+                        .observationScore(scores.observationScore()).totalScore(scores.totalScore())
+                        .finalScore(scores.finalScore()).assessment(scores.assessment()).rawJson(sNode.toString())
+                        .build();
+                if (incoming.putIfAbsent(identity(evaluation), evaluation) != null) {
+                    throw new IllegalArgumentException("the same evaluation appears more than once in the file");
+                }
+            } catch (IllegalArgumentException | ArithmeticException e) {
+                problems.add(label + ": " + e.getMessage());
             }
-            if (studentId == null || studentId.trim().isEmpty()) {
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException("Nothing was imported. " + problems.size() + " of " + studentInputs.size()
+                    + " entries have problems: " + String.join("; ", problems.subList(0, Math.min(5, problems.size())))
+                    + (problems.size() > 5 ? "; and more." : "."));
+        }
+        return saveImport(incoming, rootProvider, usedSemester, usedSession, subjects);
+    }
+
+    private EvaluationUploadResponse saveImport(Map<String, StudentEvaluation> incoming, String provider, int semester, int sessionYear,
+                                                Map<String, Set<Long>> subjects) {
+        Set<String> students = new HashSet<>();
+        Set<String> weeks = new LinkedHashSet<>();
+        Set<Integer> semesters = new HashSet<>();
+        incoming.values().forEach(e -> {
+            students.add(e.getStudentId());
+            weeks.add(e.getWeek());
+            semesters.add(e.getSemester());
+        });
+        // A teacher who is saving marks or feedback finishes first; the import then sees and keeps them.
+        evaluationRepository.lockReports(students, weeks);
+        Map<String, StudentEvaluation> existing = new HashMap<>();
+        for (Integer term : semesters) {
+            evaluationRepository.findByStudentIdInAndWeekInAndSemester(students, weeks, term)
+                    // A row with a stored session wins over an older row whose session is only inferred.
+                    .forEach(e -> existing.merge(identity(e), e, (a, b) -> a.getSessionYear() != null ? a : b));
+        }
+        Set<String> reviewed = feedbackRepository.findByStudentIdIn(students).stream().filter(TeacherFeedback::isReviewed)
+                .map(fb -> feedbackKey(fb.getStudentId(), fb.getWeek(), fb.getSemester(), fb.effectiveSessionYear(), fb.getCourseId()))
+                .collect(Collectors.toSet());
+
+        List<StudentEvaluation> toSave = new ArrayList<>();
+        Set<String> kept = new TreeSet<>();
+        Set<String> conflicting = new TreeSet<>();
+        Map<String, Set<Long>> labs = new HashMap<>();
+        if (officialMarks != null) {
+            incoming.values().stream().map(e -> List.of(e.getSessionYear(), e.getSemester())).distinct().forEach(term ->
+                    officialMarks.labMarks(term.get(0), term.get(1), null, null, null).forEach(m -> labs.computeIfAbsent(
+                            feedbackKey(m.studentId(), m.week(), m.semester(), m.sessionYear(), null), k -> new HashSet<>()).add(m.courseId())));
+        }
+        Set<Long> matched = new HashSet<>();
+        for (var entry : incoming.entrySet()) {
+            StudentEvaluation next = entry.getValue();
+            Set<Long> graded = labs.get(feedbackKey(next.getStudentId(), next.getWeek(), next.getSemester(), next.getSessionYear(), null));
+            if (graded != null && graded.contains(certainSubject(next, subjects))) {
+                conflicting.add(next.getStudentId());
                 continue;
             }
-            studentId = studentId.trim().toUpperCase();
-
-            // Determine provider: forced provider -> root provider -> student node provider -> default "gemini"
-            String itemProvider = rootProvider;
-            if (itemProvider == null && sNode.hasNonNull("provider")) {
-                itemProvider = sNode.get("provider").asText().trim().toLowerCase();
+            StudentEvaluation current = existing.get(entry.getKey());
+            if (current == null) current = sameWorkOtherSubjectForm(next, existing, subjects);
+            if (current != null) {
+                if (current.getId() != null && !matched.add(current.getId())) {
+                    throw new IllegalArgumentException("Nothing was imported. The same evaluation of " + next.getStudentId()
+                            + " appears more than once in the file, with and without a subject.");
+                }
+                // The stored subject stays, so the report keeps its feedback, emails and address.
+                next.setCourseId(current.getCourseId());
             }
-            if (itemProvider == null || itemProvider.isEmpty()) {
-                itemProvider = "gemini";
+            if (current == null) {
+                toSave.add(next);
+            } else if (current.getScoreEditedAt() != null || reviewed.contains(feedbackKey(next.getStudentId(), next.getWeek(),
+                    next.getSemester(), next.getSessionYear(), next.getCourseId()))) {
+                kept.add(next.getStudentId());
+            } else {
+                next.setId(current.getId());
+                next.setCreatedAt(current.getCreatedAt());
+                toSave.add(next);
             }
-
-            String rawWeek = null;
-            if (sNode.hasNonNull("week_id")) rawWeek = sNode.get("week_id").asText();
-            else if (sNode.hasNonNull("week")) rawWeek = sNode.get("week").asText();
-            else rawWeek = rootWeek;
-
-            WeekInfo weekInfo = normalizeWeek(rawWeek);
-            processedWeeks.add(weekInfo.displayName());
-
-            String sectionId = null;
-            if (sNode.hasNonNull("section_id")) sectionId = sNode.get("section_id").asText();
-            else if (sNode.hasNonNull("section")) sectionId = sNode.get("section").asText();
-            else sectionId = rootSection;
-
-            String modelName = sNode.hasNonNull("model_name") ? sNode.get("model_name").asText() : null;
-            String grade = sNode.hasNonNull("grade") ? sNode.get("grade").asText() : null;
-            String status = sNode.hasNonNull("status") ? sNode.get("status").asText() : null;
-
-            // Extract scores and assessment
-            ParsedScores scores = parseScores(sNode);
-
-            final String studentIdToSave = studentId;
-            final String weekToSave = weekInfo.displayName();
-            final String providerToSave = itemProvider;
-            final int semesterToSave = semester != null
-                    ? rootSemester
-                    : (sNode.hasNonNull("semester")
-                        ? resolveSemester(sNode.get("semester").asInt())
-                        : (rootSemester != null ? rootSemester : AcademicScope.currentSemester()));
-
-            // Multi-provider & semester uniqueness: (student_id, week, provider, semester)
-            Optional<StudentEvaluation> existingOpt = evaluationRepository.findByStudentIdAndWeekAndProviderAndSemester(
-                    studentIdToSave, weekToSave, providerToSave, semesterToSave
-            );
-
-            StudentEvaluation evaluation = existingOpt.orElseGet(() -> StudentEvaluation.builder()
-                    .studentId(studentIdToSave)
-                    .week(weekToSave)
-                    .provider(providerToSave)
-                    .semester(semesterToSave)
-                    .build()
-            );
-
-            evaluation.setWeekNumber(weekInfo.weekNumber());
-            evaluation.setSemester(semesterToSave);
-            evaluation.setSectionId(sectionId);
-            evaluation.setProvider(providerToSave);
-            evaluation.setModelName(modelName);
-            evaluation.setGrade(grade);
-            evaluation.setStatus(status);
-            evaluation.setObjectiveScore(scores.objectiveScore());
-            evaluation.setProblemUnderstandingScore(scores.problemUnderstandingScore());
-            evaluation.setLogicScore(scores.logicScore());
-            evaluation.setVariablesScore(scores.variablesScore());
-            evaluation.setObservationScore(scores.observationScore());
-            evaluation.setTotalScore(scores.totalScore());
-            evaluation.setFinalScore(scores.finalScore());
-            evaluation.setAssessment(scores.assessment());
-            evaluation.setRawJson(sNode.toString());
-
-            evaluationRepository.save(evaluation);
-            count++;
         }
-
-        int responseSemester = rootSemester != null ? rootSemester : AcademicScope.currentSemester();
-        log.info("Processed {} student evaluations for provider '{}' (semester {}) across weeks: {}",
-                count, rootProvider, responseSemester, processedWeeks);
+        evaluationRepository.saveAll(toSave);
+        if (audit != null) {
+            audit.done("MARKS_IMPORTED", "EVALUATIONS", null, "session " + sessionYear + ", semester " + semester + ", "
+                    + String.join(", ", weeks) + ": " + toSave.size() + " saved, " + (incoming.size() - toSave.size()) + " not changed, "
+                    + conflicting.size() + " students with lab marks");
+        }
+        log.info("Imported evaluations saved={} kept={} semester={} sessionYear={} weeks={}",
+                toSave.size(), incoming.size() - toSave.size(), semester, sessionYear, weeks);
 
         return EvaluationUploadResponse.builder()
                 .success(true)
-                .message("Successfully processed " + count + " " + (rootProvider != null ? rootProvider.toUpperCase() : "AI") + " evaluations (Semester " + responseSemester + ").")
-                .processedCount(count)
-                .semester(responseSemester)
-                .weeks(new ArrayList<>(processedWeeks))
+                .message("Successfully processed " + toSave.size() + " " + (provider != null ? provider.toUpperCase(Locale.ROOT) : "AI")
+                        + " evaluations (Semester " + semester + ")."
+                        + (kept.isEmpty() ? "" : " Kept the marks of " + kept.size()
+                        + " student(s) unchanged because a teacher already reviewed or changed them.")
+                        + (conflicting.isEmpty() ? "" : " Left out " + conflicting.size() + " student(s) because their lab submission"
+                        + " already has marks for this subject and week: " + String.join(", ", conflicting.stream().limit(5).toList())
+                        + (conflicting.size() > 5 ? " and more." : ".")))
+                .processedCount(toSave.size())
+                .semester(semester)
+                .sessionYear(sessionYear)
+                .weeks(new ArrayList<>(weeks))
+                .keptStudents(new ArrayList<>(kept))
+                .conflictingStudents(new ArrayList<>(conflicting))
                 .build();
+    }
+
+    /**
+     * The stored record of the same report when only one of the two names the subject. That is certain only for
+     * a student with a single subject that term.
+     */
+    private StudentEvaluation sameWorkOtherSubjectForm(StudentEvaluation next, Map<String, StudentEvaluation> existing,
+                                                       Map<String, Set<Long>> cache) {
+        Set<Long> taken = subjectsOf(next.getStudentId(), next.getSessionYear(), next.getSemester(), cache);
+        if (taken.size() != 1) return null;
+        Long only = taken.iterator().next();
+        if (next.getCourseId() == null) return existing.get(identity(next, only));
+        return only.equals(next.getCourseId()) ? existing.get(identity(next, null)) : null;
+    }
+
+    /** The named subject, or the only one the student has that term. */
+    private Long certainSubject(StudentEvaluation e, Map<String, Set<Long>> cache) {
+        if (e.getCourseId() != null) return e.getCourseId();
+        Set<Long> taken = subjectsOf(e.getStudentId(), e.getSessionYear(), e.getSemester(), cache);
+        return taken.size() == 1 ? taken.iterator().next() : null;
+    }
+
+    private static String identity(StudentEvaluation e) {
+        return identity(e, e.getCourseId());
+    }
+
+    private static String identity(StudentEvaluation e, Long courseId) {
+        return feedbackKey(e.getStudentId(), e.getWeek(), e.getSemester(), e.effectiveSessionYear(), courseId)
+                + "::" + (e.getProvider() == null ? "" : e.getProvider().toLowerCase(Locale.ROOT));
+    }
+
+    private static String feedbackKey(String studentId, String week, Integer semester, int sessionYear, Long courseId) {
+        return studentId.trim().toUpperCase(Locale.ROOT) + "::" + week + "::" + semester + "::" + sessionYear + "::" + courseId;
+    }
+
+    private static String text(JsonNode node, String... names) {
+        for (String name : names) {
+            if (node.hasNonNull(name) && !node.get(name).asText().isBlank()) return node.get(name).asText().trim();
+        }
+        return null;
+    }
+
+    /** A value may be chosen on the page or written in the file, but the two must not disagree. */
+    private static Integer agreed(String field, Integer chosen, JsonNode item, JsonNode root) {
+        String written = text(item, field);
+        if (written == null && root.isObject()) written = text(root, field);
+        if (written == null) return chosen;
+        int value;
+        try {
+            value = Integer.parseInt(written);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(field + " is not a number");
+        }
+        if (chosen != null && chosen != value) {
+            throw new IllegalArgumentException("the file says " + field + " " + value + " but " + chosen + " was chosen");
+        }
+        return value;
+    }
+
+    /** Uses the given subject, or the student's only subject that term. Never guesses between several. */
+    private Long resolveSubject(String studentId, int sessionYear, int semester, Long courseId, Map<String, Set<Long>> cache) {
+        if (access == null) return courseId;
+        if (courseId == null && semester == 1) return null;
+        Set<Long> enrolled = subjectsOf(studentId, sessionYear, semester, cache);
+        if (courseId != null) {
+            if (!enrolled.contains(courseId)) throw new IllegalArgumentException("the student does not take this subject in that term");
+            return courseId;
+        }
+        if (enrolled.size() > 1) {
+            throw new IllegalArgumentException("the subject is missing (add course_id; the student has several subjects)");
+        }
+        return enrolled.isEmpty() ? null : enrolled.iterator().next();
+    }
+
+    private Set<Long> subjectsOf(String studentId, int sessionYear, int semester, Map<String, Set<Long>> cache) {
+        if (access == null) return Set.of();
+        String term = sessionYear + "/" + semester + "/";
+        if (!cache.containsKey(term)) {
+            cache.put(term, Set.of());
+            access.enrolledSubjects(sessionYear, semester, null).forEach((student, courses) -> cache.put(term + student, courses));
+        }
+        return cache.getOrDefault(term + studentId, Set.of());
+    }
+
+    private static void requireValidScore(String finalScore) {
+        Matcher m = Pattern.compile("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:/\\s*(\\d+(?:\\.\\d+)?))?").matcher(finalScore == null ? "" : finalScore);
+        if (!m.find()) return; // "N/A": evaluated without a mark
+        double max = m.group(2) == null ? 10 : Double.parseDouble(m.group(2));
+        double score = Double.parseDouble(m.group(1));
+        if (score < 0 || score > max) throw new IllegalArgumentException("the final score is outside 0 to " + max);
     }
 
     /**
@@ -485,7 +631,7 @@ public class EvaluationService {
         List<Integer> assignedSemesters = isTeacher ? findAssignedSemesters(actor.getId()) : List.of();
         List<Integer> assignedSessionYears = isTeacher ? findAssignedSessionYears(actor.getId()) : List.of();
 
-        int selectedSessionYear;
+        final int selectedSessionYear;
         if (requestedSessionYear != null) {
             if (requestedSessionYear < 2000 || requestedSessionYear > 2100) {
                 throw new IllegalArgumentException("Invalid academic session year: " + requestedSessionYear);
@@ -523,13 +669,13 @@ public class EvaluationService {
         sessionYearOptions.add(currentSessionYear);
         sessionYearOptions.add(selectedSessionYear);
         assignedSessionYears.stream().filter(Objects::nonNull).forEach(sessionYearOptions::add);
-        findAllAcademicSessionYears().stream().filter(Objects::nonNull).forEach(sessionYearOptions::add);
+        findSessionYears().stream().filter(Objects::nonNull).forEach(sessionYearOptions::add);
 
-        boolean teacherScoped = isTeacher && selectedSem == 2;
+        boolean teacherScoped = isTeacher;
         boolean adminAllEnrolledSem2 = isAdmin && selectedSem == 2;
         List<TeacherEvaluationGridResponse.SubjectOption> availableSubjects =
                 findAvailableSubjects(actor, selectedSessionYear, selectedSem);
-        Long selectedCourseId = requestedCourseId;
+        final Long selectedCourseId = requestedCourseId;
         if (selectedCourseId != null) {
             if (isTeacher) {
                 assertTeacherCanAccessCourse(actor.getId(), selectedCourseId, selectedSessionYear, selectedSem);
@@ -557,48 +703,47 @@ public class EvaluationService {
             }
         }
 
-        List<StudentEvaluationRepository.EvaluationSummaryProjection> allSummaries =
-                (!teacherScoped || !allowedStudentIds.isEmpty())
-                        ? evaluationRepository.findAllGridSummariesBySemester(selectedSem)
-                        : List.of();
-        List<TeacherFeedback> allFeedbacks =
-                (!teacherScoped || !allowedStudentIds.isEmpty())
-                        ? (selectedCourseId != null
-                                ? feedbackRepository.findBySemesterAndCourseId(selectedSem, selectedCourseId)
-                                : feedbackRepository.findBySemester(selectedSem))
-                        : List.of();
-
-        if (selectedCourseId != null) {
-            final Long targetCourseId = selectedCourseId;
-            allSummaries = allSummaries.stream()
-                    .filter(s -> targetCourseId.equals(s.getCourseId()))
-                    .toList();
+        boolean limited = teacherScoped || (adminAllEnrolledSem2 && selectedCourseId != null);
+        List<StudentEvaluationRepository.EvaluationSummary> allSummaries = List.of();
+        List<TeacherFeedback> allFeedbacks = List.of();
+        List<OfficialMarks.LabMark> labMarks = List.of();
+        if (!limited || !allowedStudentIds.isEmpty()) {
+            Map<String, Set<Long>> taught = teacherScoped
+                    ? access.students(actor.getId(), selectedSessionYear, selectedSem, null) : null;
+            Map<String, Set<Long>> subjects = selectedCourseId != null && access != null
+                    ? access.enrolledSubjects(selectedSessionYear, selectedSem, null) : Map.of();
+            Set<String> allowed = allowedStudentIds;
+            RecordFilter visible = (studentId, session, course) -> {
+                if (studentId == null || session != selectedSessionYear) return false;
+                if (limited && !allowed.contains(studentId.trim().toUpperCase(Locale.ROOT))) return false;
+                if (taught != null && !isTaught(taught, studentId, course)) return false;
+                return selectedCourseId == null || belongsTo(selectedCourseId, course, subjects.get(studentId.trim()));
+            };
+            // Stored IDs are trimmed and in capitals. Very long lists are read as a whole, which is faster for them.
+            boolean few = limited && allowed.size() <= 1000;
+            allSummaries = (few ? evaluationRepository.findGridSummariesOfStudents(selectedSem, allowed)
+                    : evaluationRepository.findAllGridSummariesBySemester(selectedSem)).stream()
+                    .filter(s -> visible.test(s.getStudentId(), sessionOf(s), s.getCourseId())).toList();
+            allFeedbacks = (few ? feedbackRepository.findBySemesterAndStudentIdIn(selectedSem, allowed)
+                    : feedbackRepository.findBySemester(selectedSem)).stream()
+                    .filter(fb -> visible.test(fb.getStudentId(), fb.effectiveSessionYear(), fb.getCourseId())).toList();
+            if (officialMarks != null) {
+                labMarks = officialMarks.labMarks(selectedSessionYear, selectedSem, selectedCourseId, null, null).stream()
+                        .filter(m -> visible.test(m.studentId(), m.sessionYear(), m.courseId())).toList();
+            }
         }
 
-        if ((teacherScoped || (adminAllEnrolledSem2 && selectedCourseId != null)) && !allowedStudentIds.isEmpty()) {
-            Set<String> finalAllowed = allowedStudentIds;
-            allSummaries = allSummaries.stream()
-                    .filter(s -> s.getStudentId() != null && finalAllowed.contains(s.getStudentId().trim().toUpperCase(Locale.ROOT)))
-                    .toList();
-            allFeedbacks = allFeedbacks.stream()
-                    .filter(fb -> fb.getStudentId() != null && finalAllowed.contains(fb.getStudentId().trim().toUpperCase(Locale.ROOT)))
-                    .toList();
-        } else if (adminAllEnrolledSem2 && selectedCourseId != null) {
-            allSummaries = List.of();
-            allFeedbacks = List.of();
-        }
-
-        // Map feedback by key "studentId::week"
         Map<String, TeacherFeedback> feedbackMap = allFeedbacks.stream()
                 .collect(Collectors.toMap(
-                        fb -> fb.getStudentId() + "::" + fb.getWeek(),
+                        fb -> cellKey(fb.getStudentId(), fb.getWeek(), fb.getCourseId()),
                         fb -> fb,
-                        (existing, replacement) -> replacement
+                        (existing, replacement) -> existing.getSessionYear() != null ? existing : replacement
                 ));
 
         // Distinct weeks sorted by weekNumber ASC then week ASC
-        List<String> sortedWeeks = allSummaries.stream()
-                .map(e -> new WeekInfo(e.getWeek(), e.getWeekNumber() != null ? e.getWeekNumber() : 1))
+        List<String> sortedWeeks = Stream.concat(allSummaries.stream()
+                        .map(e -> new WeekInfo(e.getWeek(), e.getWeekNumber() != null ? e.getWeekNumber() : 1)),
+                        labMarks.stream().map(m -> new WeekInfo(m.week(), m.weekNumber())))
                 .distinct()
                 .sorted(Comparator.comparingInt(WeekInfo::weekNumber).thenComparing(WeekInfo::displayName))
                 .map(WeekInfo::displayName)
@@ -617,7 +762,7 @@ public class EvaluationService {
                 }
             }
         } catch (Exception e) {
-            log.warn("Could not pre-load users for evaluation grid: {}", e.getMessage());
+            log.warn("evaluation_grid users=not_loaded error_type={}", e.getClass().getSimpleName());
         }
 
         if (jdbc != null) {
@@ -648,23 +793,24 @@ public class EvaluationService {
                         true
                 ));
             } catch (Exception e) {
-                log.debug("Academic roster/enrollment lookup skipped for evaluation grid: {}", e.getMessage());
+                log.warn("evaluation_grid roster=not_loaded error_type={}", e.getClass().getSimpleName());
             }
         }
 
-        // Multi-provider grouping: studentId -> week -> Map<provider, EvaluationSummaryProjection>
-        Map<String, Map<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>>> studentWeekProviderMap = new LinkedHashMap<>();
-
-        for (StudentEvaluationRepository.EvaluationSummaryProjection summary : allSummaries) {
-            String studentId = summary.getStudentId().trim().toUpperCase(Locale.ROOT);
-            String week = summary.getWeek();
-            String provider = (summary.getProvider() != null) ? summary.getProvider().toLowerCase() : "gemini";
-
-            studentWeekProviderMap
-                    .computeIfAbsent(studentId, k -> new LinkedHashMap<>())
-                    .computeIfAbsent(week, k -> new LinkedHashMap<>())
-                    .put(provider, summary);
+        // studentId -> week -> subject (0 when none is recorded, shown first) -> AI model -> marks
+        Map<String, Map<String, TreeMap<Long, Map<String, StudentEvaluationRepository.EvaluationSummary>>>> studentWeeks = new LinkedHashMap<>();
+        for (StudentEvaluationRepository.EvaluationSummary summary : allSummaries) {
+            studentWeeks.computeIfAbsent(summary.getStudentId().trim().toUpperCase(Locale.ROOT), k -> new LinkedHashMap<>())
+                    .computeIfAbsent(summary.getWeek(), k -> new TreeMap<>())
+                    .computeIfAbsent(summary.getCourseId() == null ? 0L : summary.getCourseId(), k -> new LinkedHashMap<>())
+                    .merge(summary.getProvider() != null ? summary.getProvider().toLowerCase() : "gemini", summary,
+                            (x, y) -> x.getSessionYear() != null ? x : y);
         }
+        Map<String, List<OfficialMarks.LabMark>> studentLabs = labMarks.stream().collect(Collectors.groupingBy(OfficialMarks.LabMark::studentId));
+        // Students who have only lab marks are listed as well.
+        studentLabs.keySet().stream().sorted().forEach(id -> studentWeeks.putIfAbsent(id, Map.of()));
+        Map<Long, String> subjectNames = new HashMap<>();
+        availableSubjects.forEach(subject -> subjectNames.put(subject.getCourseId(), subject.getLabName()));
 
         Map<String, TeacherEvaluationRowDTO> rowMap = new LinkedHashMap<>();
 
@@ -689,15 +835,13 @@ public class EvaluationService {
                         .evaluations(new HashMap<>())
                         .build();
 
-                Map<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>> weeks = studentWeekProviderMap.get(key);
-                if (weeks != null) {
-                    populateRowEvaluations(row, key, selectedSem, weeks, feedbackMap);
-                }
+                populateRowEvaluations(row, key, selectedSem, studentWeeks.getOrDefault(key, Map.of()), feedbackMap,
+                        studentLabs.getOrDefault(key, List.of()), subjectNames);
                 rowMap.put(key, row);
             }
         }
         if (!teacherScoped) {
-            for (Map.Entry<String, Map<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>>> studentEntry : studentWeekProviderMap.entrySet()) {
+            for (var studentEntry : studentWeeks.entrySet()) {
                 String studentId = studentEntry.getKey();
                 if (rowMap.containsKey(studentId)) {
                     continue;
@@ -720,13 +864,14 @@ public class EvaluationService {
                         .build()
                 );
 
-                populateRowEvaluations(row, studentId, selectedSem, studentEntry.getValue(), feedbackMap);
+                populateRowEvaluations(row, studentId, selectedSem, studentEntry.getValue(), feedbackMap,
+                        studentLabs.getOrDefault(studentId, List.of()), subjectNames);
             }
         }
 
         Set<String> activeBranches = new TreeSet<>();
         Set<String> activeYears = new TreeSet<>(EvaluationService::compareYears);
-        Set<String> activeSections = new TreeSet<>(EvaluationService::compareSections);
+        Set<String> activeSections = new HashSet<>(); // sorted at the end, not once for every student
         Map<String, TeacherEvaluationGridResponse.CohortOption> activeCohorts = new LinkedHashMap<>();
 
         for (TeacherEvaluationRowDTO row : rowMap.values()) {
@@ -770,7 +915,7 @@ public class EvaluationService {
                 .sessionYears(new ArrayList<>(sessionYearOptions))
                 .branches(new ArrayList<>(activeBranches))
                 .years(new ArrayList<>(activeYears))
-                .sections(new ArrayList<>(activeSections))
+                .sections(activeSections.stream().sorted(EvaluationService::compareSections).toList())
                 .cohorts(sortedCohorts)
                 .build();
     }
@@ -779,14 +924,20 @@ public class EvaluationService {
             TeacherEvaluationRowDTO row,
             String studentId,
             int selectedSem,
-            Map<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>> weeks,
-            Map<String, TeacherFeedback> feedbackMap
+            Map<String, TreeMap<Long, Map<String, StudentEvaluationRepository.EvaluationSummary>>> weeks,
+            Map<String, TeacherFeedback> feedbackMap,
+            List<OfficialMarks.LabMark> labMarks,
+            Map<Long, String> subjectNames
     ) {
-        for (Map.Entry<String, Map<String, StudentEvaluationRepository.EvaluationSummaryProjection>> weekEntry : weeks.entrySet()) {
+        for (OfficialMarks.LabMark mark : labMarks) {
+            boolean conflict = weeks.getOrDefault(mark.week(), new TreeMap<>()).keySet().stream()
+                    .anyMatch(course -> OfficialMarks.mayBeSameWork(course == 0 ? null : course, mark.courseId()));
+            row.getLabMarks().computeIfAbsent(mark.week(), k -> new ArrayList<>()).add(conflict ? mark.inConflict() : mark);
+        }
+        for (var weekEntry : weeks.entrySet()) for (var provMap : weekEntry.getValue().values()) {
             String week = weekEntry.getKey();
-            Map<String, StudentEvaluationRepository.EvaluationSummaryProjection> provMap = weekEntry.getValue();
-
-            TeacherFeedback fb = feedbackMap.get(studentId + "::" + week);
+            Long course = provMap.values().iterator().next().getCourseId();
+            TeacherFeedback fb = feedbackMap.get(cellKey(studentId, week, course));
             boolean reviewed = (fb != null && fb.isReviewed());
             String feedbackText = (fb != null) ? fb.getFeedbackText() : null;
 
@@ -795,9 +946,9 @@ public class EvaluationService {
             String geminiScore = null;
             String ollamaScore = null;
 
-            for (Map.Entry<String, StudentEvaluationRepository.EvaluationSummaryProjection> pEntry : provMap.entrySet()) {
+            for (Map.Entry<String, StudentEvaluationRepository.EvaluationSummary> pEntry : provMap.entrySet()) {
                 String pName = pEntry.getKey();
-                StudentEvaluationRepository.EvaluationSummaryProjection pSum = pEntry.getValue();
+                StudentEvaluationRepository.EvaluationSummary pSum = pEntry.getValue();
 
                 if ("gemini".equalsIgnoreCase(pName)) {
                     geminiScore = pSum.getFinalScore();
@@ -824,7 +975,7 @@ public class EvaluationService {
                         .build());
             }
 
-            StudentEvaluationRepository.EvaluationSummaryProjection primary = provMap.get("gemini");
+            StudentEvaluationRepository.EvaluationSummary primary = provMap.get("gemini");
             if (primary == null) {
                 primary = provMap.get("ollama");
             }
@@ -836,6 +987,10 @@ public class EvaluationService {
                     .studentId(studentId)
                     .week(week)
                     .semester(selectedSem)
+                    .sessionYear(primary != null ? sessionOf(primary) : null)
+                    .courseId(course)
+                    .subject(subjectNames.get(course))
+                    .conflict(labMarks.stream().anyMatch(m -> m.week().equals(week) && OfficialMarks.mayBeSameWork(course, m.courseId())))
                     .objectiveScore(primary != null ? primary.getObjectiveScore() : null)
                     .problemUnderstandingScore(primary != null ? primary.getProblemUnderstandingScore() : null)
                     .logicScore(primary != null ? primary.getLogicScore() : null)
@@ -855,7 +1010,9 @@ public class EvaluationService {
                     .feedbackText(feedbackText)
                     .build();
 
-            row.getEvaluations().put(week, cell);
+            if (row.getEvaluations().putIfAbsent(week, cell) != null) {
+                row.getMoreEvaluations().computeIfAbsent(week, k -> new ArrayList<>()).add(cell);
+            }
         }
     }
 
@@ -873,7 +1030,7 @@ public class EvaluationService {
                     ORDER BY s.semester ASC
                     """, Map.of("teacherId", teacherId), Integer.class);
         } catch (Exception e) {
-            log.debug("Could not lookup assigned semesters for teacher {}: {}", teacherId, e.getMessage());
+            log.warn("assigned_semesters result=not_loaded teacher_id={} error_type={}", teacherId, e.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -890,23 +1047,19 @@ public class EvaluationService {
                     ORDER BY s.session_year ASC
                     """, Map.of("teacherId", teacherId), Integer.class);
         } catch (Exception e) {
-            log.debug("Could not lookup assigned session years for teacher {}: {}", teacherId, e.getMessage());
+            log.warn("assigned_sessions result=not_loaded teacher_id={} error_type={}", teacherId, e.getClass().getSimpleName());
             return List.of();
         }
     }
 
-    private List<Integer> findAllAcademicSessionYears() {
+    private List<Integer> findSessionYears() {
         if (jdbc == null) return List.of();
-        try {
-            return jdbc.queryForList("""
-                    SELECT DISTINCT session_year
-                    FROM academic_sections
-                    ORDER BY session_year ASC
-                    """, Map.of(), Integer.class);
-        } catch (Exception e) {
-            log.debug("Could not lookup academic session years: {}", e.getMessage());
-            return List.of();
-        }
+        return jdbc.queryForList("""
+                SELECT session_year FROM academic_sections
+                UNION SELECT session_year FROM student_evaluations WHERE session_year IS NOT NULL
+                UNION SELECT DISTINCT YEAR(created_at + INTERVAL 330 MINUTE) - IF(MONTH(created_at + INTERVAL 330 MINUTE) < 6, 1, 0)
+                FROM student_evaluations WHERE session_year IS NULL
+                """, Map.of(), Integer.class);
     }
 
     private int findAssignedSectionCount(Long teacherId, int sessionYear, int semester) {
@@ -1116,37 +1269,155 @@ public class EvaluationService {
         return new ArrayList<>(deduplicated.values());
     }
 
-    private boolean isStudentAssignedToTeacher(Long teacherId, String studentId, int sessionYear, int semester) {
-        if (jdbc == null || teacherId == null || studentId == null) return false;
-        Integer count = jdbc.queryForObject("""
-                SELECT COUNT(1)
-                FROM academic_lab_faculty f
-                JOIN academic_labs l ON l.id = f.lab_id
-                JOIN academic_sections s ON s.id = l.section_id
-                JOIN academic_enrollments e ON e.section_id = s.id AND e.session_year = s.session_year AND e.semester = s.semester
-                WHERE f.faculty_id = :teacherId
-                  AND s.session_year = :sessionYear
-                  AND s.semester = :semester
-                  AND UPPER(e.student_id) = :studentId
-                """, Map.of(
-                "teacherId", teacherId,
-                "sessionYear", sessionYear,
-                "semester", semester,
-                "studentId", studentId.trim().toUpperCase(Locale.ROOT)
-        ), Integer.class);
-        return count != null && count > 0;
+    @FunctionalInterface
+    private interface RecordFilter {
+        boolean test(String studentId, int sessionYear, Long courseId);
     }
 
-    private void assertTeacherCanAccessStudent(User actor, String studentId, Integer sessionYear, int targetSemester) {
-        if (actor == null || actor.getRole() != Role.TEACHER || targetSemester != 2) {
-            return;
+    private static int sessionOf(StudentEvaluationRepository.EvaluationSummary s) {
+        return s.getSessionYear() != null ? s.getSessionYear() : AcademicScope.sessionYearOf(s.getCreatedAt());
+    }
+
+    private static String cellKey(String studentId, String week, Long courseId) {
+        return studentId.trim().toUpperCase(Locale.ROOT) + "::" + week + "::" + courseId;
+    }
+
+    private static boolean isTaught(Map<String, Set<Long>> taught, String studentId, Long courseId) {
+        Set<Long> courses = taught.get(studentId.trim());
+        return courses != null && (courseId == null || courses.contains(courseId));
+    }
+
+    /** A record without a subject counts for a subject only when it is the student's only one that term. */
+    private static boolean belongsTo(Long wanted, Long recordCourse, Set<Long> studentSubjects) {
+        return recordCourse != null ? wanted.equals(recordCourse)
+                : studentSubjects != null && studentSubjects.size() == 1 && studentSubjects.contains(wanted);
+    }
+
+    /**
+     * The subjects a teacher may work on for this student, or null when there is no limit (administrators and
+     * internal callers). Refuses teachers who do not teach the student, or do not teach the requested subject.
+     */
+    private Set<Long> allowedCourses(User actor, String studentId, Integer sessionYear, int semester, Long courseId) {
+        if (actor == null || !TeacherAccessService.isLimited(actor)) return null;
+        Set<Long> courses = access.requireStudent(actor, studentId, sessionYear, semester);
+        if (courseId != null && !courses.contains(courseId)) {
+            throw new AccessDeniedException("You are not assigned to this subject/lab for the selected term.");
         }
-        int targetSession = sessionYear != null ? sessionYear : AcademicScope.currentSessionYear();
-        if (!isStudentAssignedToTeacher(actor.getId(), studentId, targetSession, targetSemester)) {
-            throw new AccessDeniedException(
-                    "You do not have permission to access records for student " + studentId.trim().toUpperCase(Locale.ROOT) + "."
-            );
+        return courses;
+    }
+
+    /** One student's evaluations for one week, one session and one subject. Never mixes subjects or years. */
+    private List<StudentEvaluation> findEvaluations(String studentId, String week, int semester, Integer sessionYear,
+                                                    Long courseId, User actor) {
+        // Most Semester 1 records carry no subject, so there a requested subject narrows the search but is no condition.
+        Set<Long> allowed = allowedCourses(actor, studentId, sessionYear, semester, semester == 1 ? null : courseId);
+        List<StudentEvaluation> all = evaluationRepository.findAllByStudentIdAndWeekAndSemester(studentId, week, semester)
+                .stream().filter(e -> allowed == null || e.getCourseId() == null || allowed.contains(e.getCourseId()))
+                .toList();
+        int session = sessionYear != null ? sessionYear
+                : all.stream().mapToInt(StudentEvaluation::effectiveSessionYear).max().orElse(0);
+        all = all.stream().filter(e -> e.effectiveSessionYear() == session).toList();
+        if (actor != null && allowed != null && sessionYear == null && !all.isEmpty()) {
+            Set<Long> then = access.requireStudent(actor, studentId, session, semester);
+            all = all.stream().filter(e -> e.getCourseId() == null || then.contains(e.getCourseId())).toList();
         }
+        List<StudentEvaluation> noSubject = all.stream().filter(e -> e.getCourseId() == null).toList();
+        if (courseId != null) {
+            List<StudentEvaluation> exact = all.stream().filter(e -> courseId.equals(e.getCourseId())).toList();
+            if (!exact.isEmpty() || noSubject.isEmpty() || access == null) return exact;
+            if (semester == 1) return noSubject;
+            return belongsTo(courseId, null, access.enrolledSubjects(session, semester, studentId).get(studentId))
+                    ? noSubject : List.of();
+        }
+        if (!noSubject.isEmpty()) return noSubject;
+        if (all.stream().map(StudentEvaluation::getCourseId).distinct().count() > 1) {
+            throw new IllegalArgumentException("This student has evaluations for more than one subject in "
+                    + week + ". Choose a subject first.");
+        }
+        return all;
+    }
+
+    /** Subjects of one term that marks can be imported for. */
+    public List<TeacherEvaluationGridResponse.SubjectOption> subjects(int sessionYear, int semester, User actor) {
+        return findAvailableSubjects(actor, sessionYear, resolveSemester(semester));
+    }
+
+    /**
+     * The report to send for one work: the evaluation report, or the marks of the lab submission. Refused when both
+     * systems have marks that may be for the same work, because choosing one is not for the program to decide.
+     */
+    @Transactional(readOnly = true)
+    public SingleStudentReportResponse getOfficialReport(String studentId, String week, String provider, Integer semester,
+                                                         Integer sessionYear, Long courseId, User actor) {
+        SingleStudentReportResponse report = null;
+        ResourceNotFoundException missing = null;
+        try {
+            report = getStudentReport(studentId, week, provider, semester, sessionYear, courseId, actor);
+        } catch (ResourceNotFoundException e) {
+            missing = e;
+        }
+        String id = studentId.trim().toUpperCase(Locale.ROOT);
+        WeekInfo weekInfo = normalizeWeek(week);
+        int term = report != null ? report.getSemester() : resolveSemester(semester);
+        int session = report != null ? report.getSessionYear() : sessionYear != null ? sessionYear : AcademicScope.latestSessionYear(term);
+        List<OfficialMarks.LabMark> labs = officialMarks == null ? List.of()
+                : officialMarks.labMarks(session, term, null, weekInfo.weekNumber(), id);
+        if (report != null) {
+            Long course = report.getCourseId();
+            if (labs.stream().anyMatch(m -> OfficialMarks.mayBeSameWork(course, m.courseId()))) {
+                throw new ConflictException(id + " has marks for " + weekInfo.displayName() + " in an evaluation report and in a lab"
+                        + " submission. Compare both on the marks page and delete the evaluation report if it does not apply.");
+            }
+            return report;
+        }
+        Set<Long> allowed = labs.isEmpty() ? null : allowedCourses(actor, id, session, term, courseId);
+        labs = labs.stream().filter(m -> (courseId == null || courseId.equals(m.courseId()))
+                && (allowed == null || allowed.contains(m.courseId()))).toList();
+        if (labs.isEmpty()) throw missing;
+        if (labs.size() > 1) {
+            throw new IllegalArgumentException("This student has marks for more than one subject in " + weekInfo.displayName()
+                    + ". Choose a subject first.");
+        }
+        OfficialMarks.LabMark mark = labs.getFirst();
+        return SingleStudentReportResponse.builder().studentId(id).week(mark.week()).semester(term).sessionYear(session)
+                .courseId(mark.courseId()).subject(mark.subject()).labMarks(true).finalScore(mark.score()).status("Evaluated")
+                .reviewed(true).feedbackText(mark.feedback() == null ? "" : mark.feedback()).build();
+    }
+
+    /** The raw records behind one report, chosen exactly as the report itself. */
+    @Transactional(readOnly = true)
+    public List<StudentEvaluation> reportRecords(SingleStudentReportResponse report) {
+        if (report.isLabMarks()) return List.of();
+        return findEvaluations(report.getStudentId(), report.getWeek(), report.getSemester(), report.getSessionYear(),
+                report.getCourseId(), null);
+    }
+
+    private Optional<TeacherFeedback> findFeedback(String studentId, String week, int semester, int sessionYear, Long courseId) {
+        return feedbackRepository.findByStudentIdAndWeekAndSemester(studentId, week, semester).stream()
+                .filter(fb -> Objects.equals(fb.getCourseId(), courseId) && fb.effectiveSessionYear() == sessionYear)
+                .max(Comparator.comparing(fb -> fb.getSessionYear() != null));
+    }
+
+    /** The student's own submission for exactly this week, term and subject; null rather than a wrong one. */
+    private Submission findSubmission(String studentId, int week, Integer section, int semester, int sessionYear,
+                                      Long courseId, User actor) {
+        List<Submission> found = submissionRepository
+                .findByStudentIdIgnoreCaseAndWeekOrderByVersionDescUpdatedAtDesc(studentId, week).stream()
+                .filter(s -> s.effectiveSemester() == semester && s.effectiveSessionYear() == sessionYear).toList();
+        if (courseId != null) {
+            List<Submission> exact = found.stream().filter(s -> courseId.equals(s.getCourseId())).toList();
+            found = !exact.isEmpty() ? exact : semester == 1 || access != null && belongsTo(courseId, null,
+                    access.enrolledSubjects(sessionYear, semester, studentId).get(studentId))
+                    ? found.stream().filter(s -> s.getCourseId() == null).toList() : List.of();
+        } else {
+            List<Submission> noSubject = found.stream().filter(s -> s.getCourseId() == null).toList();
+            if (!noSubject.isEmpty()) found = noSubject;
+            else if (found.stream().map(Submission::getCourseId).distinct().count() > 1) return null;
+        }
+        if (actor != null) found = found.stream().filter(s -> access.canOpenSubmission(actor, s.getId())).toList();
+        List<Submission> candidates = found;
+        return found.stream().filter(s -> section == null || section.equals(s.getSection())).findFirst()
+                .orElse(candidates.isEmpty() ? null : candidates.get(0));
     }
 
     private static void mergeCohort(
@@ -1223,49 +1494,6 @@ public class EvaluationService {
             } catch (NumberFormatException ignored) {}
         }
         return null;
-    }
-
-    /**
-     * Locates the exact matching Submission using the student's existing submission metadata:
-     * Student ID + Week Number + Section (+ Academic Year/Level if available).
-     */
-    public Submission findMatchingSubmission(String studentId, Integer weekNumber, Integer sectionNumber, String yearStr) {
-        if (studentId == null || weekNumber == null) {
-            return null;
-        }
-
-        List<Submission> candidates;
-        if (sectionNumber != null) {
-            candidates = submissionRepository.findByStudentIdIgnoreCaseAndWeekAndSectionOrderByVersionDescUpdatedAtDesc(
-                    studentId, weekNumber, sectionNumber
-            );
-            if (candidates.isEmpty()) {
-                candidates = submissionRepository.findByStudentIdIgnoreCaseAndWeekOrderByVersionDescUpdatedAtDesc(
-                        studentId, weekNumber
-                );
-            }
-        } else {
-            candidates = submissionRepository.findByStudentIdIgnoreCaseAndWeekOrderByVersionDescUpdatedAtDesc(
-                    studentId, weekNumber
-            );
-        }
-
-        if (candidates.isEmpty()) {
-            return null;
-        }
-
-        if (yearStr != null && !yearStr.trim().isEmpty()) {
-            try {
-                YearLevel targetYear = YearLevel.valueOf(yearStr.trim().toUpperCase());
-                for (Submission sub : candidates) {
-                    if (sub.getYear() == targetYear) {
-                        return sub;
-                    }
-                }
-            } catch (IllegalArgumentException ignored) {}
-        }
-
-        return candidates.get(0);
     }
 
     /**
@@ -1357,17 +1585,8 @@ public class EvaluationService {
         String normalizedId = studentId.trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(week);
         int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), semester);
-        assertTeacherCanAccessStudent(actor, normalizedId, sessionYear, targetSemester);
-        if (courseId != null && targetSemester == 2 && actor != null && actor.getRole() == Role.TEACHER) {
-            int sy = sessionYear != null ? sessionYear : AcademicScope.currentSessionYear();
-            assertTeacherCanAccessCourse(actor.getId(), courseId, sy, targetSemester);
-        }
-
-        List<StudentEvaluation> allEvals = (courseId != null && targetSemester == 2)
-                ? evaluationRepository.findAllByStudentIdAndWeekAndSemesterAndCourseId(
-                        normalizedId, weekInfo.displayName(), targetSemester, courseId)
-                : evaluationRepository.findAllByStudentIdAndWeekAndSemester(
-                        normalizedId, weekInfo.displayName(), targetSemester);
+        List<StudentEvaluation> allEvals = findEvaluations(normalizedId, weekInfo.displayName(), targetSemester, sessionYear,
+                courseId, actor);
         if (allEvals.isEmpty()) {
             throw new ResourceNotFoundException(
                     "Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName() + " (Semester " + targetSemester + ")"
@@ -1397,27 +1616,11 @@ public class EvaluationService {
                     .orElse(allEvals.get(0));
         }
 
-        TeacherFeedback fb = (courseId != null && targetSemester == 2)
-                ? feedbackRepository.findByStudentIdAndWeekAndSemesterAndCourseId(
-                        normalizedId, weekInfo.displayName(), targetSemester, courseId).orElse(null)
-                : feedbackRepository.findByStudentIdAndWeekAndSemester(
-                        normalizedId, weekInfo.displayName(), targetSemester).orElse(null);
+        TeacherFeedback fb = findFeedback(normalizedId, weekInfo.displayName(), targetSemester,
+                eval.effectiveSessionYear(), eval.getCourseId()).orElse(null);
 
-        // 1. Authoritative mapping: Student + Week + Section -> Submission -> SubmissionFile(PDF_REPORT)
-        Integer sectionNumber = parseSectionNumber(eval.getSectionId());
-        String yearStr = null;
-        for (StudentEvaluation e : allEvals) {
-            if (e.getRawJson() != null && !e.getRawJson().isEmpty()) {
-                try {
-                    JsonNode sNode = objectMapper.readTree(e.getRawJson());
-                    if (sNode.hasNonNull("year")) yearStr = sNode.get("year").asText();
-                    else if (sNode.hasNonNull("year_level")) yearStr = sNode.get("year_level").asText();
-                    if (yearStr != null) break;
-                } catch (Exception ignored) {}
-            }
-        }
-
-        Submission matchingSubmission = findMatchingSubmission(eval.getStudentId(), eval.getWeekNumber(), sectionNumber, yearStr);
+        Submission matchingSubmission = findSubmission(normalizedId, eval.getWeekNumber(), parseSectionNumber(eval.getSectionId()),
+                targetSemester, eval.effectiveSessionYear(), targetSemester == 2 && courseId != null ? courseId : eval.getCourseId(), actor);
         SubmissionFile pdfFile = findPdfFile(matchingSubmission);
 
         boolean pdfAvailable = false;
@@ -1437,17 +1640,25 @@ public class EvaluationService {
             }
         }
 
+        String marksVersion = marksVersion(allEvals);
+        String feedbackVersion = feedbackVersion(fb != null && fb.isReviewed(), fb == null ? null : fb.getFeedbackText());
+
         // 2. Build multi-provider bundled reports map for instant 0ms client-side switching
         Map<String, SingleStudentReportResponse> reportsMap = new LinkedHashMap<>();
         for (StudentEvaluation e : allEvals) {
             SingleStudentReportResponse r = buildSingleReportDto(e, availableProviders, pdfAvailable, pdfFilename, submissionId, submissionFileId, fb);
             String pKey = e.getProvider() != null ? e.getProvider().toLowerCase() : "default";
+            r.setMarksVersion(marksVersion);
+            r.setFeedbackVersion(feedbackVersion);
             reportsMap.put(pKey, r);
         }
 
         // 3. Build active report and attach bundled reports map
         SingleStudentReportResponse activeReport = buildSingleReportDto(eval, availableProviders, pdfAvailable, pdfFilename, submissionId, submissionFileId, fb);
         activeReport.setReports(reportsMap);
+        activeReport.setMarksVersion(marksVersion);
+        activeReport.setFeedbackVersion(feedbackVersion);
+        if (emailRecipients != null) activeReport.setStudentEmail(emailRecipients.person(normalizedId).email());
 
         return activeReport;
     }
@@ -1497,7 +1708,7 @@ public class EvaluationService {
                     sourceMap = objectMapper.convertValue(sNode.get("source"), new TypeReference<Map<String, Object>>() {});
                 }
             } catch (Exception e) {
-                log.warn("Failed to parse rawJson for student {} and week {}: {}", eval.getStudentId(), eval.getWeek(), e.getMessage());
+                log.warn("evaluation_details result=unreadable evaluation_id={} error_type={}", eval.getId(), e.getClass().getSimpleName());
             }
         }
 
@@ -1505,6 +1716,8 @@ public class EvaluationService {
                 .studentId(eval.getStudentId())
                 .week(eval.getWeek())
                 .semester(eval.getSemester())
+                .sessionYear(eval.effectiveSessionYear())
+                .courseId(eval.getCourseId())
                 .sectionId(eval.getSectionId())
                 .provider(eval.getProvider())
                 .modelName(eval.getModelName())
@@ -1551,9 +1764,13 @@ public class EvaluationService {
     }
 
     public SubmissionService.DownloadableFile loadStudentPdf(String studentId, String week, Integer semester, Integer sessionYear, User actor) {
+        return loadStudentPdf(studentId, week, semester, sessionYear, null, actor);
+    }
+
+    public SubmissionService.DownloadableFile loadStudentPdf(String studentId, String week, Integer semester, Integer sessionYear, Long courseId, User actor) {
         long start = System.nanoTime();
-        var file = transactionTemplate == null ? findStudentPdfMetadata(studentId, week, semester, sessionYear, actor)
-                : transactionTemplate.execute(status -> findStudentPdfMetadata(studentId, week, semester, sessionYear, actor));
+        var file = transactionTemplate == null ? findStudentPdfMetadata(studentId, week, semester, sessionYear, courseId, actor)
+                : transactionTemplate.execute(status -> findStudentPdfMetadata(studentId, week, semester, sessionYear, courseId, actor));
         long storageStart = System.nanoTime();
         try {
             InputStream stream = storageService.openStream(file.storageKey());
@@ -1569,42 +1786,18 @@ public class EvaluationService {
         }
     }
 
-    private SubmissionService.DownloadMetadata findStudentPdfMetadata(String studentId, String week, Integer semester, Integer sessionYear, User actor) {
+    private SubmissionService.DownloadMetadata findStudentPdfMetadata(String studentId, String week, Integer semester, Integer sessionYear,
+                                                                    Long courseId, User actor) {
         String normalizedId = studentId.trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(week);
         int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), semester);
-        assertTeacherCanAccessStudent(actor, normalizedId, sessionYear, targetSemester);
-
-        List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
-                normalizedId, weekInfo.displayName(), targetSemester
-        );
-        if (evals.isEmpty() && semester == null) {
-            evals = evaluationRepository.findAllByStudentIdAndWeek(normalizedId, weekInfo.displayName());
-        }
-        Submission matchingSubmission = null;
-
-        if (!evals.isEmpty()) {
-            StudentEvaluation eval = evals.get(0);
-            Integer sectionNumber = parseSectionNumber(eval.getSectionId());
-            String yearStr = null;
-            if (eval.getRawJson() != null && !eval.getRawJson().isEmpty()) {
-                try {
-                    JsonNode sNode = objectMapper.readTree(eval.getRawJson());
-                    if (sNode.hasNonNull("year")) yearStr = sNode.get("year").asText();
-                    else if (sNode.hasNonNull("year_level")) yearStr = sNode.get("year_level").asText();
-                } catch (Exception ignored) {}
-            }
-            matchingSubmission = findMatchingSubmission(eval.getStudentId(), eval.getWeekNumber(), sectionNumber, yearStr);
-        }
-
-        if (matchingSubmission == null) {
-            List<Submission> directSubs = submissionRepository.findByStudentIdIgnoreCaseAndWeekOrderByVersionDescUpdatedAtDesc(
-                    normalizedId, weekInfo.weekNumber()
-            );
-            if (!directSubs.isEmpty()) {
-                matchingSubmission = directSubs.get(0);
-            }
-        }
+        List<StudentEvaluation> evals = findEvaluations(normalizedId, weekInfo.displayName(), targetSemester, sessionYear, courseId, actor);
+        StudentEvaluation eval = evals.isEmpty() ? null : evals.get(0);
+        int session = sessionYear != null ? sessionYear
+                : eval != null ? eval.effectiveSessionYear() : AcademicScope.latestSessionYear(targetSemester);
+        Submission matchingSubmission = findSubmission(normalizedId, weekInfo.weekNumber(),
+                eval == null ? null : parseSectionNumber(eval.getSectionId()), targetSemester, session,
+                eval == null || targetSemester == 2 && courseId != null ? courseId : eval.getCourseId(), actor);
 
         if (matchingSubmission == null) {
             throw new ResourceNotFoundException("No submission found for student " + normalizedId + " in " + weekInfo.displayName());
@@ -1617,8 +1810,7 @@ public class EvaluationService {
 
         String storageKey = pdfFile.getEffectiveStorageKey();
 
-        log.info("Authorized PDF download studentId={} week={} submissionId={} storageKey={} type=pdf",
-                normalizedId, weekInfo.displayName(), matchingSubmission.getId(), storageKey);
+        log.info("Authorized PDF download submissionId={} type=pdf", matchingSubmission.getId());
 
         return new SubmissionService.DownloadMetadata(storageKey, pdfFile.getOriginalFilename(), "application/pdf");
     }
@@ -1635,60 +1827,172 @@ public class EvaluationService {
     public TeacherFeedbackResponse saveFeedback(TeacherFeedbackRequest request, String teacherEmail, User actor) {
         String normalizedId = request.getStudentId().trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(request.getWeek());
+        evaluationRepository.lockReport(normalizedId, weekInfo.displayName());
         int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), request.getSemester());
-        assertTeacherCanAccessStudent(actor, normalizedId, request.getSessionYear(), targetSemester);
-
-        Long targetCourseId = (targetSemester == 2) ? request.getCourseId() : null;
-        if (targetCourseId != null && actor != null && actor.getRole() == Role.TEACHER) {
-            int sy = request.getSessionYear() != null ? request.getSessionYear() : AcademicScope.currentSessionYear();
-            assertTeacherCanAccessCourse(actor.getId(), targetCourseId, sy, targetSemester);
+        Long subject = request.getCourseId();
+        List<StudentEvaluation> evals = findEvaluations(normalizedId, weekInfo.displayName(), targetSemester,
+                request.getSessionYear(), subject, actor);
+        if (!evals.isEmpty()) {
+            subject = evals.get(0).getCourseId();
+        } else if (subject != null) {
+            // Without a visible report, the subject must still be one this teacher teaches.
+            allowedCourses(actor, normalizedId, request.getSessionYear(), targetSemester, subject);
+            // Semester 1 imports name no subject, so feedback written before them must not name one either.
+            if (targetSemester == 1) subject = null;
         }
+        final int session = request.getSessionYear() != null ? request.getSessionYear()
+                : !evals.isEmpty() ? evals.get(0).effectiveSessionYear() : AcademicScope.latestSessionYear(targetSemester);
+        final Long course = subject;
 
-        TeacherFeedback feedback = (targetCourseId != null
-                ? feedbackRepository.findByStudentIdAndWeekAndSemesterAndCourseId(normalizedId, weekInfo.displayName(), targetSemester, targetCourseId)
-                : feedbackRepository.findByStudentIdAndWeekAndSemesterAndCourseIdIsNull(normalizedId, weekInfo.displayName(), targetSemester)
-                        .or(() -> feedbackRepository.findByStudentIdAndWeekAndSemester(normalizedId, weekInfo.displayName(), targetSemester)))
+        TeacherFeedback feedback = findFeedback(normalizedId, weekInfo.displayName(), targetSemester, session, course)
                 .orElseGet(() -> TeacherFeedback.builder()
                         .studentId(normalizedId)
                         .week(weekInfo.displayName())
                         .semester(targetSemester)
-                        .courseId(targetCourseId)
+                        .sessionYear(session)
+                        .courseId(course)
                         .build()
                 );
+
+        String wanted = feedbackVersion(Boolean.TRUE.equals(request.getReviewed()), request.getFeedbackText());
+        String stored = feedbackVersion(feedback.isReviewed(), feedback.getFeedbackText());
+        // Sending the same text again, after a lost answer, is no conflict.
+        if (request.getVersion() != null && !request.getVersion().equals(stored) && !wanted.equals(stored)) {
+            throw new com.selva.authportal.exception.ConflictException("Someone else changed this feedback in the meantime. Look at the saved feedback before you save yours.");
+        }
 
         feedback.setReviewed(Boolean.TRUE.equals(request.getReviewed()));
         feedback.setFeedbackText(request.getFeedbackText());
         feedback.setTeacherEmail(teacherEmail);
-
         TeacherFeedback saved = feedbackRepository.save(feedback);
-        log.info("Saved teacher feedback for {} and {} (Semester {}, courseId {}): reviewed={}", normalizedId, weekInfo.displayName(), targetSemester, targetCourseId, saved.isReviewed());
+        log.info("Saved teacher feedback id={} week={} reviewed={}", saved.getId(), weekInfo.displayName(), saved.isReviewed());
 
-        // If score update is included with feedback submission, persist it across matching evaluation records
-        if (request.getFinalScore() != null && !request.getFinalScore().trim().isEmpty()) {
-            double numScore = validateAndExtractNumericScore(request.getFinalScore(), request.getNumericScore());
-            String formattedScore = formatFinalScoreString(request.getFinalScore(), numScore);
-            List<StudentEvaluation> evals = (targetCourseId != null)
-                    ? evaluationRepository.findAllByStudentIdAndWeekAndSemesterAndCourseId(
-                            normalizedId, weekInfo.displayName(), targetSemester, targetCourseId)
-                    : evaluationRepository.findAllByStudentIdAndWeekAndSemester(
-                            normalizedId, weekInfo.displayName(), targetSemester);
-            for (StudentEvaluation eval : evals) {
-                eval.setFinalScore(formattedScore);
-                if (request.getObjectiveScore() != null) eval.setObjectiveScore(request.getObjectiveScore().trim());
-                if (request.getProblemUnderstandingScore() != null) eval.setProblemUnderstandingScore(request.getProblemUnderstandingScore().trim());
-                if (request.getLogicScore() != null) eval.setLogicScore(request.getLogicScore().trim());
-                if (request.getVariablesScore() != null) eval.setVariablesScore(request.getVariablesScore().trim());
-                if (request.getObservationScore() != null) eval.setObservationScore(request.getObservationScore().trim());
-                if (request.getTotalScore() != null) eval.setTotalScore(request.getTotalScore().trim());
-                evaluationRepository.save(eval);
+        if (request.getFinalScore() != null && !request.getFinalScore().isBlank()) {
+            applyScore(evals, ScoreUpdateRequest.builder().finalScore(request.getFinalScore())
+                    .numericScore(request.getNumericScore()).objectiveScore(request.getObjectiveScore())
+                    .problemUnderstandingScore(request.getProblemUnderstandingScore()).logicScore(request.getLogicScore())
+                    .variablesScore(request.getVariablesScore()).observationScore(request.getObservationScore())
+                    .totalScore(request.getTotalScore()).build());
+        }
+
+        // A draft is not final, so nothing is sent for it.
+        if (eventPublisher != null && saved.isReviewed()) {
+            eventPublisher.publishEvent(new com.selva.authportal.event.FeedbackSavedEvent(
+                    normalizedId, weekInfo.displayName(), targetSemester, session, course));
+        }
+
+        TeacherFeedbackResponse response = TeacherFeedbackResponse.fromEntity(saved);
+        response.setVersion(wanted);
+        return response;
+    }
+
+    private static String version(String... values) {
+        return UUID.nameUUIDFromBytes(String.join("\u0000", values).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    /** No feedback yet and empty feedback are the same. */
+    static String feedbackVersion(boolean reviewed, String text) {
+        return version(String.valueOf(reviewed), text == null ? "" : text);
+    }
+
+    private static String marksVersion(List<StudentEvaluation> evals) {
+        return version(evals.stream().sorted(Comparator.comparing(StudentEvaluation::getProvider, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .flatMap(e -> java.util.stream.Stream.of(e.getProvider(), e.getFinalScore(), e.getTotalScore(), e.getObjectiveScore(),
+                        e.getProblemUnderstandingScore(), e.getLogicScore(), e.getVariablesScore(), e.getObservationScore()))
+                .map(String::valueOf).toArray(String[]::new));
+    }
+
+    /** Writes the teacher's marks to every AI model's record of this one report. */
+    private void applyScore(List<StudentEvaluation> evals, ScoreUpdateRequest request) {
+        double numericScore = validateAndExtractNumericScore(request.getFinalScore(), request.getNumericScore());
+        String finalScore = formatFinalScoreString(request.getFinalScore(), numericScore);
+        requireSameScale(evals, finalScore);
+        requireSection(evals, StudentEvaluation::getObjectiveScore, request.getObjectiveScore());
+        requireSection(evals, StudentEvaluation::getProblemUnderstandingScore, request.getProblemUnderstandingScore());
+        requireSection(evals, StudentEvaluation::getLogicScore, request.getLogicScore());
+        requireSection(evals, StudentEvaluation::getVariablesScore, request.getVariablesScore());
+        requireSection(evals, StudentEvaluation::getObservationScore, request.getObservationScore());
+        if (request.getTotalScore() != null) requireWithinMaximum(request.getTotalScore());
+        for (StudentEvaluation eval : evals) {
+            if (sameMarks(eval, request, finalScore)) continue;
+            String before = eval.getFinalScore();
+            eval.setFinalScore(finalScore);
+            if (request.getObjectiveScore() != null) eval.setObjectiveScore(request.getObjectiveScore().trim());
+            if (request.getProblemUnderstandingScore() != null) eval.setProblemUnderstandingScore(request.getProblemUnderstandingScore().trim());
+            if (request.getLogicScore() != null) eval.setLogicScore(request.getLogicScore().trim());
+            if (request.getVariablesScore() != null) eval.setVariablesScore(request.getVariablesScore().trim());
+            if (request.getObservationScore() != null) eval.setObservationScore(request.getObservationScore().trim());
+            if (request.getTotalScore() != null) eval.setTotalScore(request.getTotalScore().trim());
+            eval.setScoreEditedAt(java.time.Instant.now());
+            evaluationRepository.save(eval);
+            if (audit != null && !Objects.equals(before, finalScore)) {
+                audit.done("MARKS_CHANGED", "EVALUATION", eval.getId(), "from " + before + " to " + finalScore);
             }
         }
+    }
 
-        if (eventPublisher != null) {
-            eventPublisher.publishEvent(new com.selva.authportal.event.FeedbackSavedEvent(normalizedId, weekInfo.displayName()));
+    private static final Pattern MARK = Pattern.compile("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:/\\s*(\\d+(?:\\.\\d+)?))?\\s*$");
+    private static final Pattern STORED_MARK = Pattern.compile("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:/\\s*(\\d+(?:\\.\\d+)?))?");
+
+    /** Marks are never converted: a new mark is out of the maximum the report already has, or out of 10 when it names none. */
+    private static void requireSameScale(List<StudentEvaluation> evals, String wanted) {
+        double max = requireWithinMaximum(wanted);
+        var recorded = evals.stream().map(e -> maximumOf(e.getFinalScore())).map(m -> m == null ? 10 : m).distinct().toList();
+        if (recorded.size() > 1) {
+            throw new IllegalArgumentException("The reports of the AI models use different maximum marks (" + recorded.stream()
+                    .map(EvaluationService::number).collect(Collectors.joining(" and ")) + "), so one mark cannot be saved for both.");
         }
+        if (max != recorded.getFirst()) {
+            throw new IllegalArgumentException("The final mark of this report is out of " + number(recorded.getFirst())
+                    + ", not out of " + number(max) + ".");
+        }
+    }
 
-        return TeacherFeedbackResponse.fromEntity(saved);
+    /** The section marks of one report are written to every model's record, so the maximum has to be known from one of them. */
+    private static void requireSection(List<StudentEvaluation> evals, java.util.function.Function<StudentEvaluation, String> section,
+                                       String wanted) {
+        if (wanted == null) return;
+        if (evals.stream().allMatch(e -> wanted.trim().equals(section.apply(e)))) return;
+        double max = requireWithinMaximum(wanted);
+        var recorded = evals.stream().map(e -> maximumOf(section.apply(e))).filter(Objects::nonNull).toList();
+        if (!recorded.isEmpty() && !recorded.contains(max)) {
+            throw new IllegalArgumentException("This section mark is out of " + number(recorded.getFirst()) + ", not out of " + number(max) + ".");
+        }
+    }
+
+    /** Returns the maximum of a mark such as 15.5 / 20. */
+    private static double requireWithinMaximum(String wanted) {
+        Matcher mark = MARK.matcher(wanted);
+        if (!mark.matches() || mark.group(2) == null) throw new IllegalArgumentException("Enter the mark as a number, for example 8 / 10.");
+        double score = Double.parseDouble(mark.group(1)), max = Double.parseDouble(mark.group(2));
+        if (max <= 0 || score < 0 || score > max) throw new IllegalArgumentException("Enter a mark from 0 to " + number(max) + ".");
+        return max;
+    }
+
+    /** The maximum a stored mark names, also when words follow it. */
+    private static Double maximumOf(String stored) {
+        Matcher mark = STORED_MARK.matcher(stored == null ? "" : stored);
+        return mark.find() && mark.group(2) != null ? Double.valueOf(mark.group(2)) : null;
+    }
+
+    private static String number(double value) {
+        return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+    }
+
+    /** Saving a form without touching the marks must not count as a change of marks. */
+    private static boolean sameMarks(StudentEvaluation eval, ScoreUpdateRequest request, String finalScore) {
+        return sameMark(eval.getFinalScore(), finalScore) && sameMark(eval.getObjectiveScore(), request.getObjectiveScore())
+                && sameMark(eval.getProblemUnderstandingScore(), request.getProblemUnderstandingScore())
+                && sameMark(eval.getLogicScore(), request.getLogicScore()) && sameMark(eval.getVariablesScore(), request.getVariablesScore())
+                && sameMark(eval.getObservationScore(), request.getObservationScore()) && sameMark(eval.getTotalScore(), request.getTotalScore());
+    }
+
+    private static boolean sameMark(String stored, String sent) {
+        if (sent == null || sent.trim().equals(stored)) return true;
+        Matcher a = MARK.matcher(stored == null ? "" : stored);
+        Matcher b = MARK.matcher(sent);
+        return a.matches() && b.matches() && Double.parseDouble(a.group(1)) == Double.parseDouble(b.group(1))
+                && a.group(2) != null && b.group(2) != null && Double.parseDouble(a.group(2)) == Double.parseDouble(b.group(2));
     }
 
     /**
@@ -1703,64 +2007,47 @@ public class EvaluationService {
     public SingleStudentReportResponse updateScore(ScoreUpdateRequest request, String teacherEmail, User actor) {
         String normalizedId = request.getStudentId().trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(request.getWeek());
+        evaluationRepository.lockReport(normalizedId, weekInfo.displayName());
         int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), request.getSemester());
-        assertTeacherCanAccessStudent(actor, normalizedId, request.getSessionYear(), targetSemester);
-
-        Long targetCourseId = (targetSemester == 2) ? request.getCourseId() : null;
-        if (targetCourseId != null && actor != null && actor.getRole() == Role.TEACHER) {
-            int sy = request.getSessionYear() != null ? request.getSessionYear() : AcademicScope.currentSessionYear();
-            assertTeacherCanAccessCourse(actor.getId(), targetCourseId, sy, targetSemester);
-        }
-
-        double numericScore = validateAndExtractNumericScore(request.getFinalScore(), request.getNumericScore());
-        String formattedFinalScore = formatFinalScoreString(request.getFinalScore(), numericScore);
-
-        List<StudentEvaluation> evals = (targetCourseId != null)
-                ? evaluationRepository.findAllByStudentIdAndWeekAndSemesterAndCourseId(
-                        normalizedId, weekInfo.displayName(), targetSemester, targetCourseId)
-                : evaluationRepository.findAllByStudentIdAndWeekAndSemester(
-                        normalizedId, weekInfo.displayName(), targetSemester);
+        List<StudentEvaluation> evals = findEvaluations(normalizedId, weekInfo.displayName(), targetSemester,
+                request.getSessionYear(), request.getCourseId(), actor);
         if (evals.isEmpty()) {
             throw new ResourceNotFoundException(
                     "Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName() + " (Semester " + targetSemester + ")"
             );
         }
 
-        for (StudentEvaluation eval : evals) {
-            eval.setFinalScore(formattedFinalScore);
-            if (request.getObjectiveScore() != null) eval.setObjectiveScore(request.getObjectiveScore().trim());
-            if (request.getProblemUnderstandingScore() != null) eval.setProblemUnderstandingScore(request.getProblemUnderstandingScore().trim());
-            if (request.getLogicScore() != null) eval.setLogicScore(request.getLogicScore().trim());
-            if (request.getVariablesScore() != null) eval.setVariablesScore(request.getVariablesScore().trim());
-            if (request.getObservationScore() != null) eval.setObservationScore(request.getObservationScore().trim());
-            if (request.getTotalScore() != null) eval.setTotalScore(request.getTotalScore().trim());
-            evaluationRepository.save(eval);
+        String finalScore = formatFinalScoreString(request.getFinalScore(), validateAndExtractNumericScore(request.getFinalScore(), request.getNumericScore()));
+        if (request.getVersion() != null && !request.getVersion().equals(marksVersion(evals))
+                && !evals.stream().allMatch(e -> sameMarks(e, request, finalScore))) {
+            throw new com.selva.authportal.exception.ConflictException("Someone else changed these marks in the meantime. Look at the saved marks before you change them.");
         }
-
-        log.info("Teacher {} updated scores for {} and {} (Semester {}, courseId {}) to {}", teacherEmail, normalizedId, weekInfo.displayName(), targetSemester, targetCourseId, formattedFinalScore);
-
-        return getStudentReport(normalizedId, weekInfo.displayName(), null, targetSemester, request.getSessionYear(), targetCourseId, actor);
+        applyScore(evals, request);
+        return getStudentReport(normalizedId, weekInfo.displayName(), null, targetSemester,
+                evals.get(0).effectiveSessionYear(), evals.get(0).getCourseId(), actor);
     }
 
     public static double validateAndExtractNumericScore(String finalScore, Double directNumeric) {
         Double scoreVal = directNumeric;
-        if (scoreVal == null && finalScore != null && !finalScore.trim().isEmpty()) {
-            Matcher m = Pattern.compile("(?i)^\\s*([0-9]+(?:\\.[0-9]+)?)").matcher(finalScore.trim());
-            if (m.find()) {
-                try {
-                    scoreVal = Double.parseDouble(m.group(1));
-                } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("Invalid numeric score format: " + finalScore);
-                }
+        double max = 10;
+        if (finalScore != null && !finalScore.trim().isEmpty()) {
+            Matcher m = Pattern.compile("^\\s*(-?[0-9]+(?:\\.[0-9]+)?)").matcher(finalScore.trim());
+            Double written = m.find() ? Double.valueOf(m.group(1)) : null;
+            if (written != null && directNumeric != null && Math.abs(written - directNumeric) > 0.005) {
+                throw new IllegalArgumentException("The two forms of the final mark do not agree.");
             }
+            if (scoreVal == null) scoreVal = written;
+            // Whether this report may have another maximum than 10 is checked against its stored mark.
+            Matcher whole = MARK.matcher(finalScore);
+            if (whole.matches() && whole.group(2) != null) max = Math.max(10, Double.parseDouble(whole.group(2)));
         }
 
         if (scoreVal == null) {
             throw new IllegalArgumentException("A valid numeric score is required.");
         }
 
-        if (scoreVal < 0.0 || scoreVal > 10.0) {
-            throw new IllegalArgumentException("Score must be between 0 and 10 (received: " + scoreVal + ").");
+        if (scoreVal < 0.0 || scoreVal > max) {
+            throw new IllegalArgumentException("Score must be between 0 and " + number(max) + " (received: " + scoreVal + ").");
         }
 
         return scoreVal;
@@ -1802,32 +2089,40 @@ public class EvaluationService {
 
     @Transactional
     public void deleteStudentReport(String studentId, String week, String provider, Integer semester, Integer sessionYear, User actor) {
+        deleteStudentReport(studentId, week, provider, semester, sessionYear, null, actor);
+    }
+
+    @Transactional
+    public void deleteStudentReport(String studentId, String week, String provider, Integer semester, Integer sessionYear,
+                                    Long courseId, User actor) {
         String normalizedId = studentId.trim().toUpperCase();
         WeekInfo weekInfo = normalizeWeek(week);
         int targetSemester = resolveLookupSemester(normalizedId, weekInfo.displayName(), semester);
-        assertTeacherCanAccessStudent(actor, normalizedId, sessionYear, targetSemester);
-
-        if (provider != null && !provider.trim().isEmpty()) {
-            evaluationRepository.findByStudentIdAndWeekAndProviderAndSemester(
-                            normalizedId, weekInfo.displayName(), provider.trim().toLowerCase(), targetSemester)
-                    .ifPresent(evaluationRepository::delete);
-        } else {
-            List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
-                    normalizedId, weekInfo.displayName(), targetSemester
-            );
-            evaluationRepository.deleteAll(evals);
+        List<StudentEvaluation> report = findEvaluations(normalizedId, weekInfo.displayName(), targetSemester, sessionYear,
+                courseId, actor);
+        List<StudentEvaluation> chosen = provider == null || provider.isBlank() ? report
+                : report.stream().filter(e -> provider.trim().equalsIgnoreCase(e.getProvider())).toList();
+        if (chosen.isEmpty()) {
+            throw new ResourceNotFoundException("Evaluation not found for student " + normalizedId + " and " + weekInfo.displayName() + ".");
         }
+        deleteReport(chosen, chosen.size() == report.size());
+    }
 
-        List<StudentEvaluation> remaining = evaluationRepository.findAllByStudentIdAndWeekAndSemester(
-                normalizedId, weekInfo.displayName(), targetSemester
-        );
-        if (remaining.isEmpty()) {
-            feedbackRepository.findByStudentIdAndWeekAndSemester(normalizedId, weekInfo.displayName(), targetSemester)
-                    .ifPresent(feedbackRepository::delete);
+    /** Deletes the given records of one report, and its feedback when nothing of the report is left. */
+    private void deleteReport(List<StudentEvaluation> records, boolean wholeReport) {
+        StudentEvaluation first = records.get(0);
+        TeacherFeedback feedback = findFeedback(first.getStudentId(), first.getWeek(), first.getSemester(),
+                first.effectiveSessionYear(), first.getCourseId()).orElse(null);
+        if (feedback != null && feedback.isReviewed()) {
+            throw new com.selva.authportal.exception.ConflictException(
+                    "This report was already reviewed by a teacher. Mark it as not reviewed before deleting it.");
         }
-
-        log.info("Deleted evaluation report for {} and {} Semester {} (provider: {})",
-                normalizedId, weekInfo.displayName(), targetSemester, provider);
+        if (audit != null) {
+            records.forEach(e -> audit.done("EVALUATION_DELETED", "EVALUATION", e.getId(),
+                    e.getWeek() + ", semester " + e.getSemester() + ", " + e.getProvider() + ", score " + e.getFinalScore()));
+        }
+        evaluationRepository.deleteAll(records);
+        if (wholeReport && feedback != null) feedbackRepository.delete(feedback);
     }
 
     /**
@@ -1840,34 +2135,20 @@ public class EvaluationService {
 
     @Transactional
     public void deleteAllReportsForStudent(String studentId, User actor) {
-        String normalizedId = studentId.trim().toUpperCase();
-
-        List<StudentEvaluation> evals = evaluationRepository.findByStudentId(normalizedId);
-        List<TeacherFeedback> fbs = feedbackRepository.findByStudentId(normalizedId);
-
-        if (actor != null && actor.getRole() == Role.TEACHER) {
-            evals.stream()
-                    .map(StudentEvaluation::getSemester)
-                    .filter(Objects::nonNull)
-                    .filter(sem -> sem == 2)
-                    .distinct()
-                    .forEach(sem -> assertTeacherCanAccessStudent(actor, normalizedId, null, sem));
-            fbs.stream()
-                    .map(TeacherFeedback::getSemester)
-                    .filter(Objects::nonNull)
-                    .filter(sem -> sem == 2)
-                    .distinct()
-                    .forEach(sem -> assertTeacherCanAccessStudent(actor, normalizedId, null, sem));
+        String normalizedId = studentId.trim().toUpperCase(Locale.ROOT);
+        boolean limited = actor != null && TeacherAccessService.isLimited(actor);
+        Map<String, List<StudentEvaluation>> reports = new LinkedHashMap<>();
+        for (StudentEvaluation e : evaluationRepository.findByStudentId(normalizedId)) {
+            if (limited && !isTaught(access.students(actor.getId(), e.effectiveSessionYear(), e.getSemester(), normalizedId),
+                    normalizedId, e.getCourseId())) continue;
+            reports.computeIfAbsent(feedbackKey(normalizedId, e.getWeek(), e.getSemester(), e.effectiveSessionYear(),
+                    e.getCourseId()), key -> new ArrayList<>()).add(e);
         }
-
-        if (!evals.isEmpty()) {
-            evaluationRepository.deleteAll(evals);
+        if (reports.isEmpty()) {
+            if (limited) allowedCourses(actor, normalizedId, null, AcademicScope.currentSemester(), null);
+            throw new ResourceNotFoundException("No evaluation reports found for student " + normalizedId + ".");
         }
-
-        if (!fbs.isEmpty()) {
-            feedbackRepository.deleteAll(fbs);
-        }
-
-        log.info("Deleted all evaluation reports and feedback for student {}", normalizedId);
+        reports.values().forEach(records -> deleteReport(records, true));
+        log.info("Deleted {} evaluation reports of one student", reports.size());
     }
 }

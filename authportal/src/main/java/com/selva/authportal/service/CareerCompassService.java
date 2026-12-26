@@ -46,7 +46,7 @@ public class CareerCompassService {
                 .user(user)
                 .build());
 
-        log.debug("Recorded Career Compass click id={} for user={}", saved.getId(), user.getEmail());
+        log.debug("Recorded Career Compass click id={}", saved.getId());
 
         return CareerCompassClickDetailDTO.builder()
                 .id(saved.getId())

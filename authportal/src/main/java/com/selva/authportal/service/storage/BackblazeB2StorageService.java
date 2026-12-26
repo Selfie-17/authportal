@@ -1,5 +1,9 @@
 package com.selva.authportal.service.storage;
 
+import java.time.Duration;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
+import software.amazon.awssdk.core.exception.SdkException;
+import com.selva.authportal.exception.StorageUnavailableException;
 import com.selva.authportal.config.BackblazeStorageProperties;
 import com.selva.authportal.service.StorageService;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +59,15 @@ public class BackblazeB2StorageService implements StorageService {
                 .serviceConfiguration(S3Configuration.builder()
                         .pathStyleAccessEnabled(true)
                         .build())
+                // A silent connection ends after 30 seconds instead of holding a request forever.
+                .httpClientBuilder(ApacheHttpClient.builder()
+                        .connectionTimeout(Duration.ofSeconds(5))
+                        .connectionAcquisitionTimeout(Duration.ofSeconds(10))
+                        .socketTimeout(Duration.ofSeconds(30))
+                        .maxConnections(50))
+                .overrideConfiguration(o -> o
+                        .retryStrategy(b -> b.maxAttempts(3))
+                        .apiCallTimeout(Duration.ofSeconds(120)))
                 .build();
 
         log.info("Initialized BackblazeB2StorageService for bucket '{}' at endpoint '{}' [region: {}]",
@@ -83,10 +96,8 @@ public class BackblazeB2StorageService implements StorageService {
             s3Client.putObject(putRequest, RequestBody.fromInputStream(inputStream, sizeBytes));
             log.info("Stored file in Backblaze B2: key={}, sizeBytes={}", storageKey, sizeBytes);
             return storageKey;
-        } catch (S3Exception e) {
-            log.error("Failed to store file in Backblaze B2: key={}, status={}, error={}",
-                    storageKey, e.statusCode(), e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage());
-            throw new IOException("Failed to upload file to Backblaze B2 storage: " + storageKey, e);
+        } catch (SdkException e) {
+            throw failed("store", e);
         }
     }
 
@@ -99,18 +110,16 @@ public class BackblazeB2StorageService implements StorageService {
                     .key(storageKey)
                     .build();
 
-            return s3Client.getObject(getRequest);
+            return new StoredFileStream(s3Client.getObject(getRequest));
         } catch (NoSuchKeyException e) {
-            log.warn("File not found in Backblaze B2: key={}", storageKey);
             throw new FileNotFoundException("Backblaze B2 object not found: " + storageKey);
         } catch (S3Exception e) {
             if (e.statusCode() == 404) {
-                log.warn("File not found in Backblaze B2 (404): key={}", storageKey);
                 throw new FileNotFoundException("Backblaze B2 object not found: " + storageKey);
             }
-            log.error("Failed to open stream from Backblaze B2: key={}, status={}, error={}",
-                    storageKey, e.statusCode(), e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage());
-            throw new IOException("Failed to read file from Backblaze B2 storage: " + storageKey, e);
+            throw failed("open", e);
+        } catch (SdkException e) {
+            throw failed("open", e);
         }
     }
 
@@ -133,10 +142,9 @@ public class BackblazeB2StorageService implements StorageService {
             if (e.statusCode() == 404) {
                 return false;
             }
-            log.warn("Error checking file existence in Backblaze B2: key={}, status={}", storageKey, e.statusCode());
-            return false;
-        } catch (Exception e) {
-            return false;
+            throw failed("check", e);
+        } catch (SdkException e) {
+            throw failed("check", e);
         }
     }
 
@@ -153,9 +161,8 @@ public class BackblazeB2StorageService implements StorageService {
 
             s3Client.deleteObject(deleteRequest);
             log.info("Deleted object from Backblaze B2: key={}", storageKey);
-        } catch (S3Exception e) {
-            log.error("Failed to delete object from Backblaze B2: key={}, status={}", storageKey, e.statusCode());
-            throw new IOException("Failed to delete file from Backblaze B2: " + storageKey, e);
+        } catch (SdkException e) {
+            throw failed("delete", e);
         }
     }
 
@@ -189,14 +196,21 @@ public class BackblazeB2StorageService implements StorageService {
                             .bucket(bucketName)
                             .delete(Delete.builder().objects(batch).build())
                             .build();
-                    s3Client.deleteObjects(deleteObjectsRequest);
+                    var result = s3Client.deleteObjects(deleteObjectsRequest);
+                    if (result != null && result.hasErrors()) {
+                        throw new StorageUnavailableException(result.errors().size() + " stored files could not be deleted.", null);
+                    }
                 }
                 log.info("Purged {} objects under prefix '{}' in Backblaze B2", toDelete.size(), normalizedPrefix);
             }
-        } catch (S3Exception e) {
-            log.error("Failed to delete prefix '{}' from Backblaze B2: status={}", normalizedPrefix, e.statusCode());
-            throw new IOException("Failed to purge prefix from Backblaze B2: " + normalizedPrefix, e);
+        } catch (SdkException e) {
+            throw failed("delete", e);
         }
+    }
+
+    private static StorageUnavailableException failed(String operation, SdkException e) {
+        String status = e instanceof S3Exception s ? String.valueOf(s.statusCode()) : "none";
+        return new StorageUnavailableException("Cloud storage could not " + operation + " a file (status " + status + ").", e);
     }
 
     private void validateKey(String key) {

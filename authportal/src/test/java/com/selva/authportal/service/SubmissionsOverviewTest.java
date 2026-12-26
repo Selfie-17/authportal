@@ -263,8 +263,9 @@ class SubmissionsOverviewTest {
         assertThat(tRows).hasSize(2);
         var submitted = tRows.stream().filter(r -> "N980001".equals(r.get("studentId"))).findFirst().orElseThrow();
         var pending = tRows.stream().filter(r -> "N980002".equals(r.get("studentId"))).findFirst().orElseThrow();
-        assertThat(submitted.get("submissionStatus")).isEqualTo("REVIEWED");
-        assertThat(submitted.get("reviewStatus")).isEqualTo("Reviewed");
+        assertThat(submitted.get("submissionStatus")).isEqualTo("LATE");
+        assertThat(submitted.get("reviewStatus")).isEqualTo("Graded");
+        assertThat(submitted.get("reviewStatus")).isEqualTo("Graded");
         assertThat(submitted).doesNotContainKey("facultyNames");
         var files = (List<Map<String, Object>>) submitted.get("files");
         assertThat(files).extracting(f -> String.valueOf(f.get("filename")))

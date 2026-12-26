@@ -3,7 +3,6 @@ package com.selva.authportal.controller;
 import com.selva.authportal.dto.*;
 import com.selva.authportal.email.EmailSendRequest;
 import com.selva.authportal.email.EmailSendResult;
-import com.selva.authportal.email.EmailService;
 import com.selva.authportal.service.EmailBatchService;
 import com.selva.authportal.service.ReportEmailService;
 import jakarta.validation.Valid;
@@ -14,7 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import com.selva.authportal.security.CustomUserDetails;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -33,9 +32,9 @@ import java.util.Map;
 @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")
 public class EmailReportController {
 
-    private final EmailService emailService;
     private final ReportEmailService reportEmailService;
     private final EmailBatchService emailBatchService;
+    private final com.selva.authportal.service.AutomaticEmails automaticEmails;
     private final com.selva.authportal.service.ZipReportEmailService zipReportEmailService;
     private final com.selva.authportal.email.GmailRestApiService gmailRestApiService;
 
@@ -51,10 +50,12 @@ public class EmailReportController {
      * Generic email send endpoint for single or customized emails.
      */
     @PostMapping("/send")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EmailSendResult> sendGenericEmail(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody EmailSendRequest request
     ) {
-        EmailSendResult result = emailService.sendEmail(request);
+        EmailSendResult result = reportEmailService.sendFile(request, principal.getUser());
         return ResponseEntity.ok(result);
     }
 
@@ -63,9 +64,10 @@ public class EmailReportController {
      */
     @PostMapping("/send-student-report")
     public ResponseEntity<EmailSendResult> sendStudentReport(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody StudentReportEmailRequest request
     ) {
-        EmailSendResult result = reportEmailService.sendStudentReportEmail(request);
+        EmailSendResult result = reportEmailService.sendStudentReportEmail(request, principal.getUser());
         return ResponseEntity.ok(result);
     }
 
@@ -74,11 +76,10 @@ public class EmailReportController {
      */
     @PostMapping(path = {"/send-batch", "/batch/send"})
     public ResponseEntity<EmailBatchResponse> sendBatch(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody BatchSendRequest request
     ) {
-        String teacherEmail = (userDetails != null) ? userDetails.getUsername() : "teacher@rguktn.ac.in";
-        EmailBatchResponse response = emailBatchService.sendBatch(request, teacherEmail);
+        EmailBatchResponse response = emailBatchService.sendBatch(request, principal.getUser());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
     }
 
@@ -86,12 +87,13 @@ public class EmailReportController {
      * Retrieves flat email history (all individual sent, failed, and retrying emails).
      */
     @GetMapping(value = "/history", params = "!page")
-    public ResponseEntity<List<EmailHistoryItemDTO>> getHistory() {
-        return ResponseEntity.ok(emailBatchService.getEmailHistory());
+    public ResponseEntity<List<EmailHistoryItemDTO>> getHistory(@AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseEntity.ok(emailBatchService.getEmailHistory(principal.getUser()));
     }
 
     @GetMapping(value = "/history", params = "page")
     public ResponseEntity<EmailHistoryPageResponse> getHistoryPage(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @RequestParam("page") int page,
             @RequestParam(value = "size", defaultValue = "20") int size,
             @RequestParam(value = "failedOnly", defaultValue = "false") boolean failedOnly,
@@ -100,15 +102,15 @@ public class EmailReportController {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Invalid email history page or size. Page size must be between 1 and 100.");
         }
-        return ResponseEntity.ok(emailBatchService.getEmailHistoryPage(page, size, failedOnly, query));
+        return ResponseEntity.ok(emailBatchService.getEmailHistoryPage(page, size, failedOnly, query, principal.getUser()));
     }
 
     /**
      * Retries sending a specific failed email by recipient record ID.
      */
     @PostMapping("/retry/{id}")
-    public ResponseEntity<EmailBatchRecipientDTO> retryEmailById(@PathVariable("id") Long id) {
-        return ResponseEntity.ok(emailBatchService.retryRecipient(id));
+    public ResponseEntity<EmailBatchRecipientDTO> retryEmailById(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable("id") Long id) {
+        return ResponseEntity.ok(emailBatchService.retryRecipient(id, principal.getUser()));
     }
 
     /**
@@ -116,12 +118,13 @@ public class EmailReportController {
      */
     @PostMapping(value = "/send-custom-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<EmailSendResult> sendCustomFileReport(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @RequestParam("file") MultipartFile file,
             @RequestParam("recipientEmail") String recipientEmail,
             @RequestParam(value = "subject", required = false) String subject,
             @RequestParam(value = "message", required = false) String message
     ) throws IOException {
-        EmailSendResult result = reportEmailService.sendCustomReportEmail(file, recipientEmail, subject, message);
+        EmailSendResult result = reportEmailService.sendCustomReportEmail(file, recipientEmail, subject, message, principal.getUser());
         return ResponseEntity.status(HttpStatus.OK).body(result);
     }
 
@@ -130,6 +133,7 @@ public class EmailReportController {
      */
     @PostMapping(value = "/send-raw", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<EmailSendResult> sendRawReport(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @RequestBody Map<String, String> payload
     ) {
         String recipientEmail = payload.get("recipientEmail");
@@ -138,7 +142,7 @@ public class EmailReportController {
         String content = payload.get("content");
         String message = payload.get("message");
 
-        EmailSendResult result = reportEmailService.sendRawContentEmail(recipientEmail, subject, filename, content, message);
+        EmailSendResult result = reportEmailService.sendRawContentEmail(recipientEmail, subject, filename, content, message, principal.getUser());
         return ResponseEntity.ok(result);
     }
 
@@ -147,11 +151,10 @@ public class EmailReportController {
      */
     @PostMapping("/test-report")
     public ResponseEntity<EmailSendResult> sendTestReport(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody TestEmailRequest request
     ) {
-        String teacherEmail = (userDetails != null) ? userDetails.getUsername() : "teacher@rguktn.ac.in";
-        EmailSendResult result = emailBatchService.sendTestReport(request, teacherEmail);
+        EmailSendResult result = emailBatchService.sendTestReport(request, principal.getUser());
         return ResponseEntity.ok(result);
     }
 
@@ -160,9 +163,10 @@ public class EmailReportController {
      */
     @PostMapping("/batch/preview")
     public ResponseEntity<BatchPreviewResponse> previewBatch(
+            @AuthenticationPrincipal CustomUserDetails principal,
             @Valid @RequestBody BatchPreviewRequest request
     ) {
-        BatchPreviewResponse response = emailBatchService.previewBatch(request);
+        BatchPreviewResponse response = emailBatchService.previewBatch(request, principal.getUser());
         return ResponseEntity.ok(response);
     }
 
@@ -170,32 +174,32 @@ public class EmailReportController {
      * Lists all email batches with summary counts and status.
      */
     @GetMapping("/batches")
-    public ResponseEntity<List<EmailBatchResponse>> getBatches() {
-        return ResponseEntity.ok(emailBatchService.getBatches());
+    public ResponseEntity<List<EmailBatchResponse>> getBatches(@AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseEntity.ok(emailBatchService.getBatches(principal.getUser()));
     }
 
     /**
      * Retrieves detailed information and recipient records for a specific batch.
      */
     @GetMapping("/batches/{batchId}")
-    public ResponseEntity<EmailBatchResponse> getBatchDetails(@PathVariable("batchId") Long batchId) {
-        return ResponseEntity.ok(emailBatchService.getBatchDetails(batchId));
+    public ResponseEntity<EmailBatchResponse> getBatchDetails(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable("batchId") Long batchId) {
+        return ResponseEntity.ok(emailBatchService.getBatchDetails(batchId, principal.getUser()));
     }
 
     /**
      * Retries failed recipient deliveries in a batch.
      */
     @PostMapping("/batches/{batchId}/retry")
-    public ResponseEntity<EmailBatchResponse> retryBatchFailed(@PathVariable("batchId") Long batchId) {
-        return ResponseEntity.ok(emailBatchService.retryFailed(batchId));
+    public ResponseEntity<EmailBatchResponse> retryBatchFailed(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable("batchId") Long batchId) {
+        return ResponseEntity.ok(emailBatchService.retryFailed(batchId, principal.getUser()));
     }
 
     /**
      * Retrieves dashboard KPI metrics.
      */
     @GetMapping("/statistics")
-    public ResponseEntity<EmailStatisticsResponse> getStatistics() {
-        return ResponseEntity.ok(emailBatchService.getStatistics());
+    public ResponseEntity<EmailStatisticsResponse> getStatistics(@AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseEntity.ok(emailBatchService.getStatistics(principal.getUser()));
     }
 
     /**
@@ -210,34 +214,35 @@ public class EmailReportController {
      * Saves automated report sending configuration.
      */
     @PostMapping("/automation")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EmailAutomationDTO> saveAutomationConfig(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal CustomUserDetails principal,
             @RequestBody EmailAutomationDTO dto
     ) {
-        String teacherEmail = (userDetails != null) ? userDetails.getUsername() : "teacher@rguktn.ac.in";
-        return ResponseEntity.ok(emailBatchService.saveAutomationConfig(dto, teacherEmail));
+        return ResponseEntity.ok(emailBatchService.saveAutomationConfig(dto, principal.getUser().getEmail()));
     }
 
-    /**
-     * Analyzes an uploaded ZIP archive or local path containing student HTML evaluation reports,
-     * extracts student IDs, detects emails, and returns the parsed report preview.
-     */
+    /** Automatic emails that wait or failed. */
+    @GetMapping("/automation/queue")
+    @PreAuthorize("hasRole('ADMIN')")
+    public java.util.Map<String, Object> automaticEmails(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return automaticEmails.open(page, size);
+    }
+
+    @PostMapping("/automation/queue/{id}/retry")
+    @PreAuthorize("hasRole('ADMIN')")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.ACCEPTED)
+    public void retryAutomaticEmail(@org.springframework.web.bind.annotation.PathVariable long id) {
+        automaticEmails.retry(id);
+    }
+
+    /** Reads an uploaded ZIP of student HTML reports and lists what it contains. */
     @PostMapping(path = "/reports-zip/parse", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ZipReportsParseResponse> parseZipReportsMultipart(
-            @RequestParam(value = "file", required = false) MultipartFile file,
-            @RequestParam(value = "filePath", required = false) String filePath
+    public ResponseEntity<ZipReportsParseResponse> parseZipReports(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam("file") MultipartFile file
     ) {
-        ZipReportsParseResponse response = zipReportEmailService.parseZipReports(file, filePath);
-        return ResponseEntity.ok(response);
-    }
-
-    @PostMapping(path = "/reports-zip/parse", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ZipReportsParseResponse> parseZipReportsJson(
-            @RequestBody(required = false) Map<String, String> body
-    ) {
-        String filePath = (body != null) ? body.get("filePath") : null;
-        ZipReportsParseResponse response = zipReportEmailService.parseZipReports(null, filePath);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(zipReportEmailService.parseZipReports(file, principal.getUser()));
     }
 
     /**
@@ -246,54 +251,45 @@ public class EmailReportController {
      */
     @PostMapping(path = "/reports-zip/send", consumes = {MediaType.MULTIPART_FORM_DATA_VALUE})
     public ResponseEntity<ZipReportsSendResponse> sendZipReports(
-            @AuthenticationPrincipal UserDetails userDetails,
-            @RequestParam(value = "file", required = false) MultipartFile file,
-            @RequestParam(value = "filePath", required = false) String filePath,
-            @RequestParam(value = "year", required = false, defaultValue = "E2") String year,
-            @RequestParam(value = "week", required = false, defaultValue = "Week 4") String week,
-            @RequestParam(value = "section", required = false, defaultValue = "1") String section,
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "year", required = false) String year,
+            @RequestParam("week") String week,
+            @RequestParam(value = "section", required = false) String section,
             @RequestParam(value = "facultyMessage", required = false) String facultyMessage,
             @RequestParam(value = "targetOverrideEmail", required = false) String targetOverrideEmail,
             @RequestParam(value = "selectedStudentIds", required = false) List<String> selectedStudentIds
     ) {
-        String teacherEmail = (userDetails != null) ? userDetails.getUsername() : "teacher@rguktn.ac.in";
         ZipReportsSendRequest request = ZipReportsSendRequest.builder()
                 .year(year)
                 .week(week)
                 .section(section)
                 .facultyMessage(facultyMessage)
                 .targetOverrideEmail(targetOverrideEmail)
-                .sourceFilePath(filePath)
                 .selectedStudentIds(selectedStudentIds)
                 .build();
 
-        ZipReportsSendResponse response = zipReportEmailService.sendZipReports(request, file, filePath, teacherEmail);
+        ZipReportsSendResponse response = zipReportEmailService.sendZipReports(request, file, principal.getUser());
         return ResponseEntity.ok(response);
     }
 
-    /**
-     * Generates the Google OAuth consent URL for connecting a Gmail account via Gmail REST API over HTTPS (Port 443).
-     * Bypasses Render's outbound SMTP block completely.
-     */
+    /** Starts connecting the Gmail account that sends all emails. Administrators only. */
     @GetMapping("/oauth/connect-url")
-    public ResponseEntity<Map<String, String>> getOAuthConnectUrl(@RequestParam("redirectUri") String redirectUri) {
-        String authUrl = gmailRestApiService.buildAuthorizationUrl(redirectUri);
-        return ResponseEntity.ok(Map.of("url", authUrl));
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Map<String, String>> getOAuthConnectUrl(
+            @AuthenticationPrincipal CustomUserDetails principal, @RequestParam("redirectUri") String redirectUri) {
+        return ResponseEntity.ok(Map.of("url", gmailRestApiService.buildAuthorizationUrl(redirectUri, principal.getUser())));
     }
 
-    /**
-     * Exchanges a Google OAuth authorization code for a persistent refresh token to enable Gmail REST API dispatching.
-     */
+    /** Finishes connecting. The state must be the one given to the same administrator a few minutes ago. */
     @PostMapping("/oauth/exchange-code")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> exchangeOAuthCode(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal CustomUserDetails principal,
             @RequestBody Map<String, String> body
     ) {
-        String code = body.get("code");
-        String redirectUri = body.get("redirectUri");
-        String adminEmail = (userDetails != null) ? userDetails.getUsername() : null;
-        Map<String, Object> result = gmailRestApiService.exchangeAuthorizationCode(code, redirectUri, adminEmail);
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(gmailRestApiService.exchangeAuthorizationCode(
+                body.get("code"), body.get("redirectUri"), body.get("state"), principal.getUser()));
     }
 
     /**

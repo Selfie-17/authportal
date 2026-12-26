@@ -1,5 +1,6 @@
 package com.selva.authportal;
 
+import com.selva.authportal.service.PasswordRecoveryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.controller.AuthController;
 import com.selva.authportal.dto.*;
@@ -18,10 +19,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
@@ -36,78 +40,21 @@ class AuthControllerTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        AuthController authController = new AuthController(authService);
+        AuthController authController = new AuthController(authService, mock(PasswordRecoveryService.class));
         mockMvc = MockMvcBuilders.standaloneSetup(authController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
     @Test
-    @DisplayName("POST /api/auth/register with valid student data should return 201 Created")
-    void testRegisterValid() throws Exception {
-        RegisterRequest request = RegisterRequest.builder()
-                .name("Selva")
-                .email("n210921@rguktn.ac.in")
-                .password("StrongPassword123")
-                .build();
-
-        AuthResponse authResponse = AuthResponse.builder()
-                .token("mocked.jwt.token")
-                .tokenType("Bearer")
-                .expiresIn(86400)
-                .user(UserResponse.builder()
-                        .id(1L)
-                        .name("Selva")
-                        .email("n210921@rguktn.ac.in")
-                        .role(Role.STUDENT)
-                        .authProvider(AuthProvider.LOCAL)
-                        .enabled(true)
-                        .build())
-                .build();
-
-        when(authService.register(any(RegisterRequest.class))).thenReturn(authResponse);
-
+    @DisplayName("POST /api/auth/register is closed and creates nothing")
+    void testRegistrationClosed() throws Exception {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.token").value("mocked.jwt.token"))
-                .andExpect(jsonPath("$.user.email").value("n210921@rguktn.ac.in"))
-                .andExpect(jsonPath("$.user.role").value("STUDENT"));
-    }
-
-    @Test
-    @DisplayName("POST /api/auth/register with short password should fail with 400 Bad Request")
-    void testRegisterInvalidPassword() throws Exception {
-        RegisterRequest request = RegisterRequest.builder()
-                .name("Selva")
-                .email("n210921@rguktn.ac.in")
-                .password("short") // < 8 characters
-                .build();
-
-        mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors.password").exists());
-    }
-
-    @Test
-    @DisplayName("POST /api/auth/register with invalid email format should fail with 400")
-    void testRegisterInvalidEmail() throws Exception {
-        RegisterRequest request = RegisterRequest.builder()
-                .name("Selva")
-                .email("not-an-email")
-                .password("StrongPassword123")
-                .build();
-
-        mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors.email").exists());
+                        .content("{\"name\":\"X\",\"email\":\"n210921@rguktn.ac.in\",\"password\":\"StrongPassword123\"}"))
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.code").value("REGISTRATION_DISABLED"));
+        verifyNoInteractions(authService);
     }
 
     @Test
@@ -132,7 +79,7 @@ class AuthControllerTest {
                         .build())
                 .build();
 
-        when(authService.login(any(LoginRequest.class))).thenReturn(authResponse);
+        when(authService.login(any(LoginRequest.class), any())).thenReturn(authResponse);
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

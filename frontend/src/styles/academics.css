@@ -3495,15 +3495,16 @@
   line-height: 1.25;
 }
 
-.sub-st-compact-table .col-student { width: 17%; }
+.sub-st-compact-table .col-student { width: 15%; }
 .sub-st-compact-table .col-id { width: 10%; }
 .sub-st-compact-table .col-branch { width: 9%; }
 .sub-st-compact-table .col-year { width: 6%; }
 .sub-st-compact-table .col-section { width: 9%; }
-.sub-st-compact-table .col-lab { width: 18%; }
+.sub-st-compact-table .col-lab { width: 16%; }
 .sub-st-compact-table .col-week { width: 6%; }
 .sub-st-compact-table .col-status { width: 9%; }
-.sub-st-compact-table .col-date { width: 12%; }
+.sub-st-compact-table .col-date { width: 16%; }
+.sub-st-compact-table tbody td.col-date { white-space: normal; } /* wraps rather than cutting the time off */
 .sub-st-compact-table .col-expand {
   width: 44px;
   padding-left: 0.25rem;
@@ -4344,4 +4345,38 @@
     width: 100%;
     text-align: center;
   }
+}
+
+/* Submission rules in the week editor */
+.teacher-week-rules { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: .6rem; }
+.teacher-week-rules legend { padding: 0; margin-bottom: .5rem; }
+.teacher-rules-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.teacher-rules-row .academic-field { flex: 1 1 13rem; }
+.teacher-rule-check { display: inline-flex; align-items: center; gap: .5rem; font-size: .88rem; color: #334155; }
+.teacher-week-rules summary { cursor: pointer; font-size: .88rem; color: #334155; overflow-wrap: anywhere; }
+.teacher-rule-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .4rem .75rem; margin: .6rem 0; }
+.teacher-week-rules p { margin: 0; }
+
+.sub-st-ai-draft {
+  display: block;
+  margin-top: 0.2rem;
+  color: #92400e;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ai-draft-panel {
+  margin-top: 1rem;
+}
+
+.ai-draft-official {
+  padding: 0.75rem 1rem;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.ai-draft-official p {
+  margin: 0 0 0.4rem;
 }

@@ -12,17 +12,24 @@ import java.util.List;
 @Repository
 public interface EmailBatchRepository extends JpaRepository<EmailBatch, Long> {
 
-    List<EmailBatch> findAllByOrderByCreatedAtDesc();
+    List<EmailBatch> findTop200ByOrderByCreatedAtDesc();
 
-    @Query("SELECT COUNT(b) FROM EmailBatch b WHERE b.createdAt >= :since")
-    long countBatchesCreatedSince(@Param("since") Instant since);
+    List<EmailBatch> findTop200ByCreatedByOrderByCreatedAtDesc(String createdBy);
 
-    @Query("SELECT COALESCE(SUM(b.sentCount), 0) FROM EmailBatch b")
-    long sumTotalSentCount();
+    interface Totals {
+        long getSentToday();
+        long getSent();
+        long getFailed();
+        long getPending();
+    }
 
-    @Query("SELECT COALESCE(SUM(b.failedCount), 0) FROM EmailBatch b")
-    long sumTotalFailedCount();
-
-    @Query("SELECT COALESCE(SUM(b.pendingCount), 0) FROM EmailBatch b WHERE b.status IN ('PENDING', 'PROCESSING')")
-    long sumTotalPendingCount();
+    /** Counts of single emails; a null sender means everyone. */
+    @Query("""
+            SELECT COALESCE(SUM(CASE WHEN r.status = 'SENT' AND r.sentAt >= :since THEN 1 ELSE 0 END), 0) AS sentToday,
+                   COALESCE(SUM(CASE WHEN r.status = 'SENT' THEN 1 ELSE 0 END), 0) AS sent,
+                   COALESCE(SUM(CASE WHEN r.status = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed,
+                   COALESCE(SUM(CASE WHEN r.status NOT IN ('SENT', 'FAILED') THEN 1 ELSE 0 END), 0) AS pending
+            FROM EmailBatchRecipient r JOIN r.batch b WHERE (:sender IS NULL OR b.createdBy = :sender)
+            """)
+    Totals totals(@Param("sender") String sender, @Param("since") Instant since);
 }

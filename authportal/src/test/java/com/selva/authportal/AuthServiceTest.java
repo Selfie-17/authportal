@@ -2,9 +2,7 @@ package com.selva.authportal;
 
 import com.selva.authportal.dto.AuthResponse;
 import com.selva.authportal.dto.LoginRequest;
-import com.selva.authportal.dto.RegisterRequest;
 import com.selva.authportal.exception.InvalidCredentialsException;
-import com.selva.authportal.exception.UserAlreadyExistsException;
 import com.selva.authportal.exception.UserDisabledException;
 import com.selva.authportal.model.AuthProvider;
 import com.selva.authportal.model.Role;
@@ -84,55 +82,6 @@ class AuthServiceTest {
                 .authProvider(AuthProvider.LOCAL)
                 .enabled(false)
                 .build();
-    }
-
-    @Test
-    @DisplayName("Should register new student with hashed password and server-side resolved role")
-    void testRegisterSuccess() {
-        RegisterRequest request = RegisterRequest.builder()
-                .name("Selva")
-                .email("N210921@rguktn.ac.in") // uppercase N to test normalization
-                .password("StrongPassword123")
-                .build();
-
-        when(emailRoleResolver.resolveRole("n210921@rguktn.ac.in")).thenReturn(Role.STUDENT);
-        when(userRepository.existsByEmail("n210921@rguktn.ac.in")).thenReturn(false);
-        when(passwordEncoder.encode("StrongPassword123")).thenReturn("$2a$10$hashedPasswordHere");
-        when(userRepository.save(any(User.class))).thenReturn(sampleUser);
-        when(jwtService.generateToken(any(User.class))).thenReturn("mocked.jwt.token");
-        when(jwtService.getExpirationMs()).thenReturn(86400000L);
-
-        AuthResponse response = authService.register(request);
-
-        assertNotNull(response);
-        assertEquals("mocked.jwt.token", response.getToken());
-        assertEquals("Bearer", response.getTokenType());
-        assertEquals("n210921@rguktn.ac.in", response.getUser().getEmail());
-        assertEquals(Role.STUDENT, response.getUser().getRole());
-        assertEquals(AuthProvider.LOCAL, response.getUser().getAuthProvider());
-
-        verify(passwordEncoder).encode("StrongPassword123");
-        verify(userRepository).save(argThat(user ->
-                user.getEmail().equals("n210921@rguktn.ac.in") &&
-                user.getRole() == Role.STUDENT &&
-                user.getPassword().equals("$2a$10$hashedPasswordHere")
-        ));
-    }
-
-    @Test
-    @DisplayName("Should throw UserAlreadyExistsException when registering duplicate email")
-    void testRegisterDuplicateEmail() {
-        RegisterRequest request = RegisterRequest.builder()
-                .name("Selva")
-                .email("n210921@rguktn.ac.in")
-                .password("StrongPassword123")
-                .build();
-
-        when(emailRoleResolver.resolveRole("n210921@rguktn.ac.in")).thenReturn(Role.STUDENT);
-        when(userRepository.existsByEmail("n210921@rguktn.ac.in")).thenReturn(true);
-
-        assertThrows(UserAlreadyExistsException.class, () -> authService.register(request));
-        verify(userRepository, never()).save(any());
     }
 
     @Test

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { safeHtml } from '../utils/safeHtml';
 import Navbar from '../components/Navbar';
 import ProfileAvatar from '../components/ProfileAvatar';
 import AdminStatCard from '../components/admin/AdminStatCard';
@@ -6,18 +7,21 @@ import RoleBadge from '../components/admin/RoleBadge';
 import StatusBadge from '../components/admin/StatusBadge';
 import UserActionsMenu from '../components/admin/UserActionsMenu';
 import Pagination from '../components/admin/Pagination';
+import LoadFailure from '../components/admin/LoadFailure';
+import AdminAuditLog from '../components/admin/AdminAuditLog';
+import AdminSubmissions from '../components/admin/AdminSubmissions';
 import { adminService } from '../services/adminService';
 import { authService } from '../services/authService';
 import { evaluationService } from '../services/evaluationService';
-import { submissionService } from '../services/submissionService';
 import { emailService } from '../services/emailService';
 import { extractStudentIdFromEmail } from '../utils/studentDataHelper';
-import { currentTerm } from '../components/academics/AcademicUI';
+import { currentTerm, sessionLabel } from '../components/academics/AcademicUI';
+import { API_ENDPOINTS } from '../config/api';
 import '../styles/portal.css';
 import '../styles/admin-console.css';
 
 const USERS_PER_PAGE = 8;
-const SUBMISSIONS_PER_PAGE = 12;
+const FEEDBACKS_PER_PAGE = 50;
 
 export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState('users'); // 'users' | 'submissions' | 'feedbacks' | 'emailTest'
@@ -36,6 +40,10 @@ export default function AdminDashboardPage() {
   const [fbWeek, setFbWeek] = useState('');
   const [fbReviewed, setFbReviewed] = useState('');
   const [fbLoading, setFbLoading] = useState(false);
+  const [fbError, setFbError] = useState('');
+  const [fbPage, setFbPage] = useState(1);
+  const [fbTotal, setFbTotal] = useState(0);
+  const [fbRevision, setFbRevision] = useState(0);
   const [viewingFeedback, setViewingFeedback] = useState(null);
   const [deletingFbId, setDeletingFbId] = useState(null);
   const [openingPdfKey, setOpeningPdfKey] = useState(null);
@@ -47,6 +55,7 @@ export default function AdminDashboardPage() {
   const [userQuery, setUserQuery] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('');
   const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState('');
   const [showAddUserModal, setShowAddUserModal] = useState(false);
 
   // Pagination State for Users
@@ -60,26 +69,23 @@ export default function AdminDashboardPage() {
   const [addUserLoading, setAddUserLoading] = useState(false);
   const [addUserError, setAddUserError] = useState(null);
 
-  // Submissions State
-  const [submissions, setSubmissions] = useState([]);
-  const [submissionPage, setSubmissionPage] = useState(1);
-  const [totalSubmissions, setTotalSubmissions] = useState(0);
-  const [submissionRevision, setSubmissionRevision] = useState(0);
-  const [subSessionYear, setSubSessionYear] = useState('');
-  const [subSemester, setSubSemester] = useState('');
-  const [subCourseId, setSubCourseId] = useState('');
-  const [subWeek, setSubWeek] = useState('');
-  const [subYear, setSubYear] = useState('');
-  const [subSection, setSubSection] = useState('');
-  const [subStudentId, setSubStudentId] = useState('');
-  const [subLoading, setSubLoading] = useState(false);
-  const [subFilterOptions, setSubFilterOptions] = useState({ years: [], sections: [], courses: [] });
-  const [downloadingZip, setDownloadingZip] = useState(false);
-
   // Evaluation JSON Upload State (Admin Only)
   const [uploadingJson, setUploadingJson] = useState(false);
   const [uploadTargetProvider, setUploadTargetProvider] = useState('gemini');
   const [uploadSemester, setUploadSemester] = useState(() => currentTerm().semester);
+  const [uploadSession, setUploadSession] = useState(() => currentTerm().year);
+  const [uploadCourse, setUploadCourse] = useState('');
+  const [uploadSubjects, setUploadSubjects] = useState([]);
+
+  useEffect(() => {
+    let current = true;
+    setUploadCourse('');
+    setUploadSubjects([]);
+    evaluationService.getSubjects(uploadSession, uploadSemester)
+      .then((subjects) => { if (current) setUploadSubjects(subjects); })
+      .catch((err) => { if (current) setBannerErr(err.message); });
+    return () => { current = false; };
+  }, [uploadSession, uploadSemester]);
   const fileInputRef = useRef(null);
 
   // Action Feedback
@@ -255,12 +261,13 @@ export default function AdminDashboardPage() {
           setCurrentPage(lastPage);
           return;
         }
+        setUsersError('');
         setTotalUsers(total);
         setUsers(Array.isArray(data)
           ? data.slice(page * USERS_PER_PAGE, (page + 1) * USERS_PER_PAGE)
           : data.users);
       } catch (err) {
-        if (!controller.signal.aborted) setBannerErr(err.message || 'Failed to load users.');
+        if (!controller.signal.aborted) setUsersError(err.message || 'Failed to load users.');
       } finally {
         if (!controller.signal.aborted) setUsersLoading(false);
       }
@@ -274,98 +281,39 @@ export default function AdminDashboardPage() {
   }, [activeTab, currentPage, userQuery, userRoleFilter, usersRevision]);
 
   useEffect(() => {
-    if (activeTab !== 'submissions') return;
+    if (activeTab !== 'feedbacks') return;
     const controller = new AbortController();
-    const page = submissionPage - 1;
-    setSubLoading(true);
+    setFbLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const data = await adminService.getSubmissions({
-          week: subWeek,
-          year: subYear,
-          section: subSection,
-          studentId: subStudentId.trim(),
-          semester: subSemester || undefined,
-          sessionYear: subSessionYear || undefined,
-          courseId: subCourseId || undefined,
-          page,
-          size: SUBMISSIONS_PER_PAGE,
+        const data = await adminService.getFeedbacks({
+          query: fbQuery.trim() || undefined,
+          week: fbWeek || undefined,
+          reviewed: fbReviewed !== '' ? fbReviewed : undefined,
+          page: fbPage - 1,
+          size: FEEDBACKS_PER_PAGE,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        const total = Array.isArray(data) ? data.length : data.totalItems;
-        const lastPage = Math.max(1, Math.ceil(total / SUBMISSIONS_PER_PAGE));
-        if (submissionPage > lastPage) {
-          setSubmissionPage(lastPage);
+        const lastPage = Math.max(1, Math.ceil(data.totalItems / FEEDBACKS_PER_PAGE));
+        if (fbPage > lastPage) {
+          setFbPage(lastPage);
           return;
         }
-        setTotalSubmissions(total);
-        setSubmissions(Array.isArray(data)
-          ? data.slice(page * SUBMISSIONS_PER_PAGE, (page + 1) * SUBMISSIONS_PER_PAGE)
-          : data.submissions);
+        setFeedbacks(data.feedbacks);
+        setFbTotal(data.totalItems);
+        setFbError('');
       } catch (err) {
-        if (!controller.signal.aborted) setBannerErr(err.message || 'Failed to load submissions.');
+        if (!controller.signal.aborted) setFbError(err.message || 'Failed to load teacher feedback logs.');
       } finally {
-        if (!controller.signal.aborted) setSubLoading(false);
+        if (!controller.signal.aborted) setFbLoading(false);
       }
-    }, subStudentId.trim() ? 250 : 0);
+    }, fbQuery.trim() ? 250 : 0);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [activeTab, submissionPage, subWeek, subYear, subSection, subStudentId, subSemester, subSessionYear, subCourseId, submissionRevision]);
-
-  const loadFeedbacks = useCallback(async () => {
-    setFbLoading(true);
-    try {
-      const data = await adminService.getFeedbacks({
-        query: fbQuery || undefined,
-        week: fbWeek || undefined,
-        reviewed: fbReviewed !== '' ? fbReviewed : undefined,
-      });
-      setFeedbacks(data);
-    } catch (err) {
-      setBannerErr(err.message || 'Failed to load teacher feedback logs.');
-    } finally {
-      setFbLoading(false);
-    }
-  }, [fbQuery, fbWeek, fbReviewed]);
-
-
-  const handleDownloadZip = async () => {
-    if (!subWeek) {
-      alert('Please select a specific week from the filters to download the batch ZIP archive.');
-      return;
-    }
-
-    try {
-      setDownloadingZip(true);
-      await submissionService.downloadSubmissionsZip({
-        week: Number(subWeek),
-        year: subYear || undefined,
-        section: subSection ? Number(subSection) : undefined,
-        semester: subSemester ? Number(subSemester) : undefined,
-        sessionYear: subSessionYear ? Number(subSessionYear) : undefined,
-        courseId: subCourseId ? Number(subCourseId) : undefined,
-      });
-    } catch (err) {
-      alert('Failed to download ZIP: ' + err.message);
-    } finally {
-      setDownloadingZip(false);
-    }
-  };
-
-  const handleDownloadSingleFile = async (submissionId, fileId, filename) => {
-    try {
-      await submissionService.downloadFile(submissionId, fileId, filename);
-    } catch (err) {
-      alert('Failed to download file: ' + err.message);
-    }
-  };
-
-  const suggestedZipName = subWeek
-    ? (subSection ? `week-${subWeek}-sec-${subSection}.zip` : `week-${subWeek}.zip`)
-    : '';
+  }, [activeTab, fbPage, fbQuery, fbWeek, fbReviewed, fbRevision]);
 
   const handleDeleteFeedback = async (id, studentId, week) => {
     if (!window.confirm(`Are you sure you want to delete the feedback record for ${studentId} (${week})?`)) {
@@ -375,7 +323,7 @@ export default function AdminDashboardPage() {
     try {
       await adminService.deleteFeedback(id);
       setBannerMsg(`Teacher feedback for ${studentId} (${week}) deleted successfully.`);
-      await loadFeedbacks();
+      setFbRevision((revision) => revision + 1);
       await loadStats();
       if (viewingFeedback?.id === id) {
         setViewingFeedback(null);
@@ -387,11 +335,11 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleAdminViewPdf = async (studentId, week) => {
+  const handleAdminViewPdf = async ({ studentId, week, semester, sessionYear, courseId }) => {
     const key = `${studentId}-${week}`;
     try {
       setOpeningPdfKey(key);
-      await evaluationService.openStudentPdfInNewTab(studentId, week);
+      await evaluationService.openStudentPdfInNewTab(studentId, week, { semester, sessionYear, courseId });
     } catch (err) {
       alert(`Could not open PDF for student ${studentId} (${week}): ${err.message}`);
     } finally {
@@ -404,22 +352,10 @@ export default function AdminDashboardPage() {
   }, [loadStats]);
 
   useEffect(() => {
-    if (activeTab === 'feedbacks') {
-      loadFeedbacks();
-    } else if (activeTab === 'emailTest') {
+    if (activeTab === 'emailTest') {
       loadSmtpStatus();
-    } else if (activeTab === 'submissions') {
-      adminService.getSubmissionFilters()
-        .then((opts) => {
-          setSubFilterOptions({
-            years: Array.isArray(opts?.years) ? opts.years : [],
-            sections: Array.isArray(opts?.sections) ? opts.sections : [],
-            courses: Array.isArray(opts?.courses) ? opts.courses : [],
-          });
-        })
-        .catch(() => {});
     }
-  }, [activeTab, loadFeedbacks, loadSmtpStatus]);
+  }, [activeTab, loadSmtpStatus]);
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
@@ -474,20 +410,10 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleDeleteSubmission = async (submissionId) => {
-    if (!window.confirm('Are you sure you want to permanently delete this submission and all associated files?')) {
-      return;
-    }
-    setBannerMsg(null);
+  const handleSubmissionDeleted = () => {
     setBannerErr(null);
-    try {
-      await adminService.deleteSubmission(submissionId);
-      setBannerMsg('Submission and physical files deleted successfully.');
-      setSubmissionRevision((revision) => revision + 1);
-      loadStats();
-    } catch (err) {
-      setBannerErr(err.message || 'Failed to delete submission.');
-    }
+    setBannerMsg('Submission and physical files deleted successfully.');
+    loadStats();
   };
 
   const handleUploadButtonClick = (provider = 'gemini') => {
@@ -508,9 +434,9 @@ export default function AdminDashboardPage() {
       setBannerMsg(null);
       setBannerErr(null);
 
-      const resp = await evaluationService.uploadJsonFile(file, uploadTargetProvider, uploadSemester);
+      const resp = await evaluationService.uploadJsonFile(file, uploadTargetProvider, uploadSemester, uploadSession, uploadCourse);
       setBannerMsg(
-        `${resp.message || 'JSON processed successfully!'} Processed ${resp.processedCount} ${uploadTargetProvider.toUpperCase()} evaluations (Semester ${resp.semester || uploadSemester}) for ${resp.weeks?.join(', ') || 'selected weeks'}.`
+        `${resp.message || 'JSON processed successfully!'} ${sessionLabel(resp.sessionYear ?? uploadSession)}, ${resp.weeks?.join(', ') || 'selected weeks'}.`
       );
       loadStats();
     } catch (err) {
@@ -549,6 +475,19 @@ export default function AdminDashboardPage() {
             </button>
             <select
               className="filter-select"
+              style={{ width: 'auto', minWidth: '118px', height: '38px' }}
+              value={uploadSession}
+              onChange={(e) => setUploadSession(Number(e.target.value))}
+              disabled={uploadingJson}
+              aria-label="Academic year for evaluation JSON upload"
+              title="Academic year for evaluation JSON upload"
+            >
+              {[0, 1, 2, 3].map((back) => currentTerm().year - back).map((year) => (
+                <option key={year} value={year}>{sessionLabel(year)}</option>
+              ))}
+            </select>
+            <select
+              className="filter-select"
               style={{ width: 'auto', minWidth: '124px', height: '38px' }}
               value={uploadSemester}
               onChange={(e) => setUploadSemester(Number(e.target.value))}
@@ -558,6 +497,20 @@ export default function AdminDashboardPage() {
             >
               <option value={1}>Semester 1</option>
               <option value={2}>Semester 2</option>
+            </select>
+            <select
+              className="filter-select"
+              style={{ width: 'auto', minWidth: '150px', maxWidth: '220px', height: '38px' }}
+              value={uploadCourse}
+              onChange={(e) => setUploadCourse(e.target.value)}
+              disabled={uploadingJson}
+              aria-label="Subject for evaluation JSON upload"
+              title="Subject for evaluation JSON upload"
+            >
+              <option value="">Subject from file</option>
+              {uploadSubjects.map((subject) => (
+                <option key={subject.courseId} value={subject.courseId}>{[subject.labName, subject.branch].filter(Boolean).join(' · ')}</option>
+              ))}
             </select>
             <button
               type="button"
@@ -699,7 +652,7 @@ export default function AdminDashboardPage() {
           >
             <span className="tab-full">Teacher Feedback Logs</span>
             <span className="tab-short">Feedback</span>
-            <span className="admin-tab-badge">{stats.totalFeedbacks !== undefined ? stats.totalFeedbacks : feedbacks.length}</span>
+            <span className="admin-tab-badge">{stats.totalFeedbacks}</span>
           </button>
           <button
             type="button"
@@ -710,6 +663,15 @@ export default function AdminDashboardPage() {
             <span className="tab-full">✉️ Test Email</span>
             <span className="tab-short">Test Email</span>
             <span className="admin-tab-badge">Single Recipient</span>
+          </button>
+          <button
+            type="button"
+            className={`admin-tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'audit'}
+            onClick={() => setActiveTab('audit')}
+          >
+            <span className="tab-full">Audit Log</span>
+            <span className="tab-short">Audit Log</span>
           </button>
         </div>
 
@@ -766,6 +728,8 @@ export default function AdminDashboardPage() {
                 <div className="spinner" style={{ margin: '0 auto 1rem' }} />
                 <p style={{ color: '#64748b' }}>Loading institutional user accounts...</p>
               </div>
+            ) : usersError ? (
+              <LoadFailure message={usersError} onRetry={() => setUsersRevision((revision) => revision + 1)} />
             ) : users.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
                 <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔍</div>
@@ -889,258 +853,7 @@ export default function AdminDashboardPage() {
         {/* TAB 2: STUDENT FILE SUBMISSIONS & BATCH ZIP                            */}
         {/* ====================================================================== */}
         {activeTab === 'submissions' && (
-          <div className="admin-card-container">
-            {/* Header with Title & Batch ZIP Action */}
-            <div className="admin-card-header-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
-                <h2 className="admin-card-header-title">Student File Submissions & Batch ZIP</h2>
-              </div>
-
-              <div className="zip-download-box" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                {subWeek && suggestedZipName && (
-                  <span
-                    className="zip-badge"
-                    style={{
-                      padding: '0.4rem 0.75rem',
-                      background: '#f1f5f9',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '6px',
-                      fontSize: '0.8rem',
-                      fontWeight: 600,
-                      color: '#334155',
-                    }}
-                  >
-                    📁 {suggestedZipName}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={handleDownloadZip}
-                  disabled={downloadingZip || totalSubmissions === 0}
-                  title={subWeek ? `Download batch ZIP for Week ${subWeek}` : 'Select a week in the filters below to download batch ZIP'}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}
-                >
-                  {downloadingZip ? '📦 Creating ZIP...' : '⬇️ Download Batch ZIP'}
-                </button>
-              </div>
-            </div>
-
-            {/* Submissions Filter Bar */}
-            <div className="admin-filters-bar">
-              <div className="console-sub-filters" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', width: '100%' }}>
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Academic Year</label>
-                  <select
-                    className="filter-select"
-                    value={subSessionYear}
-                    onChange={(e) => { setSubSessionYear(e.target.value); setSubCourseId(''); setSubmissionPage(1); }}
-                  >
-                    <option value="">All Academic Years</option>
-                    {[currentTerm().year - 1, currentTerm().year, currentTerm().year + 1].map((yr) => (
-                      <option key={yr} value={yr}>{yr}–{yr + 1}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Semester</label>
-                  <select
-                    className="filter-select"
-                    value={subSemester}
-                    onChange={(e) => { setSubSemester(e.target.value); setSubCourseId(''); setSubmissionPage(1); }}
-                  >
-                    <option value="">All Semesters</option>
-                    <option value="1">Semester 1</option>
-                    <option value="2">Semester 2</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Subject / Lab</label>
-                  <select
-                    className="filter-select"
-                    value={subCourseId}
-                    onChange={(e) => { setSubCourseId(e.target.value); setSubmissionPage(1); }}
-                  >
-                    <option value="">All Subjects / Labs</option>
-                    {(subFilterOptions.courses || [])
-                      .filter((c) => (!subSessionYear || String(c.sessionYear) === String(subSessionYear))
-                        && (!subSemester || String(c.semester) === String(subSemester)))
-                      .map((c) => (
-                        <option key={c.courseId} value={String(c.courseId)}>
-                          {c.branch ? `${c.labName} — ${c.branch}` : c.labName}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Week</label>
-                  <select
-                    className="filter-select"
-                    value={subWeek}
-                    onChange={(e) => { setSubWeek(e.target.value); setSubmissionPage(1); }}
-                  >
-                    <option value="">All Weeks</option>
-                    {[...Array(12)].map((_, i) => (
-                      <option key={i + 1} value={i + 1}>Week {i + 1}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Year</label>
-                  <select
-                    className="filter-select"
-                    value={subYear}
-                    onChange={(e) => { setSubYear(e.target.value); setSubmissionPage(1); }}
-                  >
-                    <option value="">All Years</option>
-                    {subFilterOptions.years.map((yr) => (
-                      <option key={yr} value={yr}>{yr}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Section</label>
-                  <select
-                    className="filter-select"
-                    value={subSection}
-                    onChange={(e) => { setSubSection(e.target.value); setSubmissionPage(1); }}
-                  >
-                    <option value="">All Sections</option>
-                    {subFilterOptions.sections.map((s) => (
-                      <option key={s} value={s}>{`CSE-${String(s).padStart(2, '0')}`}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="filter-label" style={{ fontSize: '0.75rem' }}>Student ID</label>
-                  <input
-                    type="text"
-                    className="filter-search-input"
-                    placeholder="e.g. N210001"
-                    value={subStudentId}
-                    onChange={(e) => { setSubStudentId(e.target.value); setSubmissionPage(1); }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Submissions Table */}
-            {subLoading ? (
-              <div style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
-                <div className="spinner" style={{ margin: '0 auto 1rem' }} />
-                <p style={{ color: '#64748b' }}>Loading submissions...</p>
-              </div>
-            ) : submissions.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
-                <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔍</div>
-                <h4 style={{ color: '#1e293b', marginBottom: '0.25rem' }}>No submissions found</h4>
-                <p style={{ fontSize: '0.85rem' }}>No student submissions matched the selected filter criteria.</p>
-              </div>
-            ) : (
-              <div className="modern-table-responsive">
-                <table className="modern-table console-files">
-                  <thead>
-                    <tr>
-                      <th>Student</th>
-                      <th>Week</th>
-                      <th>Year</th>
-                      <th>Section</th>
-                      <th>Files ({submissions.reduce((acc, s) => acc + (s.files?.length || 0), 0)})</th>
-                      <th>Rev</th>
-                      <th>Submitted</th>
-                      <th style={{ textAlign: 'right', paddingRight: '1.5rem' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {submissions.map((sub) => (
-                      <tr key={sub.id}>
-                        <td>
-                          <code className="student-id-badge">{sub.studentId}</code>
-                          {sub.userName && (
-                            <div style={{ fontSize: '0.785rem', color: '#64748b', marginTop: '0.15rem' }}>
-                              {sub.userName}
-                            </div>
-                          )}
-                        </td>
-                        <td>Week {sub.week}</td>
-                        <td data-label="Year">{sub.year}</td>
-                        <td>Sec {sub.section}</td>
-                        <td>
-                          <div className="file-chips" style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                            {sub.files && sub.files.length > 0 ? (
-                              sub.files.map((f) => (
-                                <button
-                                  key={f.id}
-                                  type="button"
-                                  className="btn-file-chip"
-                                  onClick={() => handleDownloadSingleFile(sub.id, f.id, f.originalFilename)}
-                                  title={`Download ${f.originalFilename}`}
-                                  style={{
-                                    padding: '0.25rem 0.6rem',
-                                    fontSize: '0.75rem',
-                                    borderRadius: '6px',
-                                    border: '1px solid #cbd5e1',
-                                    background: '#f8fafc',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.3rem',
-                                    transition: 'all 150ms ease',
-                                  }}
-                                >
-                                  ⬇️ {f.originalFilename}
-                                </button>
-                              ))
-                            ) : (
-                              <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>No files</span>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          <span className="revision-badge">v{sub.version}</span>
-                        </td>
-                        <td data-label="Submitted" style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                          {new Date(sub.updatedAt || sub.createdAt).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </td>
-                        <td style={{ textAlign: 'right', paddingRight: '1.5rem' }}>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSubmission(sub.id)}
-                            style={{
-                              padding: '0.35rem 0.75rem',
-                              fontSize: '0.8rem',
-                              fontWeight: 600,
-                              background: '#fee2e2',
-                              color: '#dc2626',
-                              border: '1px solid #fecaca',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              transition: 'all 150ms ease',
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {!subLoading && <Pagination currentPage={submissionPage} totalItems={totalSubmissions}
-              itemsPerPage={SUBMISSIONS_PER_PAGE} onPageChange={setSubmissionPage} />}
-          </div>
+          <AdminSubmissions onDeleted={handleSubmissionDeleted} onError={setBannerErr} />
         )}
 
         {/* ====================================================================== */}
@@ -1156,7 +869,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 className="btn-sync-action"
-                onClick={() => { loadFeedbacks(); loadStats(); }}
+                onClick={() => { setFbRevision((revision) => revision + 1); loadStats(); }}
                 disabled={fbLoading}
                 title="Refresh feedback logs"
                 style={{
@@ -1188,7 +901,7 @@ export default function AdminDashboardPage() {
                   className="admin-search-input"
                   placeholder="Search by student ID, teacher email, or feedback keywords..."
                   value={fbQuery}
-                  onChange={(e) => setFbQuery(e.target.value)}
+                  onChange={(e) => { setFbQuery(e.target.value); setFbPage(1); }}
                 />
                 {fbQuery && (
                   <button
@@ -1207,7 +920,7 @@ export default function AdminDashboardPage() {
                   <select
                     className="filter-select"
                     value={fbWeek}
-                    onChange={(e) => setFbWeek(e.target.value)}
+                    onChange={(e) => { setFbWeek(e.target.value); setFbPage(1); }}
                   >
                     <option value="">All Weeks</option>
                     {[...Array(12)].map((_, i) => (
@@ -1220,7 +933,7 @@ export default function AdminDashboardPage() {
                   <select
                     className="filter-select"
                     value={fbReviewed}
-                    onChange={(e) => setFbReviewed(e.target.value)}
+                    onChange={(e) => { setFbReviewed(e.target.value); setFbPage(1); }}
                   >
                     <option value="">All Review Statuses</option>
                     <option value="true">Reviewed Only (✅)</option>
@@ -1255,6 +968,8 @@ export default function AdminDashboardPage() {
                 <div className="spinner" style={{ margin: '0 auto 1rem' }} />
                 <p style={{ color: '#64748b' }}>Loading teacher feedback records...</p>
               </div>
+            ) : fbError ? (
+              <LoadFailure message={fbError} onRetry={() => setFbRevision((revision) => revision + 1)} />
             ) : feedbacks.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '3.5rem 1rem', color: '#64748b' }}>
                 <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>📝</div>
@@ -1367,7 +1082,7 @@ export default function AdminDashboardPage() {
                           <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
                             <button
                               type="button"
-                              onClick={() => handleAdminViewPdf(fb.studentId, fb.week)}
+                              onClick={() => handleAdminViewPdf(fb)}
                               disabled={openingPdfKey === `${fb.studentId}-${fb.week}`}
                               style={{
                                 padding: '0.3rem 0.65rem',
@@ -1434,12 +1149,16 @@ export default function AdminDashboardPage() {
                 </table>
               </div>
             )}
+            {!fbLoading && !fbError && <Pagination currentPage={fbPage} totalItems={fbTotal}
+              itemsPerPage={FEEDBACKS_PER_PAGE} onPageChange={setFbPage} />}
           </div>
         )}
 
         {/* ====================================================================== */}
         {/* TAB 4: TEST EMAIL TO SINGLE RECIPIENT (ADMIN CONSOLE)                 */}
         {/* ====================================================================== */}
+        {activeTab === 'audit' && <AdminAuditLog />}
+
         {activeTab === 'emailTest' && (
           <div className="admin-card-container">
             {/* Header Bar */}
@@ -1777,7 +1496,7 @@ export default function AdminDashboardPage() {
                   >
                     {testEmailHtml && testEmailHtml.trim() ? (
                       <div
-                        dangerouslySetInnerHTML={{ __html: testEmailHtml }}
+                        dangerouslySetInnerHTML={{ __html: safeHtml(testEmailHtml) }}
                         style={{ fontFamily: 'inherit' }}
                       />
                     ) : (
@@ -1887,7 +1606,7 @@ export default function AdminDashboardPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleAdminViewPdf(viewingFeedback.studentId, viewingFeedback.week)}
+                    onClick={() => handleAdminViewPdf(viewingFeedback)}
                     disabled={openingPdfKey === `${viewingFeedback.studentId}-${viewingFeedback.week}`}
                     style={{
                       display: 'inline-flex',

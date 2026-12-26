@@ -8,14 +8,14 @@ import java.time.Instant;
 /**
  * Entity representing an AI/OCR evaluation record for a student for a specific week.
  *
- * Uniqueness: (studentId, week).
- * When an evaluation for an existing (studentId, week) is uploaded, it replaces the existing record.
+ * Uniqueness: student, week, provider, semester, session and subject.
  */
 @Entity
 @Table(
         name = "student_evaluations",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uq_eval_student_week_provider_sem", columnNames = {"student_id", "week", "provider", "semester"})
+                @UniqueConstraint(name = "uq_eval_identity",
+                        columnNames = {"student_id", "week", "provider", "semester", "session_key", "course_key"})
         },
         indexes = {
                 @Index(name = "idx_eval_student_id", columnList = "student_id"),
@@ -50,6 +50,10 @@ public class StudentEvaluation {
     @Column(name = "semester", nullable = false)
     @Builder.Default
     private Integer semester = 1;
+
+    /** Null for records made before sessions were stored. */
+    @Column(name = "session_year")
+    private Integer sessionYear;
 
     @Column(name = "course_id")
     private Long courseId;
@@ -91,6 +95,10 @@ public class StudentEvaluation {
     @Column(name = "final_score", length = 255)
     private String finalScore;
 
+    /** Set when a teacher changed the marks, so a later import cannot overwrite them. */
+    @Column(name = "score_edited_at")
+    private Instant scoreEditedAt;
+
     @Column(columnDefinition = "TEXT")
     private String assessment;
 
@@ -103,6 +111,11 @@ public class StudentEvaluation {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /** The stored session, or the one the record was created in for older records. */
+    public int effectiveSessionYear() {
+        return sessionYear != null ? sessionYear : com.selva.authportal.service.AcademicScope.sessionYearOf(createdAt);
+    }
 
     @PrePersist
     protected void onCreate() {

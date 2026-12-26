@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ACADEMIC_API, academicData, downloadAcademic } from '../services/academicsService';
 import { authService } from '../services/authService';
 import { SubmissionHistory } from '../components/academics/AcademicTracker';
+import AiDraftReview from '../components/academics/AiDraftReview';
 import Pagination from '../components/admin/Pagination';
 import {
   AcademicLayout,
@@ -16,6 +17,7 @@ import {
 import '../styles/academics.css';
 
 const PAGE_SIZE = 25;
+const NONE = [];
 
 const STATUS_OPTIONS = [
   ['ALL', 'All statuses'],
@@ -23,6 +25,7 @@ const STATUS_OPTIONS = [
   ['ON_TIME', 'Submitted (On Time)'],
   ['LATE', 'Late'],
   ['REVIEWED', 'Reviewed'],
+  ['AI_DRAFT', 'AI draft to review'],
   ['PENDING', 'Pending'],
 ];
 
@@ -77,6 +80,8 @@ function FileChip({ file }) {
     setBusy(true);
     try {
       await downloadAcademic(`${ACADEMIC_API}/files/${file.id}`, file.filename);
+    } catch (err) {
+      alert(`Failed to download file: ${err.message}`);
     } finally {
       setBusy(false);
     }
@@ -127,7 +132,7 @@ export default function SubmissionsOverviewPage() {
   const [searchInput, setSearchInput] = useState('');
   const [page, setPage] = useState(0);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [initializedDefaults, setInitializedDefaults] = useState(false);
+  const [filterOptions, setFilterOptions] = useState(null);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -148,7 +153,31 @@ export default function SubmissionsOverviewPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  // The choices are loaded once and decide the first filter, so the list is requested only once.
   useEffect(() => {
+    if (filterOptions) return undefined;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    academicData(`${ACADEMIC_API}/submissions/filters`, { signal: controller.signal })
+      .then((options) => {
+        const year = options.defaultSessionYear;
+        const semester = options.defaultSemester;
+        if ((options.labs || []).some((l) => Number(l.sessionYear) === Number(year) && Number(l.semester) === Number(semester))) {
+          setFilters((prev) => ({ ...prev, sessionYear: String(year), semester: String(semester) }));
+        }
+        setFilterOptions(options);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setError(err.message || 'Unable to load student submissions.');
+        setLoading(false);
+      });
+    return () => controller.abort();
+  }, [filterOptions, refreshTick, filters]); // after a failure, any change of the filters tries again
+
+  useEffect(() => {
+    if (!filterOptions) return undefined;
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -166,6 +195,7 @@ export default function SubmissionsOverviewPage() {
     if (filters.search.trim()) params.set('search', filters.search.trim());
     params.set('page', String(page));
     params.set('size', String(PAGE_SIZE));
+    params.set('options', 'false');
 
     setLoading(true);
     setError('');
@@ -173,25 +203,10 @@ export default function SubmissionsOverviewPage() {
       .then((res) => {
         if (controller.signal.aborted) return;
         setData(res);
-        if (!initializedDefaults && res?.filterOptions) {
-          setInitializedDefaults(true);
-          const defYear = res.filterOptions.defaultSessionYear;
-          const defSem = res.filterOptions.defaultSemester;
-          const labs = res.filterOptions.labs || [];
-          const hasDefault = labs.some(
-            (l) => Number(l.sessionYear) === Number(defYear) && Number(l.semester) === Number(defSem),
-          );
-          if (hasDefault && !filters.sessionYear && !filters.semester) {
-            setFilters((prev) => ({
-              ...prev,
-              sessionYear: String(defYear),
-              semester: String(defSem),
-            }));
-          }
-        }
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
+        setData(null); // rows of the previous filters must not stand under the new ones
         setError(err.message || 'Unable to load student submissions.');
       })
       .finally(() => {
@@ -199,12 +214,11 @@ export default function SubmissionsOverviewPage() {
       });
 
     return () => controller.abort();
-  }, [filters, page, refreshTick, isAdmin, initializedDefaults]);
+  }, [filters, page, refreshTick, isAdmin, filterOptions]);
 
-  const filterOptions = data?.filterOptions || { labs: [], weeks: [], faculty: [] };
-  const allLabs = filterOptions.labs || [];
-  const allWeeks = filterOptions.weeks || [];
-  const facultyOptions = filterOptions.faculty || [];
+  const allLabs = filterOptions?.labs || NONE;
+  const allWeeks = filterOptions?.weeks || NONE;
+  const facultyOptions = filterOptions?.faculty || NONE;
 
   const sessionOptions = useMemo(() => uniqueSorted(allLabs.map((l) => l.sessionYear), true), [allLabs]);
 
@@ -419,7 +433,7 @@ export default function SubmissionsOverviewPage() {
       >
         {loading ? (
           <TableSkeleton />
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && error ? null : rows.length === 0 ? (
           <p className="academic-state">
             {hasActiveFilters
               ? 'No student submissions match your filters. Try adjusting or clearing filters.'
@@ -472,7 +486,7 @@ export default function SubmissionsOverviewPage() {
                           <td className="col-week" title={row.weekTitle || `Week ${row.weekNumber}`}>
                             <span className="sub-st-ellipsis">Wk {row.weekNumber}</span>
                           </td>
-                          <td className="col-status">{statusBadge(row.submissionStatus)}</td>
+                          <td className="col-status">{statusBadge(row.submissionStatus)}{row.aiDraft && <small className="sub-st-ai-draft">AI draft</small>}</td>
                           <td className="col-date">
                             {row.submittedAt ? (
                               istTime(row.submittedAt)
@@ -561,7 +575,15 @@ export default function SubmissionsOverviewPage() {
                                         workId={row.workId}
                                         studentId={row.studentId}
                                         canReview={isTeacher}
+                                        revision={refreshTick}
                                         onReviewed={() => setRefreshTick((v) => v + 1)}
+                                      />
+                                      <AiDraftReview
+                                        key={`draft:${row.workId}:${row.studentId}`}
+                                        workId={row.workId}
+                                        studentId={row.studentId}
+                                        revision={refreshTick}
+                                        onDecided={() => setRefreshTick((v) => v + 1)}
                                       />
                                     </div>
                                   )}

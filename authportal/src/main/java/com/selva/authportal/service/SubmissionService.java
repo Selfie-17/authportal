@@ -83,15 +83,33 @@ public class SubmissionService {
     @Autowired(required = false)
     private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
 
+    @Autowired(required = false)
+    private TeacherAccessService access;
+
+    @Autowired(required = false)
+    private StorageCleanup cleanup;
+
+    @Autowired(required = false)
+    private EvaluatedWork evaluated;
+
+    @Autowired(required = false)
+    private AuditService audit;
+
+    @Autowired(required = false)
+    private com.selva.authportal.repository.UserRepository userRepository;
+
+    /** The course and term a submission belongs to. The term is always known for new uploads. */
     private record CourseContext(Long courseId, Long facultyId, Integer semester, Integer sessionYear) {}
 
     private CourseContext resolveAndValidateCourseContext(User user, String studentId, SubmissionRequest request) {
         Long courseId = request.getCourseId();
-        if (courseId == null) {
-            return new CourseContext(null, null, request.getSemester(), request.getSessionYear());
-        }
-        if (jdbc == null) {
-            return new CourseContext(courseId, null, request.getSemester(), request.getSessionYear());
+        if (courseId == null || jdbc == null) {
+            int semester = EvaluationService.resolveSemester(request.getSemester());
+            int sessionYear = request.getSessionYear() != null ? request.getSessionYear() : AcademicScope.latestSessionYear(semester);
+            if (sessionYear < 2000 || sessionYear > AcademicScope.currentSessionYear()) {
+                throw new InvalidSubmissionException("Choose a valid academic year.");
+            }
+            return new CourseContext(courseId, null, semester, sessionYear);
         }
         Map<String, Object> params = new HashMap<>();
         params.put("courseId", courseId);
@@ -121,7 +139,7 @@ public class SubmissionService {
             if (user.getRole() == Role.STUDENT) {
                 throw new AccessDeniedException("You are not enrolled in this lab course for the selected term.");
             }
-            return new CourseContext(courseId, null, request.getSemester(), request.getSessionYear());
+            throw new InvalidSubmissionException("This student is not enrolled in the chosen lab course.");
         }
         Map<String, Object> match = enrollments.get(0);
         Long labId = match.get("labId") instanceof Number n ? n.longValue() : null;
@@ -145,31 +163,6 @@ public class SubmissionService {
         return new CourseContext(courseId, facultyId, semester, sessionYear);
     }
 
-    private boolean isTeacherAssignedToCourse(Long teacherUserId, Long courseId, Integer sessionYear, Integer semester) {
-        if (jdbc == null || teacherUserId == null || courseId == null) return false;
-        Map<String, Object> params = new HashMap<>();
-        params.put("teacherId", teacherUserId);
-        params.put("courseId", courseId);
-        String termFilter = "";
-        if (sessionYear != null) {
-            termFilter += " AND s.session_year = :sessionYear ";
-            params.put("sessionYear", sessionYear);
-        }
-        if (semester != null) {
-            termFilter += " AND s.semester = :semester ";
-            params.put("semester", semester);
-        }
-        Integer count = jdbc.queryForObject("""
-                SELECT COUNT(1)
-                FROM academic_lab_faculty alf
-                JOIN academic_labs l ON l.id = alf.lab_id
-                JOIN academic_sections s ON s.id = l.section_id
-                WHERE alf.faculty_id = :teacherId
-                  AND l.course_id = :courseId
-                """ + termFilter, params, Integer.class);
-        return count != null && count > 0;
-    }
-
     private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
         if (transactionTemplate != null) {
             return transactionTemplate.execute(status -> action.get());
@@ -184,6 +177,8 @@ public class SubmissionService {
             String ext,
             FileType fileType
     ) {}
+
+    private record Saved(SubmissionResponse response, List<String> obsoleteKeys) {}
 
     @Value("${app.auth.student-pattern:^[A-Za-z](\\d{6})@(rguktn\\.ac\\.in|rguktrkv\\.ac\\.in|rguktong\\.ac\\.in|rguktsklm\\.ac\\.in|rgukt\\.in)$}")
     private String studentPatternRegex;
@@ -227,7 +222,7 @@ public class SubmissionService {
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to derive student ID from email {}: {}", email, e.getMessage());
+            log.warn("student_id result=not_derived error_type={}", e.getClass().getSimpleName());
         }
         return "";
     }
@@ -264,6 +259,7 @@ public class SubmissionService {
         }
 
         String studentId = validateAndNormalizeStudentId(request.getStudentId());
+        User owner = resolveOwner(user, studentId);
         CourseContext courseCtx = resolveAndValidateCourseContext(user, studentId, request);
         validateFiles(files);
 
@@ -272,9 +268,10 @@ public class SubmissionService {
                 request.getSection(),
                 studentId
         );
-        final String relativeStoragePath = (courseCtx.courseId() != null)
-                ? baseStoragePath + "/course-" + courseCtx.courseId()
-                : baseStoragePath;
+        // Every upload gets its own folder, so a failed or repeated upload can never touch stored files.
+        final String relativeStoragePath = baseStoragePath
+                + (courseCtx.courseId() != null ? "/course-" + courseCtx.courseId() : "")
+                + "/upload-" + UUID.randomUUID();
 
         // Prepare file metadata and validate unique filenames before any I/O or DB transactions
         Set<String> seenFilenames = new HashSet<>();
@@ -291,102 +288,136 @@ public class SubmissionService {
             preparedFiles.add(new PreparedFile(file, originalFilename, storageKey, ext, fileType));
         }
 
-        // Check if an existing submission exists (course-scoped when courseId is provided)
-        Optional<Submission> existingOpt = (courseCtx.courseId() != null)
-                ? submissionRepository.findByUserIdAndWeekAndYearAndSectionAndCourseId(
-                        user.getId(),
-                        request.getWeek(),
-                        request.getYear(),
-                        request.getSection(),
-                        courseCtx.courseId())
-                : submissionRepository.findByUserIdAndWeekAndYearAndSection(
-                        user.getId(),
-                        request.getWeek(),
-                        request.getYear(),
-                        request.getSection());
+        findExisting(owner, request, courseCtx).ifPresent(this::requireNotEvaluated);
 
-        // If replacing an existing submission, clean up previous files in storage
-        if (existingOpt.isPresent()) {
-            try {
-                storageService.deletePrefix(existingOpt.get().getStoragePath());
-            } catch (IOException e) {
-                throw new IllegalStateException("Failed to clean up previous submission files in storage", e);
-            }
-        }
-
-        // Upload files to storage (Backblaze B2 / local storage) OUTSIDE database transaction
-        for (PreparedFile pf : preparedFiles) {
-            try {
-                storageService.storeFile(pf.file().getInputStream(), pf.storageKey(), pf.file().getContentType(), pf.file().getSize());
-            } catch (IOException e) {
-                throw new IllegalStateException("Failed to store file: " + pf.originalFilename(), e);
-            }
-        }
-
-        // Persist submission record and file references in a brief database transaction
-        boolean consentGranted = request.getTrainingConsent() == null || request.getTrainingConsent();
-        java.time.Instant consentTimestamp = consentGranted ? java.time.Instant.now() : null;
-
-        Submission saved = executeInTransaction(() -> {
-            Submission submission;
-            if (existingOpt.isPresent()) {
-                submission = existingOpt.get();
-                submission.setStudentId(studentId);
-                submission.setVersion(submission.getVersion() + 1);
-                submission.setStatus(SubmissionStatus.UPDATED);
-                if (request.getBranch() != null) {
-                    submission.setBranch(request.getBranch().trim());
-                }
-                if (courseCtx.courseId() != null) {
-                    submission.setCourseId(courseCtx.courseId());
-                    submission.setFacultyId(courseCtx.facultyId());
-                    submission.setSemester(courseCtx.semester());
-                    submission.setSessionYear(courseCtx.sessionYear());
-                }
-                submission.setTrainingConsent(consentGranted);
-                submission.setTrainingConsentAt(consentTimestamp);
-                submission.getFiles().clear();
-                log.info("Updating existing submission id {} for user {} to revision {}",
-                        submission.getId(), user.getEmail(), submission.getVersion());
-            } else {
-                submission = Submission.builder()
-                        .user(user)
-                        .studentId(studentId)
-                        .week(request.getWeek())
-                        .year(request.getYear())
-                        .section(request.getSection())
-                        .branch(request.getBranch() != null ? request.getBranch().trim() : null)
-                        .courseId(courseCtx.courseId())
-                        .facultyId(courseCtx.facultyId())
-                        .semester(courseCtx.semester())
-                        .sessionYear(courseCtx.sessionYear())
-                        .trainingConsent(consentGranted)
-                        .trainingConsentAt(consentTimestamp)
-                        .storagePath(relativeStoragePath)
-                        .status(SubmissionStatus.SUBMITTED)
-                        .version(1)
-                        .files(new ArrayList<>())
-                        .build();
-                log.info("Creating new submission for user {} (week {}, year {}, sec {})",
-                        user.getEmail(), request.getWeek(), request.getYear(), request.getSection());
-            }
-
+        List<String> uploaded = new ArrayList<>();
+        Saved saved;
+        try {
+            // Storage calls stay outside the database transaction so no connection is held during uploads.
             for (PreparedFile pf : preparedFiles) {
-                SubmissionFile submissionFile = SubmissionFile.builder()
-                        .originalFilename(pf.originalFilename())
-                        .storedFilename(pf.originalFilename())
-                        .storageKey(pf.storageKey())
-                        .fileExtension(pf.ext().toLowerCase())
-                        .fileType(pf.fileType())
-                        .fileSizeBytes(pf.file().getSize())
-                        .build();
-                submission.addFile(submissionFile);
+                uploaded.add(pf.storageKey());
+                try (InputStream in = pf.file().getInputStream()) {
+                    storageService.storeFile(in, pf.storageKey(), pf.file().getContentType(), pf.file().getSize());
+                } catch (IOException e) {
+                    throw new com.selva.authportal.exception.StorageUnavailableException(
+                            "Your files could not be stored. Nothing was changed; try again in a few minutes.", e);
+                }
             }
+            saved = executeInTransaction(() -> {
+                Saved done = saveSubmission(owner, studentId, request, courseCtx, relativeStoragePath, preparedFiles);
+                if (audit != null) {
+                    int version = done.response().getVersion();
+                    audit.done(user.getRole() == Role.ADMIN ? "SUBMISSION_UPLOADED_FOR_STUDENT"
+                            : version > 1 ? "SUBMISSION_REPLACED" : "SUBMISSION_CREATED",
+                            "SUBMISSION", done.response().getId(), "revision " + version);
+                }
+                return done;
+            });
+        } catch (RuntimeException e) {
+            deleteStored(uploaded, "after a failed upload");
+            throw e;
+        }
+        deleteUnreferenced(saved.obsoleteKeys());
+        return saved.response();
+    }
 
-            return submissionRepository.save(submission);
-        });
+    /** Students can only submit for themselves. An administrator's upload belongs to the student's own account. */
+    private User resolveOwner(User user, String studentId) {
+        if (user.getRole() == Role.STUDENT) {
+            if (!studentId.equals(deriveDefaultStudentId(user.getEmail()))) {
+                throw new AccessDeniedException("You can only submit work with your own student ID.");
+            }
+            return user;
+        }
+        return Optional.ofNullable(userRepository).flatMap(repo -> repo.findStudentByStudentId(studentId))
+                .orElseThrow(() -> new InvalidSubmissionException("No student account exists for " + studentId + "."));
+    }
 
-        return SubmissionResponse.fromEntity(saved);
+    private Optional<Submission> findExisting(User owner, SubmissionRequest request, CourseContext context) {
+        return submissionRepository.findAllByUserIdAndWeekAndYearAndSection(
+                        owner.getId(), request.getWeek(), request.getYear(), request.getSection()).stream()
+                .filter(s -> Objects.equals(s.getCourseId(), context.courseId())
+                        && s.effectiveSemester() == context.semester() && s.effectiveSessionYear() == context.sessionYear())
+                .max(Comparator.comparing(s -> s.getSessionYear() != null));
+    }
+
+    private void requireNotEvaluated(Submission submission) {
+        if (evaluated != null) evaluated.requireNotEvaluated(submission, "replaced");
+    }
+
+    private Saved saveSubmission(User owner, String studentId, SubmissionRequest request, CourseContext context,
+                                 String storagePath, List<PreparedFile> files) {
+        submissionRepository.lockOwner(owner.getId());
+        Submission submission = findExisting(owner, request, context).orElse(null);
+        List<String> obsolete = new ArrayList<>();
+        if (submission != null) {
+            requireNotEvaluated(submission);
+            obsolete.addAll(storageKeys(submission));
+            submission.setVersion(submission.getVersion() + 1);
+            submission.setStatus(SubmissionStatus.UPDATED);
+            submission.getFiles().clear();
+        } else {
+            submission = Submission.builder().user(owner).week(request.getWeek()).year(request.getYear())
+                    .section(request.getSection()).status(SubmissionStatus.SUBMITTED).version(1)
+                    .files(new ArrayList<>()).build();
+        }
+        submission.setStudentId(studentId);
+        if (request.getBranch() != null) submission.setBranch(request.getBranch().trim());
+        submission.setCourseId(context.courseId());
+        submission.setFacultyId(context.facultyId());
+        submission.setSemester(context.semester());
+        submission.setSessionYear(context.sessionYear());
+        submission.setStoragePath(storagePath);
+        // Consent covers the files in this upload, so it is only ever what the student said now.
+        boolean consent = Boolean.TRUE.equals(request.getTrainingConsent());
+        submission.setTrainingConsent(consent);
+        submission.setTrainingConsentAt(consent ? java.time.Instant.now() : null);
+
+        for (PreparedFile pf : files) {
+            submission.addFile(SubmissionFile.builder()
+                    .originalFilename(pf.originalFilename())
+                    .storedFilename(pf.originalFilename())
+                    .storageKey(pf.storageKey())
+                    .fileExtension(pf.ext().toLowerCase())
+                    .fileType(pf.fileType())
+                    .fileSizeBytes(pf.file().getSize())
+                    .build());
+        }
+        Submission stored = submissionRepository.saveAndFlush(submission);
+        log.info("Stored submission id={} revision={} files={}", stored.getId(), stored.getVersion(), files.size());
+        return new Saved(SubmissionResponse.fromEntity(stored), obsolete);
+    }
+
+    private static List<String> storageKeys(Submission submission) {
+        if (submission.getFiles() == null) return List.of();
+        return submission.getFiles().stream().map(file -> storageKey(submission, file)).toList();
+    }
+
+    private static String storageKey(Submission submission, SubmissionFile file) {
+        return file.getStorageKey() != null && !file.getStorageKey().isBlank() ? file.getStorageKey()
+                : SubmissionPathUtils.buildStorageKey(submission.getStoragePath(), file.getStoredFilename());
+    }
+
+    /** Older records can share a stored file, so a file goes only when no record points to it any more. */
+    private void deleteUnreferenced(List<String> keys) {
+        deleteStored(keys.stream().filter(key -> !submissionFileRepository.existsByStorageKey(key)).toList(), "no longer in use");
+    }
+
+    /** A file that cannot be removed only wastes space, so it never fails the request. */
+    private void deleteStored(List<String> keys, String why) {
+        if (cleanup != null) {
+            cleanup.delete(keys);
+            return;
+        }
+        int failed = 0;
+        for (String key : keys) {
+            try {
+                storageService.deleteFile(key);
+            } catch (IOException | RuntimeException e) {
+                failed++;
+            }
+        }
+        if (failed > 0) log.warn("storage_cleanup_failed count={} reason={}", failed, why);
     }
 
     /**
@@ -413,101 +444,74 @@ public class SubmissionService {
      * Deletes a submission by ID.
      * Enforces ownership: students may only delete their own submissions.
      * Admins are permitted to delete any submission.
-     * Cleans up stored files on disk and removes the database record.
+     * Evaluated work is protected. Stored files are removed only after the record is gone.
      */
-    @Transactional
     public void deleteSubmission(User currentUser, Long submissionId) {
-        Submission submission = submissionRepository.findById(submissionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Submission not found with id: " + submissionId));
-
-        if (currentUser.getRole() == Role.STUDENT && !submission.getUser().getId().equals(currentUser.getId())) {
-            throw new AccessDeniedException("You do not have permission to delete this submission.");
-        }
-
-        // Clean up files in storage
-        if (submission.getStoragePath() != null && !submission.getStoragePath().trim().isEmpty()) {
-            try {
-                storageService.deletePrefix(submission.getStoragePath());
-            } catch (IOException e) {
-                log.warn("Failed to clean up storage for submission id {}: {}", submissionId, e.getMessage());
+        List<String> keys = executeInTransaction(() -> {
+            submissionRepository.lockById(submissionId);
+            Submission submission = submissionRepository.findById(submissionId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Submission not found with id: " + submissionId));
+            boolean owner = submission.getUser() != null && submission.getUser().getId().equals(currentUser.getId());
+            if (currentUser.getRole() != Role.ADMIN && !owner) {
+                throw new AccessDeniedException("You do not have permission to delete this submission.");
             }
-        }
-
-        submissionRepository.delete(submission);
-        log.info("User {} deleted submission id {} for student {}", currentUser.getEmail(), submissionId, submission.getStudentId());
-    }
-
-    /**
-     * Filters lab submissions for teachers using Week, Year, Section, and Student ID.
-     */
-    @Transactional(readOnly = true)
-    public List<SubmissionResponse> filterSubmissionsForTeacher(Integer week, YearLevel year, Integer section, String studentId) {
-        return submissionRepository.findAll(
-                com.selva.authportal.repository.SubmissionSpecification.withFilters(week, year, section, studentId)
-        ).stream()
-                .sorted(Comparator.comparing(Submission::getStudentId))
-                .map(SubmissionResponse::fromEntity)
-                .collect(Collectors.toList());
+            if (evaluated != null) evaluated.requireNotEvaluated(submission, "deleted");
+            List<String> files = storageKeys(submission);
+            submissionRepository.delete(submission);
+            submissionRepository.flush();
+            if (audit != null) {
+                audit.done("SUBMISSION_DELETED", "SUBMISSION", submissionId,
+                        "week " + submission.getWeek() + ", revision " + submission.getVersion() + ", files " + files.size());
+            }
+            return files;
+        });
+        deleteUnreferenced(keys);
+        log.info("Deleted submission id={} files={}", submissionId, keys.size());
     }
 
     /**
      * Filters lab submissions for teachers/admins with optional course scoping and teacher authorization.
-     * Legacy submissions (courseId == null) remain visible when no specific courseId is requested.
+     * Teachers only ever receive submissions of students in their own classes.
      */
     @Transactional(readOnly = true)
     public List<SubmissionResponse> filterSubmissionsForTeacher(Integer week, YearLevel year, Integer section,
                                                                 String studentId, Long courseId, User actor) {
-        boolean isTeacher = actor != null && actor.getRole() == Role.TEACHER;
-        if (isTeacher && courseId != null && !isTeacherAssignedToCourse(actor.getId(), courseId, null, null)) {
-            throw new AccessDeniedException("You are not assigned to this lab course.");
-        }
-        return submissionRepository.findAll(
-                com.selva.authportal.repository.SubmissionSpecification.withFilters(week, year, section, studentId)
-        ).stream()
-                .filter(sub -> {
-                    if (courseId != null) {
-                        return courseId.equals(sub.getCourseId());
-                    }
-                    if (isTeacher && sub.getCourseId() != null) {
-                        return isTeacherAssignedToCourse(actor.getId(), sub.getCourseId(), sub.getSessionYear(), sub.getSemester());
-                    }
-                    return true;
-                })
+        requireOwnCourse(actor, courseId);
+        return submissionRepository.findAll(com.selva.authportal.repository.SubmissionSpecification
+                        .withFilters(week, year, section, studentId, null, null, courseId).and(visibleTo(actor, week))).stream()
                 .sorted(Comparator.comparing(Submission::getStudentId))
                 .map(SubmissionResponse::fromEntity)
                 .collect(Collectors.toList());
     }
 
-    /**
-     * Fetches raw submission entities for teacher ZIP generation.
-     * Ensures all submission files are fully loaded and initialized within the transaction.
-     */
-    @Transactional(readOnly = true)
-    public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section) {
-        return getSubmissionsForZip(week, year, section, null, null);
+    private void requireOwnCourse(User actor, Long courseId) {
+        if (TeacherAccessService.isLimited(actor) && courseId != null && !access.teachesCourse(actor.getId(), courseId)) {
+            throw new AccessDeniedException("You are not assigned to this lab course.");
+        }
+    }
+
+    /** Everything for administrators; for teachers only the submissions of their classes. */
+    private Specification<Submission> visibleTo(User actor, Integer week) {
+        if (!TeacherAccessService.isLimited(actor)) return (root, query, cb) -> cb.conjunction();
+        Set<Long> ids = access.submissionIds(actor.getId(), week);
+        return (root, query, cb) -> ids.isEmpty() ? cb.disjunction() : root.get("id").in(ids);
     }
 
     /**
-     * Fetches raw submission entities for teacher/admin ZIP generation,
-     * optionally scoped by semester (1 or 2) and academic session year (e.g. 2026 for 2026–2027).
-     * Ensures all submission files are fully loaded and initialized within the transaction.
+     * Fetches submissions for a ZIP, by the same rules as the list. Files are loaded inside the transaction
+     * so the streaming thread can use them.
      */
     @Transactional(readOnly = true)
     public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section,
-                                                 Integer semester, Integer sessionYear) {
-        return getSubmissionsForZip(week, year, section, semester, sessionYear, null);
-    }
-
-    @Transactional(readOnly = true)
-    public List<Submission> getSubmissionsForZip(Integer week, YearLevel year, Integer section,
-                                                 Integer semester, Integer sessionYear, Long courseId) {
+                                                 Integer semester, Integer sessionYear, Long courseId, User actor) {
+        requireOwnCourse(actor, courseId);
         if (week == null) {
             throw new IllegalArgumentException("Week is required to generate a ZIP archive.");
         }
         List<Submission> submissions = submissionRepository.findAll(
                 com.selva.authportal.repository.SubmissionSpecification.withFilters(
                         week, year, section, null, semester, sessionYear, courseId
-                )
+                ).and(visibleTo(actor, week))
         ).stream()
                 .distinct()
                 .sorted(Comparator.comparing(Submission::getStudentId))
@@ -554,25 +558,18 @@ public class SubmissionService {
         Submission submission = submissionRepository.findById(submissionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Submission not found with id: " + submissionId));
 
-        // Authorization check: students must own the submission; teachers must be assigned to course-scoped submissions
-        if (currentUser.getRole() == Role.STUDENT && !submission.getUser().getId().equals(currentUser.getId())) {
+        boolean allowed = currentUser.getRole() == Role.STUDENT
+                ? submission.getUser().getId().equals(currentUser.getId())
+                : !TeacherAccessService.isLimited(currentUser) || access.canOpenSubmission(currentUser, submissionId);
+        if (!allowed) {
             throw new AccessDeniedException("You do not have permission to access files from this submission.");
-        }
-        if (currentUser.getRole() == Role.TEACHER && submission.getCourseId() != null) {
-            if (!isTeacherAssignedToCourse(currentUser.getId(), submission.getCourseId(), submission.getSessionYear(), submission.getSemester())) {
-                throw new AccessDeniedException("You are not assigned to this submission's lab course.");
-            }
         }
 
         SubmissionFile submissionFile = submissionFileRepository.findByIdAndSubmissionId(fileId, submissionId)
                 .orElseThrow(() -> new ResourceNotFoundException("File not found with id: " + fileId));
 
-        String storageKey = (submissionFile.getStorageKey() != null && !submissionFile.getStorageKey().trim().isEmpty())
-                ? submissionFile.getStorageKey()
-                : SubmissionPathUtils.buildStorageKey(submission.getStoragePath(), submissionFile.getStoredFilename());
-
-        log.info("Authorized file download submissionId={} fileId={} studentId={} storageKey={} sizeBytes={} type=file",
-                submissionId, fileId, submission.getStudentId(), storageKey, submissionFile.getFileSizeBytes());
+        String storageKey = storageKey(submission, submissionFile);
+        log.info("Authorized file download submissionId={} fileId={} sizeBytes={}", submissionId, fileId, submissionFile.getFileSizeBytes());
 
         String contentType = submissionFile.getFileExtension().equalsIgnoreCase(".pdf")
                 ? "application/pdf"
@@ -664,7 +661,7 @@ public class SubmissionService {
      * and teacher feedback/review status for the teacher & admin review page.
      */
     @Transactional(readOnly = true)
-    public TeacherSubmissionPageResponse getPaginatedSubmissions(int page, int size, String week, String search) {
+    public TeacherSubmissionPageResponse getPaginatedSubmissions(int page, int size, String week, String search, User actor) {
         int safePage = Math.max(0, page);
         int safeSize = (size <= 0) ? 20 : Math.min(size, 100);
 
@@ -680,7 +677,8 @@ public class SubmissionService {
             }
         }
 
-        Specification<Submission> spec = SubmissionSpecification.withWeekAndSearch(parsedWeekNumber, search);
+        Specification<Submission> spec = SubmissionSpecification.withWeekAndSearch(parsedWeekNumber, search)
+                .and(visibleTo(actor, parsedWeekNumber));
         PageRequest pageRequest = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         Page<Submission> submissionPage = submissionRepository.findPageWithDetails(spec, pageRequest);
 
@@ -700,15 +698,8 @@ public class SubmissionService {
                 .map(s -> s.getStudentId().toUpperCase().trim())
                 .collect(Collectors.toSet());
 
-        Map<String, TeacherFeedback> feedbackMap = new HashMap<>();
-        if (teacherFeedbackRepository != null && !studentIds.isEmpty()) {
-            List<TeacherFeedback> feedbacks = teacherFeedbackRepository.findByStudentIdIn(studentIds);
-            for (TeacherFeedback fb : feedbacks) {
-                EvaluationService.WeekInfo normWeek = EvaluationService.normalizeWeek(fb.getWeek());
-                String key = fb.getStudentId().toUpperCase().trim() + "#" + normWeek.displayName().toUpperCase();
-                feedbackMap.put(key, fb);
-            }
-        }
+        List<TeacherFeedback> feedbacks = teacherFeedbackRepository == null ? List.of()
+                : teacherFeedbackRepository.findByStudentIdIn(studentIds);
 
         List<TeacherSubmissionRecordDTO> recordDTOs = submissions.stream().map(sub -> {
             // Find PDF file if present
@@ -723,9 +714,7 @@ public class SubmissionService {
                 }
             }
 
-            // Find matching teacher feedback: studentId + Week N
-            String feedbackKey = sub.getStudentId().toUpperCase().trim() + "#WEEK " + sub.getWeek();
-            TeacherFeedback fb = feedbackMap.get(feedbackKey);
+            TeacherFeedback fb = feedbackFor(sub, feedbacks);
 
             User user = sub.getUser();
             String studentName = (user != null && user.getName() != null) ? user.getName() : sub.getStudentId();
@@ -743,6 +732,9 @@ public class SubmissionService {
                     .year(sub.getYear() != null ? sub.getYear().name() : null)
                     .section(sub.getSection())
                     .branch(sub.getBranch())
+                    .courseId(sub.getCourseId())
+                    .semester(sub.effectiveSemester())
+                    .sessionYear(sub.effectiveSessionYear())
                     .version(sub.getVersion())
                     .submittedAt(sub.getCreatedAt())
                     .submissionUpdatedAt(sub.getUpdatedAt())
@@ -755,6 +747,7 @@ public class SubmissionService {
                     .feedbackText(fb != null ? fb.getFeedbackText() : null)
                     .teacherEmail(fb != null ? fb.getTeacherEmail() : null)
                     .feedbackUpdatedAt(fb != null ? fb.getUpdatedAt() : null)
+                    .feedbackVersion(EvaluationService.feedbackVersion(fb != null && fb.isReviewed(), fb != null ? fb.getFeedbackText() : null))
                     .build();
         }).collect(Collectors.toList());
 
@@ -765,6 +758,27 @@ public class SubmissionService {
                 .totalElements(submissionPage.getTotalElements())
                 .totalPages(submissionPage.getTotalPages())
                 .build();
+    }
+
+    /** Feedback for exactly this student, week, term and subject. */
+    private TeacherFeedback feedbackFor(Submission sub, List<TeacherFeedback> feedbacks) {
+        List<TeacherFeedback> sameWork = feedbacks.stream()
+                .filter(fb -> fb.getStudentId().trim().equalsIgnoreCase(sub.getStudentId().trim())
+                        && EvaluationService.normalizeWeek(fb.getWeek()).weekNumber() == sub.getWeek()
+                        && fb.getSemester() == sub.effectiveSemester() && fb.effectiveSessionYear() == sub.effectiveSessionYear())
+                .toList();
+        TeacherFeedback noSubject = null;
+        for (TeacherFeedback fb : sameWork) {
+            if (Objects.equals(fb.getCourseId(), sub.getCourseId())) return fb;
+            if (fb.getCourseId() == null) noSubject = fb;
+        }
+        if (sameWork.isEmpty() || access == null) return null;
+        // When only one of the two names a subject, they belong together only for a student with a single subject that term.
+        Set<Long> subjects = access.enrolledSubjects(sub.effectiveSessionYear(), sub.effectiveSemester(), sub.getStudentId())
+                .getOrDefault(sub.getStudentId().trim(), Set.of());
+        if (subjects.size() != 1) return null;
+        if (sub.getCourseId() != null) return subjects.contains(sub.getCourseId()) ? noSubject : null;
+        return sameWork.stream().filter(fb -> subjects.contains(fb.getCourseId())).findFirst().orElse(null);
     }
 
     public record DownloadableFile(Resource resource, String filename, String contentType) {}

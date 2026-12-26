@@ -43,13 +43,14 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long>, J
     Optional<Submission> findByIdAndUserId(Long id, Long userId);
 
     @EntityGraph(attributePaths = {"files"})
-    Optional<Submission> findByUserIdAndWeekAndYearAndSection(Long userId, Integer week, YearLevel year, Integer section);
+    List<Submission> findAllByUserIdAndWeekAndYearAndSection(Long userId, Integer week, YearLevel year, Integer section);
 
-    @EntityGraph(attributePaths = {"files"})
-    Optional<Submission> findByUserIdAndWeekAndYearAndSectionAndCourseId(Long userId, Integer week, YearLevel year, Integer section, Long courseId);
+    /** First statement of an upload: a student's simultaneous uploads run one after the other. */
+    @org.springframework.data.jpa.repository.Query(value = "SELECT id FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Long lockOwner(@org.springframework.data.repository.query.Param("id") Long id);
 
-    @EntityGraph(attributePaths = {"files"})
-    Optional<Submission> findByUserIdAndWeekAndYearAndSectionAndCourseIdIsNull(Long userId, Integer week, YearLevel year, Integer section);
+    @org.springframework.data.jpa.repository.Query(value = "SELECT id FROM submissions WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Long lockById(@org.springframework.data.repository.query.Param("id") Long id);
 
     @EntityGraph(attributePaths = {"files"})
     List<Submission> findByWeek(Integer week);
@@ -59,8 +60,6 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long>, J
 
     @EntityGraph(attributePaths = {"files"})
     List<Submission> findByWeekAndYearAndSectionOrderByStudentIdAsc(Integer week, YearLevel year, Integer section);
-
-    boolean existsByUserIdAndWeekAndYearAndSection(Long userId, Integer week, YearLevel year, Integer section);
 
     @EntityGraph(attributePaths = {"files"})
     List<Submission> findByStudentIdIgnoreCaseAndWeekOrderByVersionDescUpdatedAtDesc(String studentId, Integer week);

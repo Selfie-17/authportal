@@ -19,7 +19,7 @@ export default function OAuthCallbackPage() {
     const authError = searchParams.get('error');
 
     if (authError) {
-      setError(decodeURIComponent(authError));
+      setError('Google sign-in was not completed. Please try again.');
       setLoading(false);
       return;
     }

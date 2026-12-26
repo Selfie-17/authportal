@@ -459,6 +459,8 @@
     }
     .score-cell::before { content: attr(data-week); font-size: .68rem; color: var(--secondary); padding-top: .28rem; }
     .score-chip-btn, .score-chip-dash { width: 100%; height: 32px; min-width: 0; }
+    .score-chip-stack { width: 100%; align-items: stretch; }
+    .score-chip-stack .score-chip-btn { height: auto; min-height: 32px; padding: 0; font-size: .66rem; line-height: 1.15; }
     .btn-row-chevron, .sub-st-expand-btn { width: 40px; height: 40px; }
     .expanded-detail-tr, .expanded-detail-td, .sub-st-detail-tr, .sub-st-detail-td { display: block; }
     .expanded-week-body, .expanded-week-header, .expanded-week-badges-col,

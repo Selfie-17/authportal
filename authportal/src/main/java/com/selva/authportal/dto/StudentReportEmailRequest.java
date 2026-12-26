@@ -21,6 +21,11 @@ public class StudentReportEmailRequest {
     @NotBlank(message = "Week is required")
     private String week;
 
+    /** The exact term and subject of the report. Without them, the student's latest matching report is used. */
+    private Integer semester;
+    private Integer sessionYear;
+    private Long courseId;
+
     /**
      * AI provider: 'gemini' | 'ollama' | null (defaults to available)
      */

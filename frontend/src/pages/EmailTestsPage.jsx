@@ -10,8 +10,6 @@ export default function EmailTestsPage() {
 
   // File and Selectors State
   const [zipFile, setZipFile] = useState(null);
-  const [samplePath, setSamplePath] = useState('C:\\Users\\kampa\\Downloads\\lab_notebook_reports (2).zip');
-  const [usingSample, setUsingSample] = useState(false);
   const [year, setYear] = useState('E2');
   const [week, setWeek] = useState('Week 4');
   const [section, setSection] = useState('1');
@@ -57,26 +55,19 @@ export default function EmailTestsPage() {
   }, []);
 
   // Handle ZIP File Upload or Analysis
-  const analyzeZip = async (fileObj, localFilePath) => {
+  const analyzeZip = async (fileObj) => {
     setAnalyzingZip(true);
     setErrorMsg(null);
     setSendResult(null);
 
     try {
-      let result;
-      if (fileObj) {
-        const formData = new FormData();
-        formData.append('file', fileObj);
-        result = await emailService.parseZipReports(formData);
-      } else {
-        result = await emailService.parseZipReports({ filePath: localFilePath });
-      }
+      const formData = new FormData();
+      formData.append('file', fileObj);
+      const result = await emailService.parseZipReports(formData);
 
       if (result.success && result.reports && result.reports.length > 0) {
         setParsedData(result);
-        // Select all by default
-        const allIds = new Set(result.reports.map((r) => r.studentId));
-        setSelectedStudentIds(allIds);
+        setSelectedStudentIds(new Set());
       } else {
         setParsedData(null);
         setErrorMsg(result.message || result.errorMessage || 'No HTML reports found in the archive.');
@@ -94,18 +85,8 @@ export default function EmailTestsPage() {
     const file = e.target.files?.[0];
     if (file) {
       setZipFile(file);
-      setUsingSample(false);
-      analyzeZip(file, null);
+      analyzeZip(file);
     }
-  };
-
-  const handleLoadSample = () => {
-    setUsingSample(true);
-    setZipFile(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-    analyzeZip(null, samplePath);
   };
 
   // Toggle selection
@@ -151,11 +132,7 @@ export default function EmailTestsPage() {
 
     try {
       const formData = new FormData();
-      if (zipFile) {
-        formData.append('file', zipFile);
-      } else {
-        formData.append('filePath', samplePath);
-      }
+      formData.append('file', zipFile);
       formData.append('year', year);
       formData.append('week', week);
       formData.append('section', section);
@@ -289,30 +266,10 @@ export default function EmailTestsPage() {
                   <path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" />
                 </svg>
                 <div style={{ fontWeight: 600, fontSize: '0.88rem', color: '#334155' }}>
-                  {zipFile ? zipFile.name : (usingSample ? 'Sample ZIP Loaded' : 'Choose ZIP file')}
+                  {zipFile ? zipFile.name : 'Choose ZIP file'}
                 </div>
               </div>
 
-              {/* Sample loader shortcut */}
-              <div style={{ marginTop: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={handleLoadSample}
-                  disabled={analyzingZip}
-                  style={{
-                    padding: '0.35rem 0.75rem',
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    background: 'var(--color-primary-light)',
-                    color: 'var(--color-primary-hover)',
-                    border: '1px solid var(--color-primary-border)',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Load sample archive
-                </button>
-              </div>
             </div>
 
             {/* Selectors: Year, Week, Section */}
@@ -541,7 +498,7 @@ export default function EmailTestsPage() {
               <h4 style={{ color: '#1e293b', marginBottom: '0.75rem' }}>No Reports Loaded</h4>
               <button
                 type="button"
-                onClick={handleLoadSample}
+                onClick={() => fileInputRef.current?.click()}
                 style={{
                   padding: '0.5rem 1.1rem',
                   fontSize: '0.85rem',
@@ -553,7 +510,7 @@ export default function EmailTestsPage() {
                   cursor: 'pointer',
                 }}
               >
-                Load Sample ZIP
+                Choose ZIP file
               </button>
             </div>
           ) : (
@@ -752,7 +709,7 @@ export default function EmailTestsPage() {
                     <strong>Total Reports:</strong> {selectedStudentIds.size} students
                   </div>
                   <div style={{ marginBottom: '0.35rem' }}>
-                    <strong>Academic Context:</strong> {year} • {week} • {String(section).includes('-') ? section : `CSE-${String(section).padStart(2, '0')}`}
+                    <strong>Academic Context:</strong> {year} • {week} • {section === 'all' ? 'All sections' : `Section ${section}`}
                   </div>
                   <div style={{ marginBottom: '0.35rem' }}>
                     <strong>Destination Mode:</strong>{' '}
@@ -844,7 +801,7 @@ export default function EmailTestsPage() {
                     borderRadius: '6px',
                     background: '#ffffff',
                   }}
-                  sandbox="allow-same-origin"
+                  sandbox=""
                 />
               </div>
             </div>

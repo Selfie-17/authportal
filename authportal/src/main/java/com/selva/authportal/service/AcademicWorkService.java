@@ -1,7 +1,9 @@
 package com.selva.authportal.service;
 
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.function.Function;
 import com.selva.authportal.exception.ResourceNotFoundException;
-import com.selva.authportal.exception.UserAlreadyExistsException;
+import com.selva.authportal.exception.ConflictException;
 import com.selva.authportal.model.Role;
 import com.selva.authportal.model.User;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +44,8 @@ public class AcademicWorkService {
     private static final String WORK_FIELDS = """
             w.id,w.lab_id AS labId,w.week_number AS week,w.title,w.instructions,
               w.require_code AS requireCode,w.require_pdf AS requirePdf,w.allow_late AS allowLate,
-              w.deadline_ms AS deadline,w.published_ms AS published,w.workbook_name AS workbookName,w.version
+              w.deadline_ms AS deadline,w.published_ms AS published,w.workbook_name AS workbookName,w.version,
+              w.allowed_extensions AS allowedExtensions,w.max_files AS maxFiles,w.max_file_mb AS maxFileMb
             """;
     private static final String WORK = "SELECT " + WORK_FIELDS + " FROM academic_work w ";
     private static final String LATEST_WEEK_HANDINS = """
@@ -55,6 +58,16 @@ public class AcademicWorkService {
     private final StorageService storage;
     private final SubmissionService legacySubmissions;
     private final FileFormatRegistry fileFormatRegistry;
+    private final TransactionTemplate transactions;
+    private final StorageCleanup cleanup;
+    private final AuditService audit;
+
+    /** A student still belongs to a week while enrolled in its section, or for good once they have handed something in. */
+    static final String STILL_ASSIGNED = """
+            (EXISTS (SELECT 1 FROM academic_labs al JOIN academic_enrollments ae ON ae.section_id=al.section_id
+                     WHERE al.id=w.lab_id AND ae.student_id=a.student_id)
+             OR EXISTS (SELECT 1 FROM academic_handins ah WHERE ah.work_id=a.work_id AND ah.student_id=a.student_id))
+            """;
 
     private static final long MAX_RESOURCE_BYTES = 25L * 1024 * 1024;
     private static final Map<String, String> RESOURCE_MIME_TYPES = Map.ofEntries(
@@ -84,13 +97,34 @@ public class AcademicWorkService {
     private static final List<String> CODE_HANDIN_EXTENSIONS = List.of(
             ".c", ".h", ".cpp", ".cc", ".py", ".java", ".js", ".jsx", ".ts", ".tsx", ".html", ".css", ".sql", ".zip"
     );
-    private static final long MAX_HANDIN_BYTES = 20L * 1024 * 1024;
-    private static final int MAX_HANDIN_FILES = 20;
+    private static final int MAX_HANDIN_FILES = FileFormatRegistry.MAX_HANDIN_FILES;
+    private static final int MAX_HANDIN_MB = (int) (FileFormatRegistry.DEFAULT_MAX_BYTES / (1024 * 1024));
 
     public record WorkInput(int week, String title, String instructions, boolean requireCode, boolean requirePdf,
-                            boolean allowLate, Long deadline, Integer version, boolean publish) {}
-    public record TitleInput(String title, Integer version) {}
-    public record ReviewInput(String feedback, BigDecimal marks) {}
+                            boolean allowLate, Long deadline, Integer version, boolean publish,
+                            List<String> allowedExtensions, Integer maxFiles, Integer maxFileMb) {
+        /** A week without its own file rules. */
+        public WorkInput(int week, String title, String instructions, boolean requireCode, boolean requirePdf,
+                         boolean allowLate, Long deadline, Integer version, boolean publish) {
+            this(week, title, instructions, requireCode, requirePdf, allowLate, deadline, version, publish, null, null, null);
+        }
+
+        RulesInput rules() {
+            return new RulesInput(requireCode, requirePdf, allowLate, deadline, allowedExtensions, maxFiles, maxFileMb);
+        }
+    }
+    /** What a week asks of a submission. No deadline, types or limits means that nothing beyond the portal's own limits applies. */
+    public record RulesInput(boolean requireCode, boolean requirePdf, boolean allowLate, Long deadline,
+                             List<String> allowedExtensions, Integer maxFiles, Integer maxFileMb) {}
+    /** Without rules only the title is saved and the rules stay as they are. */
+    public record TitleInput(String title, Integer version, RulesInput rules) {
+        public TitleInput(String title, Integer version) {
+            this(title, version, null);
+        }
+    }
+    public record ReviewInput(String feedback, BigDecimal marks, Integer version) {
+        public ReviewInput(String feedback, BigDecimal marks) { this(feedback, marks, null); }
+    }
     public record Download(String key, String filename) {}
     public record ZipFile(String studentId, long fileId, String key, String filename) {}
     public record SubmissionsOverviewFilter(
@@ -259,7 +293,7 @@ public class AcademicWorkService {
             queryParams.addValue("weekNumber", filter.weekNumber());
         }
         if (filter.search() != null && !filter.search().isBlank()) {
-            String pattern = "%" + filter.search().trim().toLowerCase(Locale.ROOT) + "%";
+            String pattern = "%" + literal(filter.search().trim().toLowerCase(Locale.ROOT)) + "%";
             queryParams.addValue("search", pattern);
             whereClauses.add("""
                     (
@@ -299,7 +333,9 @@ public class AcademicWorkService {
                     GROUP BY h.work_id
                 ),
                 audience_counts AS (
-                    SELECT work_id, COUNT(*) AS cnt FROM academic_work_audience GROUP BY work_id
+                    SELECT a.work_id, COUNT(*) AS cnt FROM academic_work_audience a JOIN academic_work w ON w.id = a.work_id
+                    WHERE """ + STILL_ASSIGNED + """
+                    GROUP BY a.work_id
                 ),
                 enroll_counts AS (
                     SELECT section_id, COUNT(*) AS cnt FROM academic_enrollments GROUP BY section_id
@@ -345,7 +381,8 @@ public class AcademicWorkService {
             int submitted = ((Number) r.get("submittedCount")).intValue();
             int late = ((Number) r.get("lateCount")).intValue();
             int reviewed = ((Number) r.get("reviewedCount")).intValue();
-            int pending = Math.max(enrolled - submitted, 0);
+            // Nobody is asked to hand in work for a week that is not published.
+            int pending = r.get("publishedMs") == null ? 0 : Math.max(enrolled - submitted, 0);
 
             if (!normalizedStatus.isEmpty() && !"ALL".equals(normalizedStatus)) {
                 boolean keep = switch (normalizedStatus) {
@@ -445,7 +482,7 @@ public class AcademicWorkService {
      * Individual student-level submissions endpoint for TEACHER (strictly assigned labs) and ADMIN (all labs).
      * Returns one row per (student, lab, week) with actual uploaded file metadata fetched in a single batch query.
      */
-    public Map<String, Object> submissionsStudents(User actor, SubmissionsOverviewFilter filter) {
+    public Map<String, Object> submissionsStudents(User actor, SubmissionsOverviewFilter filter, boolean withOptions) {
         if (actor == null || (actor.getRole() != Role.TEACHER && actor.getRole() != Role.ADMIN)) {
             throw new AccessDeniedException("Only faculty and administrators can view submissions.");
         }
@@ -479,54 +516,13 @@ public class AcademicWorkService {
             }
         }
 
-        var baseParams = new MapSqlParameterSource();
-        String scopeJoin = "";
-        if (!isAdmin) {
-            scopeJoin = " JOIN academic_lab_faculty alf_scope ON alf_scope.lab_id = l.id AND alf_scope.faculty_id = :actor ";
-            baseParams.addValue("actor", actor.getId());
-        }
-
-        // Authorized labs for dependent filter dropdowns
-        var accessibleLabs = jdbc.queryForList("""
-                SELECT l.id AS labId, c.lab_name AS labName, c.id AS courseId,
-                       s.session_year AS sessionYear, s.semester, s.branch,
-                       s.year_level AS engineeringYear, s.section_name AS section
-                FROM academic_labs l
-                JOIN academic_lab_courses c ON c.id = l.course_id
-                JOIN academic_sections s ON s.id = l.section_id
-                """ + scopeJoin + """
-                ORDER BY s.session_year DESC, s.semester DESC, c.lab_name, s.branch, s.year_level, s.section_name
-                """, baseParams);
-
-        Map<Long, List<Map<String, Object>>> facultyByLab = new HashMap<>();
-        List<Map<String, Object>> facultyOptions = new ArrayList<>();
-        if (isAdmin) {
-            var facRows = jdbc.queryForList("""
-                    SELECT alf.lab_id AS labId, u.id AS facultyId,
-                           COALESCE(af.name, u.name, u.email) AS facultyName,
-                           u.email AS facultyEmail
-                    FROM academic_lab_faculty alf
-                    JOIN users u ON u.id = alf.faculty_id
-                    LEFT JOIN academic_faculty af ON af.user_id = u.id
-                    ORDER BY facultyName, u.id
-                    """, Map.of());
-            Map<Long, Map<String, Object>> uniqueFac = new java.util.LinkedHashMap<>();
-            for (var fr : facRows) {
-                long fLabId = ((Number) fr.get("labId")).longValue();
-                long fId = ((Number) fr.get("facultyId")).longValue();
-                String fName = String.valueOf(fr.get("facultyName"));
-                String fEmail = fr.get("facultyEmail") == null ? "" : String.valueOf(fr.get("facultyEmail"));
-                var entry = Map.<String, Object>of("id", fId, "name", fName, "email", fEmail);
-                facultyByLab.computeIfAbsent(fLabId, k -> new ArrayList<>()).add(entry);
-                uniqueFac.putIfAbsent(fId, entry);
-            }
-            facultyOptions.addAll(uniqueFac.values());
-        }
+        String scopeJoin = isAdmin ? "" : MY_LABS;
 
         // Build filtered student-level query
         var queryParams = new MapSqlParameterSource();
         var whereClauses = new ArrayList<String>();
-        whereClauses.add("w.published_ms IS NOT NULL");
+        // Work already handed in stays visible to staff after its week is unpublished.
+        whereClauses.add("(h.id IS NOT NULL OR (w.published_ms IS NOT NULL AND " + STILL_ASSIGNED + "))");
         if (!isAdmin) {
             queryParams.addValue("actor", actor.getId());
         }
@@ -567,7 +563,7 @@ public class AcademicWorkService {
             queryParams.addValue("weekNumber", filter.weekNumber());
         }
         if (filter.search() != null && !filter.search().isBlank()) {
-            String pattern = "%" + filter.search().trim().toLowerCase(Locale.ROOT) + "%";
+            String pattern = "%" + literal(filter.search().trim().toLowerCase(Locale.ROOT)) + "%";
             queryParams.addValue("search", pattern);
             whereClauses.add("""
                     (LOWER(r.student_id) LIKE :search
@@ -579,22 +575,16 @@ public class AcademicWorkService {
         String normalizedStatus = filter.status() == null ? "" : filter.status().trim().toUpperCase(Locale.ROOT);
         switch (normalizedStatus) {
             case "SUBMITTED" -> whereClauses.add("h.id IS NOT NULL");
-            case "ON_TIME" -> whereClauses.add("h.id IS NOT NULL AND h.late = 0 AND h.marks IS NULL AND (h.feedback IS NULL OR TRIM(h.feedback) = '')");
+            case "ON_TIME" -> whereClauses.add("h.id IS NOT NULL AND h.late = 0");
             case "LATE" -> whereClauses.add("h.id IS NOT NULL AND h.late = 1");
             case "PENDING" -> whereClauses.add("h.id IS NULL");
+            case "AI_DRAFT" -> whereClauses.add(AiDraftReviewService.WAITING);
             case "REVIEWED" -> whereClauses.add("h.id IS NOT NULL AND (h.marks IS NOT NULL OR (h.feedback IS NOT NULL AND TRIM(h.feedback) <> ''))");
             default -> { }
         }
 
         String whereSql = " WHERE " + String.join(" AND ", whereClauses) + " ";
 
-        String ctePrefix = """
-                WITH latest AS (
-                    SELECT work_id, student_id, MAX(revision) AS revision
-                    FROM academic_handins
-                    GROUP BY work_id, student_id
-                )
-                """;
         String fromSql = """
                 FROM academic_work_audience a
                 JOIN academic_work w ON w.id = a.work_id
@@ -603,11 +593,11 @@ public class AcademicWorkService {
                 JOIN academic_sections s ON s.id = l.section_id
                 JOIN student_roster r ON r.student_id = a.student_id
                 """ + scopeJoin + """
-                LEFT JOIN latest x ON x.work_id = a.work_id AND x.student_id = a.student_id
-                LEFT JOIN academic_handins h ON h.work_id = x.work_id AND h.student_id = x.student_id AND h.revision = x.revision
+                LEFT JOIN academic_handins h ON h.work_id = a.work_id AND h.student_id = a.student_id AND NOT EXISTS (
+                    SELECT 1 FROM academic_handins m WHERE m.work_id = h.work_id AND m.student_id = h.student_id AND m.revision > h.revision)
                 """ + whereSql;
 
-        Integer totalCountObj = jdbc.queryForObject(ctePrefix + "SELECT COUNT(*) " + fromSql, queryParams, Integer.class);
+        Integer totalCountObj = jdbc.queryForObject("SELECT COUNT(*) " + fromSql, queryParams, Integer.class);
         int totalRows = totalCountObj != null ? totalCountObj : 0;
         int totalPages = totalRows == 0 ? 1 : (int) Math.ceil((double) totalRows / safeSize);
         int clampedPage = Math.min(safePage, Math.max(0, totalPages - 1));
@@ -616,7 +606,13 @@ public class AcademicWorkService {
         queryParams.addValue("limit", safeSize);
         queryParams.addValue("offset", offset);
 
-        var rawRows = jdbc.queryForList(ctePrefix + """
+        String order = """
+                 ORDER BY (CASE WHEN h.id IS NULL THEN 1 ELSE 0 END),
+                         h.submitted_ms DESC,
+                         c.lab_name, s.section_name, w.week_number, r.student_id
+                """;
+        // The rows of the page are chosen first, so the wide columns and the AI drafts are read only for them.
+        var rawRows = jdbc.queryForList("""
                 SELECT a.work_id AS workId,
                        w.lab_id AS labId,
                        c.lab_name AS labName,
@@ -628,6 +624,7 @@ public class AcademicWorkService {
                        w.week_number AS weekNumber,
                        w.title AS weekTitle,
                        w.deadline_ms AS dueDate,
+                       w.published_ms AS publishedMs,
                        r.student_id AS studentId,
                        r.name AS studentName,
                        h.id AS handinId,
@@ -635,13 +632,16 @@ public class AcademicWorkService {
                        h.submitted_ms AS submittedAt,
                        h.late,
                        h.marks,
-                       h.feedback
-                """ + fromSql + """
-                ORDER BY (CASE WHEN h.id IS NULL THEN 1 ELSE 0 END),
-                         h.submitted_ms DESC,
-                         c.lab_name, s.section_name, w.week_number, r.student_id
-                LIMIT :limit OFFSET :offset
-                """, queryParams);
+                       h.feedback,
+                """ + AiDraftReviewService.WAITING + " AS aiDraft FROM (SELECT a.work_id, a.student_id, h.id AS handin_id " + fromSql + order + """
+                LIMIT :limit OFFSET :offset) a
+                JOIN academic_work w ON w.id = a.work_id
+                JOIN academic_labs l ON l.id = w.lab_id
+                JOIN academic_lab_courses c ON c.id = l.course_id
+                JOIN academic_sections s ON s.id = l.section_id
+                JOIN student_roster r ON r.student_id = a.student_id
+                LEFT JOIN academic_handins h ON h.id = a.handin_id
+                """ + order, queryParams);
 
         // Single batched query for all uploaded files belonging to this page's hand-ins (zero N+1)
         List<Long> handinIds = rawRows.stream()
@@ -666,6 +666,9 @@ public class AcademicWorkService {
             }
         }
 
+        var facultyByLab = isAdmin
+                ? facultyByLab(rawRows.stream().map(r -> ((Number) r.get("labId")).longValue()).distinct().toList())
+                : Map.<Long, List<Map<String, Object>>>of();
         List<Map<String, Object>> rows = new ArrayList<>();
         for (var r : rawRows) {
             long rowLabId = ((Number) r.get("labId")).longValue();
@@ -681,15 +684,10 @@ public class AcademicWorkService {
             if (handinId == null) {
                 submissionStatus = "PENDING";
                 reviewStatus = "—";
-            } else if (reviewed) {
-                submissionStatus = "REVIEWED";
-                reviewStatus = "Reviewed";
-            } else if (late) {
-                submissionStatus = "LATE";
-                reviewStatus = "Pending Review";
             } else {
-                submissionStatus = "SUBMITTED";
-                reviewStatus = "Pending Review";
+                // When it was handed in and whether it was reviewed are separate facts.
+                submissionStatus = late ? "LATE" : "SUBMITTED";
+                reviewStatus = marks != null ? "Graded" : reviewed ? "Reviewed" : "Pending Review";
             }
 
             var row = new java.util.LinkedHashMap<String, Object>();
@@ -707,6 +705,7 @@ public class AcademicWorkService {
             row.put("weekNumber", r.get("weekNumber"));
             row.put("weekTitle", r.get("weekTitle"));
             row.put("dueDate", r.get("dueDate"));
+            row.put("published", r.get("publishedMs") != null);
             row.put("handinId", handinId);
             row.put("revision", r.get("revision"));
             row.put("submittedAt", r.get("submittedAt"));
@@ -716,6 +715,7 @@ public class AcademicWorkService {
             row.put("reviewed", reviewed);
             row.put("submissionStatus", submissionStatus);
             row.put("reviewStatus", reviewStatus);
+            row.put("aiDraft", enabled(r, "aiDraft"));
             row.put("files", handinId == null ? List.of() : filesByHandin.getOrDefault(handinId, List.of()));
             if (isAdmin) {
                 var facList = facultyByLab.getOrDefault(rowLabId, List.of());
@@ -725,6 +725,50 @@ public class AcademicWorkService {
             }
             rows.add(row);
         }
+
+        var response = new java.util.LinkedHashMap<String, Object>();
+        response.put("role", actor.getRole().name());
+        response.put("rows", rows);
+        response.put("totalRows", totalRows);
+        response.put("page", clampedPage);
+        response.put("size", safeSize);
+        response.put("totalPages", totalPages);
+        if (withOptions) response.put("filterOptions", submissionFilterOptions(actor));
+        return response;
+    }
+
+    private static final String MY_LABS =
+            " JOIN academic_lab_faculty alf_scope ON alf_scope.lab_id = l.id AND alf_scope.faculty_id = :actor ";
+
+    public Map<String, Object> submissionsStudents(User actor, SubmissionsOverviewFilter filter) {
+        return submissionsStudents(actor, filter, true);
+    }
+
+    /** The classes, weeks and teachers this person can filter by. */
+    public Map<String, Object> submissionFilterOptions(User actor) {
+        if (actor == null || (actor.getRole() != Role.TEACHER && actor.getRole() != Role.ADMIN)) {
+            throw new AccessDeniedException("Only faculty and administrators can view submissions.");
+        }
+        boolean isAdmin = actor.getRole() == Role.ADMIN;
+        var baseParams = new MapSqlParameterSource();
+        String scopeJoin = isAdmin ? "" : MY_LABS;
+        if (!isAdmin) baseParams.addValue("actor", actor.getId());
+
+        // Authorized labs for dependent filter dropdowns
+        var accessibleLabs = jdbc.queryForList("""
+                SELECT l.id AS labId, c.lab_name AS labName, c.id AS courseId,
+                       s.session_year AS sessionYear, s.semester, s.branch,
+                       s.year_level AS engineeringYear, s.section_name AS section
+                FROM academic_labs l
+                JOIN academic_lab_courses c ON c.id = l.course_id
+                JOIN academic_sections s ON s.id = l.section_id
+                """ + scopeJoin + """
+                ORDER BY s.session_year DESC, s.semester DESC, c.lab_name, s.branch, s.year_level, s.section_name
+                """, baseParams);
+
+        var facultyByLab = isAdmin ? facultyByLab(null) : Map.<Long, List<Map<String, Object>>>of();
+        var facultyOptions = facultyByLab.values().stream().flatMap(List::stream).distinct()
+                .sorted(java.util.Comparator.comparing(f -> String.valueOf(f.get("name")), String.CASE_INSENSITIVE_ORDER)).toList();
 
         // Include facultyIds on accessible lab options for ADMIN dependent filtering
         List<Map<String, Object>> labOptions = new ArrayList<>();
@@ -743,7 +787,7 @@ public class AcademicWorkService {
                 FROM academic_work w
                 JOIN academic_labs l ON l.id = w.lab_id
                 """ + scopeJoin + """
-                WHERE w.published_ms IS NOT NULL
+                WHERE w.published_ms IS NOT NULL OR EXISTS (SELECT 1 FROM academic_handins h WHERE h.work_id = w.id)
                 ORDER BY w.lab_id, w.week_number
                 """, baseParams);
 
@@ -753,16 +797,25 @@ public class AcademicWorkService {
         filterOptions.put("faculty", facultyOptions);
         filterOptions.put("defaultSessionYear", AcademicScope.currentSessionYear());
         filterOptions.put("defaultSemester", AcademicScope.currentSemester());
+        return filterOptions;
+    }
 
-        var response = new java.util.LinkedHashMap<String, Object>();
-        response.put("role", actor.getRole().name());
-        response.put("rows", rows);
-        response.put("totalRows", totalRows);
-        response.put("page", clampedPage);
-        response.put("size", safeSize);
-        response.put("totalPages", totalPages);
-        response.put("filterOptions", filterOptions);
-        return response;
+    /** Teachers per lab, for the given labs or for all when null. */
+    private Map<Long, List<Map<String, Object>>> facultyByLab(List<Long> labIds) {
+        Map<Long, List<Map<String, Object>>> result = new HashMap<>();
+        if (labIds != null && labIds.isEmpty()) return result;
+        var params = new MapSqlParameterSource();
+        if (labIds != null) params.addValue("labs", labIds);
+        jdbc.query("""
+                SELECT alf.lab_id, u.id, COALESCE(af.name, u.name, u.email) AS name, COALESCE(u.email, '') AS email
+                FROM academic_lab_faculty alf
+                JOIN users u ON u.id = alf.faculty_id
+                LEFT JOIN academic_faculty af ON af.user_id = u.id
+                """ + (labIds == null ? "" : " WHERE alf.lab_id IN (:labs) ") + " ORDER BY name, u.id", params, row -> {
+            result.computeIfAbsent(row.getLong("lab_id"), key -> new ArrayList<>()).add(Map.of(
+                    "id", row.getLong("id"), "name", row.getString("name"), "email", row.getString("email")));
+        });
+        return result;
     }
 
     public Map<String, Object> lab(User actor, long labId) {
@@ -798,6 +851,8 @@ public class AcademicWorkService {
     }
 
     private static final int MAX_WEEKS_PER_LAB = 12;
+    private static final long EARLIEST_DEADLINE = java.time.Instant.parse("2020-01-01T00:00:00Z").toEpochMilli();
+    private static final long FURTHEST_DEADLINE = java.time.Duration.ofDays(5 * 366).toMillis();
 
     @Transactional
     public Map<String, Object> createNextWeek(User actor, long labId) {
@@ -808,9 +863,9 @@ public class AcademicWorkService {
         if (existing.size() >= MAX_WEEKS_PER_LAB) {
             throw new IllegalArgumentException("You can create a maximum of 12 weeks for this lab.");
         }
-        // Normalize any pre-existing gaps before assigning the next sequential week number
-        renumberLabWeeks(labId, existing);
-        int weekNumber = existing.size() + 1;
+        var used = existing.stream().map(w -> ((Number) w.get("weekNumber")).intValue()).collect(java.util.stream.Collectors.toSet());
+        int weekNumber = 1;
+        while (used.contains(weekNumber)) weekNumber++;
         long workId = insert("""
                 INSERT INTO academic_work(
                     lab_id,week_number,title,instructions,require_code,require_pdf,allow_late,deadline_ms,published_ms
@@ -824,15 +879,31 @@ public class AcademicWorkService {
         var lab = labAccess(actor, labId, true);
         var existing = one(WORK + "WHERE w.id=:work AND w.lab_id=:lab FOR UPDATE", Map.of("work", workId, "lab", labId));
         if (input != null && input.version() != null && !existing.get("version").equals(input.version())) {
-            throw new UserAlreadyExistsException("This week changed. Reopen the week before saving.");
+            throw new ConflictException("This week changed. Reopen the week before saving.");
         }
         String cleanTitle = normalizeOptionalTitle(input == null ? null : input.title());
         if (existing.get("published") != null && cleanTitle.isEmpty()) {
             throw new IllegalArgumentException("Enter a week title before saving a published week.");
         }
+        saveRules(workId, input);
         jdbc.update("UPDATE academic_work SET title=:title, version=version+1 WHERE id=:work AND lab_id=:lab",
                 Map.of("title", cleanTitle, "work", workId, "lab", labId));
         return teacherWeek(actor, ((Number) lab.get("id")).longValue(), workId);
+    }
+
+    /** New rules count for later submissions. Work that was handed in keeps its files, marks and its own late mark. */
+    private void saveRules(long workId, TitleInput input) {
+        if (input == null || input.rules() == null) return;
+        if (input.version() == null) throw new IllegalArgumentException("Reopen the week before changing its rules.");
+        RulesInput rules = input.rules();
+        String allowed = checkRulesInput(rules);
+        jdbc.update("""
+                UPDATE academic_work SET require_code=:code,require_pdf=:pdf,allow_late=:late,deadline_ms=:deadline,
+                  allowed_extensions=:allowed,max_files=:maxFiles,max_file_mb=:maxFileMb WHERE id=:id
+                """, new MapSqlParameterSource("id", workId)
+                .addValue("code", rules.requireCode()).addValue("pdf", rules.requirePdf())
+                .addValue("late", rules.allowLate()).addValue("deadline", rules.deadline())
+                .addValue("allowed", allowed).addValue("maxFiles", rules.maxFiles()).addValue("maxFileMb", rules.maxFileMb()));
     }
 
     @Transactional
@@ -840,13 +911,22 @@ public class AcademicWorkService {
         var lab = labAccess(actor, labId, true);
         var existing = one(WORK + "WHERE w.id=:work AND w.lab_id=:lab FOR UPDATE", Map.of("work", workId, "lab", labId));
         if (input != null && input.version() != null && !existing.get("version").equals(input.version())) {
-            throw new UserAlreadyExistsException("This week changed. Reopen the week before publishing.");
+            throw new ConflictException("This week changed. Reopen the week before publishing.");
         }
         String cleanTitle = input != null && input.title() != null
                 ? normalizeOptionalTitle(input.title())
                 : normalizeOptionalTitle((String) existing.get("title"));
         if (cleanTitle.isEmpty()) {
             throw new IllegalArgumentException("Enter a week title before publishing.");
+        }
+        saveRules(workId, input);
+        Object deadline = input == null || input.rules() == null ? existing.get("deadline") : input.rules().deadline();
+        // A week that was published before may be shown again after its deadline.
+        if (existing.get("published") == null && deadline != null
+                && ((Number) deadline).longValue() <= System.currentTimeMillis()
+                && jdbc.queryForObject("SELECT COUNT(*) FROM academic_work_audience WHERE work_id=:work",
+                        Map.of("work", workId), Integer.class) == 0) {
+            throw new IllegalArgumentException("Choose a deadline after the publish time.");
         }
         Integer materialCount = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM academic_work_resources WHERE work_id = :work",
@@ -883,8 +963,8 @@ public class AcademicWorkService {
         return teacherWeek(actor, labId, workId);
     }
 
-    @Transactional(rollbackFor = IOException.class)
-    public void deleteWeek(User actor, long labId, long workId) throws IOException {
+    @Transactional
+    public void deleteWeek(User actor, long labId, long workId) {
         labAccess(actor, labId, true);
         var existing = one("""
                 SELECT id, workbook_key AS workbookKey FROM academic_work
@@ -907,35 +987,39 @@ public class AcademicWorkService {
 
         // Renumber remaining weeks for THIS lab only inside the same transaction (preserving IDs & FKs)
         var remainingWeeks = jdbc.queryForList(
-                "SELECT id, week_number AS weekNumber FROM academic_work WHERE lab_id = :lab ORDER BY week_number ASC, id ASC FOR UPDATE",
+                """
+                SELECT w.id, w.week_number AS weekNumber,
+                       (w.published_ms IS NOT NULL OR EXISTS (SELECT 1 FROM academic_work_audience a WHERE a.work_id = w.id)) AS fixed
+                FROM academic_work w WHERE w.lab_id = :lab ORDER BY w.week_number ASC, w.id ASC FOR UPDATE
+                """,
                 Map.of("lab", labId));
-        renumberLabWeeks(labId, remainingWeeks);
+        renumberDrafts(labId, remainingWeeks);
 
-        for (String key : resourceKeys) {
-            if (key == null || key.isBlank()) continue;
-            Integer remaining = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM academic_work_resources WHERE storage_key = :key",
-                    Map.of("key", key), Integer.class);
-            if (remaining != null && remaining == 0) {
-                storage.deleteFile(key);
-            }
-        }
-        if (workbookKey != null && !workbookKey.isBlank()) {
-            Integer remainingWb = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM academic_work WHERE workbook_key = :key",
-                    Map.of("key", workbookKey), Integer.class);
-            if (remainingWb != null && remainingWb == 0) {
-                storage.deleteFile(workbookKey);
-            }
-        }
+        var candidates = new ArrayList<>(resourceKeys);
+        candidates.add(workbookKey);
+        removeUnused(candidates);
+    }
+
+    /** Copied weeks can share a file, so a file goes only when no week points to it any more. */
+    private void removeUnused(List<String> keys) {
+        // Counted after the commit, because this transaction cannot see a copy that was saved while it ran.
+        cleanup.afterCommit(keys.stream().filter(key -> key != null && !key.isBlank()).distinct().toList(),
+                key -> jdbc.queryForObject("""
+                        SELECT (SELECT COUNT(*) FROM academic_work_resources WHERE storage_key=:key)
+                             + (SELECT COUNT(*) FROM academic_work WHERE workbook_key=:key)
+                        """, Map.of("key", key), Long.class) == 0);
     }
 
     /**
-     * Sequentially renumbers a single lab's academic_work rows starting from 1 while preserving
-     * primary keys and all foreign-key references (hand-ins, files, history, reviews, audience).
+     * Closes gaps between draft weeks. A week that was ever published keeps its number, because students,
+     * marks and emails refer to it; drafts then stay as they are too, so the order never changes.
      * Uses a collision-free positive temporary offset to safely satisfy uq_academic_week (lab_id, week_number).
      */
-    private void renumberLabWeeks(long labId, List<Map<String, Object>> orderedWeeks) {
+    private void renumberDrafts(long labId, List<Map<String, Object>> orderedWeeks) {
+        for (int i = 0; i < orderedWeeks.size(); i++) {
+            var week = orderedWeeks.get(i);
+            if (enabled(week, "fixed") && number(week, "weekNumber") != i + 1) return;
+        }
         boolean needsRenumber = false;
         int maxExisting = 0;
         for (int i = 0; i < orderedWeeks.size(); i++) {
@@ -965,6 +1049,7 @@ public class AcademicWorkService {
                 SELECT w.id,w.lab_id AS labId,w.week_number AS week,w.title,w.instructions,
                        w.require_code AS requireCode,w.require_pdf AS requirePdf,w.allow_late AS allowLate,
                        w.deadline_ms AS deadline,w.published_ms AS published,w.workbook_name AS workbookName,w.version,
+                       w.allowed_extensions AS allowedExtensions,w.max_files AS maxFiles,w.max_file_mb AS maxFileMb,
                        COALESCE(rc.materialCount,0) AS materialCount,
                        COALESCE(hc.submissionCount,0) AS submissionCount
                 FROM academic_work w
@@ -1006,20 +1091,30 @@ public class AcademicWorkService {
         return clean;
     }
 
-    @Transactional(rollbackFor = IOException.class)
     public long save(User actor, long labId, Long workId, WorkInput input, MultipartFile workbook) throws IOException {
+        labAccess(actor, labId, false);
+        if (workbook == null || workbook.isEmpty()) {
+            return transactions.execute(status -> save(actor, labId, workId, input, null, null));
+        }
+        checkWorkbook(workbook);
+        String name = filename(workbook.getOriginalFilename());
+        return withStored(List.of(new Upload(workbook, "workbooks", null)),
+                keys -> save(actor, labId, workId, input, keys.getFirst(), name));
+    }
+
+    private long save(User actor, long labId, Long workId, WorkInput input, String workbookKey, String workbookName) {
         var lab = labAccess(actor, labId, true);
         var existing = workId == null ? null : one(WORK + "WHERE w.id=:work AND w.lab_id=:lab FOR UPDATE",
                 Map.of("work", workId, "lab", labId));
         if (existing != null && !existing.get("version").equals(input.version())) {
-            throw new UserAlreadyExistsException("This week changed. Reopen the week before saving.");
+            throw new ConflictException("This week changed. Reopen the week before saving.");
         }
         long now = System.currentTimeMillis();
         Long published = existing == null ? null : (Long) existing.get("published");
         boolean publishing = published == null && input.publish();
         Long deadline = input.deadline();
-        if (input.week() < 1 || (!input.requireCode() && !input.requirePdf())) {
-            throw new IllegalArgumentException("Choose a valid week number and at least one required file type.");
+        if (input.week() < 1 || input.week() > MAX_WEEKS_PER_LAB) {
+            throw new IllegalArgumentException("Choose a week number from 1 to 12.");
         }
         if (publishing && deadline != null && deadline <= now) {
             throw new IllegalArgumentException("Choose a deadline after the publish time.");
@@ -1027,6 +1122,7 @@ public class AcademicWorkService {
         if (published != null && input.week() != ((Number) existing.get("week")).intValue()) {
             throw new IllegalArgumentException("A published week keeps its week number.");
         }
+        String allowed = checkRulesInput(input.rules());
         String instructions = input.instructions() == null ? "" : input.instructions().strip();
         if (instructions.length() > 8000) {
             throw new IllegalArgumentException("Instructions must be 8,000 characters or fewer.");
@@ -1037,33 +1133,40 @@ public class AcademicWorkService {
                 .addValue("instructions", instructions)
                 .addValue("code", input.requireCode()).addValue("pdf", input.requirePdf())
                 .addValue("late", input.allowLate()).addValue("deadline", deadline)
-                .addValue("published", publishing ? Long.valueOf(now) : published);
-        if (workbook != null && !workbook.isEmpty()) {
-            checkWorkbook(workbook);
-            values.addValue("bookKey", store(workbook, "workbooks"))
-                    .addValue("bookName", filename(workbook.getOriginalFilename()));
-        } else {
-            values.addValue("bookKey", null).addValue("bookName", null);
-        }
+                .addValue("published", publishing ? Long.valueOf(now) : published)
+                .addValue("allowed", allowed).addValue("maxFiles", input.maxFiles()).addValue("maxFileMb", input.maxFileMb());
+        values.addValue("bookKey", workbookKey).addValue("bookName", workbookName);
+        String replacedKey = existing == null || workbookKey == null ? null : jdbc.queryForObject(
+                "SELECT workbook_key FROM academic_work WHERE id=:id", Map.of("id", workId), String.class);
         try {
             if (existing == null) {
                 workId = insert("""
                         INSERT INTO academic_work(lab_id,week_number,title,instructions,require_code,require_pdf,
-                           allow_late,deadline_ms,published_ms,workbook_key,workbook_name)
-                        VALUES (:lab,:week,:title,:instructions,:code,:pdf,:late,:deadline,:published,:bookKey,:bookName)
+                           allow_late,deadline_ms,published_ms,workbook_key,workbook_name,allowed_extensions,max_files,max_file_mb)
+                        VALUES (:lab,:week,:title,:instructions,:code,:pdf,:late,:deadline,:published,:bookKey,:bookName,
+                           :allowed,:maxFiles,:maxFileMb)
                         """, values);
             } else {
                 jdbc.update("""
                         UPDATE academic_work SET week_number=:week,title=:title,instructions=:instructions,require_code=:code,
                           require_pdf=:pdf,allow_late=:late,deadline_ms=:deadline,published_ms=:published,
+                          allowed_extensions=:allowed,max_files=:maxFiles,max_file_mb=:maxFileMb,
                           workbook_key=COALESCE(:bookKey,workbook_key),workbook_name=COALESCE(:bookName,workbook_name),
                           version=version+1 WHERE id=:id
                         """, values.addValue("id", workId));
             }
         } catch (DuplicateKeyException e) {
-            throw new UserAlreadyExistsException("A work item already exists for this lab and week.");
+            throw new ConflictException("A work item already exists for this lab and week.");
         }
+        if (replacedKey != null) removeUnused(List.of(replacedKey));
         if (publishing) {
+            Integer materials = jdbc.queryForObject("""
+                    SELECT (SELECT COUNT(*) FROM academic_work_resources WHERE work_id=:work)
+                         + (SELECT COUNT(*) FROM academic_work WHERE id=:work AND workbook_key IS NOT NULL)
+                    """, Map.of("work", workId), Integer.class);
+            if (materials == null || materials == 0) {
+                throw new IllegalArgumentException("Upload at least one lab material before publishing.");
+            }
             Integer enrolledCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM academic_enrollments WHERE section_id=:section",
                     Map.of("section", lab.get("sectionId")), Integer.class);
@@ -1078,6 +1181,38 @@ public class AcademicWorkService {
         return workId;
     }
 
+    /** Refuses rules no submission could satisfy. Returns the allowed extensions as they are stored. */
+    private String checkRulesInput(RulesInput input) {
+        if (!input.requireCode() && !input.requirePdf()) {
+            throw new IllegalArgumentException("Choose at least one required file type.");
+        }
+        // A mistyped year must not close a week forever or leave it open for centuries.
+        if (input.deadline() != null && (input.deadline() < EARLIEST_DEADLINE
+                || input.deadline() > System.currentTimeMillis() + FURTHEST_DEADLINE)) {
+            throw new IllegalArgumentException("Choose a deadline within the next five years.");
+        }
+        if (input.maxFileMb() != null && (input.maxFileMb() < 1 || input.maxFileMb() > MAX_HANDIN_MB)) {
+            throw new IllegalArgumentException("Choose a file size limit from 1 to " + MAX_HANDIN_MB + " MB.");
+        }
+        int needed = input.requireCode() && input.requirePdf() ? 2 : 1;
+        if (input.maxFiles() != null && (input.maxFiles() < needed || input.maxFiles() > MAX_HANDIN_FILES)) {
+            throw new IllegalArgumentException("Choose a file limit from " + needed + " to " + MAX_HANDIN_FILES + ".");
+        }
+        if (input.allowedExtensions() == null || input.allowedExtensions().isEmpty()) return null;
+        var allowed = input.allowedExtensions().stream()
+                .map(e -> e == null ? "" : e.strip().toLowerCase(Locale.ROOT))
+                .map(e -> e.startsWith(".") ? e : "." + e).distinct().sorted().toList();
+        for (String extension : allowed) {
+            if (fileFormatRegistry.findByExtension(extension).isEmpty()) {
+                throw new IllegalArgumentException("Unsupported submission file type: " + extension);
+            }
+        }
+        if (input.requireCode() && !hasCodeExtension(allowed) || input.requirePdf() && !allowed.contains(".pdf")) {
+            throw new IllegalArgumentException("The allowed file types must include every required type.");
+        }
+        return String.join(",", allowed);
+    }
+
     @Transactional
     public long copy(User actor, long workId, long targetLab) {
         var source = staffWork(actor, workId);
@@ -1086,29 +1221,57 @@ public class AcademicWorkService {
         if (!original.get("sessionYear").equals(target.get("sessionYear")) || !original.get("semester").equals(target.get("semester"))) {
             throw new IllegalArgumentException("Choose a lab in the same academic session and semester.");
         }
-        try {
-            return insert("""
+        var values = new MapSqlParameterSource().addValue("lab", targetLab).addValue("work", workId);
+        // Every lab starts with twelve empty weeks, so the copy fills the matching one if nobody has used it.
+        var same = jdbc.queryForList("""
+                SELECT w.id, (TRIM(w.title)='' AND TRIM(w.instructions)='' AND w.workbook_key IS NULL AND w.published_ms IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM academic_work_resources r WHERE r.work_id=w.id)
+                       AND NOT EXISTS (SELECT 1 FROM academic_work_audience a WHERE a.work_id=w.id)) AS unused
+                FROM academic_work w JOIN academic_work o ON o.id=:work AND o.week_number=w.week_number
+                WHERE w.lab_id=:lab FOR UPDATE
+                """, values);
+        long copy;
+        if (same.isEmpty()) {
+            copy = insert("""
                     INSERT INTO academic_work(lab_id,week_number,title,instructions,require_code,require_pdf,
-                       allow_late,workbook_key,workbook_name)
-                    SELECT :lab,week_number,title,instructions,require_code,require_pdf,allow_late,workbook_key,workbook_name
+                       allow_late,workbook_key,workbook_name,allowed_extensions,max_files,max_file_mb)
+                    SELECT :lab,week_number,title,instructions,require_code,require_pdf,allow_late,workbook_key,workbook_name,
+                       allowed_extensions,max_files,max_file_mb
                     FROM academic_work WHERE id=:work
-                    """, new MapSqlParameterSource().addValue("lab", targetLab).addValue("work", workId));
-        } catch (DuplicateKeyException e) {
-            throw new UserAlreadyExistsException("The target lab already has that week.");
+                    """, values);
+        } else if (enabled(same.getFirst(), "unused")) {
+            copy = number(same.getFirst(), "id");
+            jdbc.update("""
+                    UPDATE academic_work t JOIN academic_work o ON o.id=:work
+                    SET t.title=o.title,t.instructions=o.instructions,t.require_code=o.require_code,t.require_pdf=o.require_pdf,
+                        t.allow_late=o.allow_late,t.workbook_key=o.workbook_key,t.workbook_name=o.workbook_name,t.version=t.version+1,
+                        t.allowed_extensions=o.allowed_extensions,t.max_files=o.max_files,t.max_file_mb=o.max_file_mb
+                    WHERE t.id=:copy
+                    """, values.addValue("copy", copy));
+        } else {
+            throw new ConflictException("The target lab already has that week.");
         }
+        jdbc.update("""
+                INSERT INTO academic_work_resources(work_id,display_name,original_filename,resource_type,storage_key,
+                    mime_type,file_size,display_order,created_by)
+                SELECT :copy,display_name,original_filename,resource_type,storage_key,mime_type,file_size,display_order,:actor
+                FROM academic_work_resources WHERE work_id=:work
+                """, values.addValue("copy", copy).addValue("actor", actor.getId()));
+        return copy;
     }
 
     public Map<String, Object> tracker(User actor, long workId) {
         var work = staffWork(actor, workId);
-        if (work.get("published") == null) return Map.of("work", work, "students", List.of());
         var rows = jdbc.queryForList(LATEST_WEEK_HANDINS + """
                 SELECT r.student_id AS studentId,r.name,CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS registered,
                   h.id AS handinId,h.revision,h.submitted_ms AS submitted,h.late,h.feedback,h.marks
-                FROM academic_work_audience a JOIN student_roster r ON r.student_id=a.student_id
+                FROM academic_work_audience a JOIN academic_work w ON w.id=a.work_id JOIN student_roster r ON r.student_id=a.student_id
                 LEFT JOIN users u ON u.email=CONVERT(r.email USING utf8mb4) COLLATE utf8mb4_unicode_ci AND u.role='STUDENT'
                 LEFT JOIN latest x ON x.work_id=a.work_id AND x.student_id=a.student_id
                 LEFT JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id AND h.revision=x.revision
-                WHERE a.work_id=:work ORDER BY r.student_id
+                WHERE a.work_id=:work AND (h.id IS NOT NULL OR (w.published_ms IS NOT NULL AND
+                """ + STILL_ASSIGNED + """
+                )) ORDER BY r.student_id
                 """, Map.of("work", workId));
         return Map.of("work", work, "students", rows);
     }
@@ -1127,7 +1290,8 @@ public class AcademicWorkService {
                 FROM student_roster r JOIN academic_work_audience a ON a.student_id=r.student_id
                 JOIN academic_work w ON w.id=a.work_id JOIN academic_labs l ON l.id=w.lab_id
                 JOIN academic_sections s ON s.id=l.section_id JOIN academic_lab_courses c ON c.id=l.course_id
-                WHERE r.email=:email
+                WHERE r.email=:email AND
+                """ + STILL_ASSIGNED + """
                 ORDER BY sessionYear DESC,semester DESC,name
                 """, Map.of("email", actor.getEmail()));
 
@@ -1166,7 +1330,8 @@ public class AcademicWorkService {
                 JOIN student_roster r ON r.student_id = a.student_id
                 JOIN academic_work w ON w.id = a.work_id AND w.published_ms IS NOT NULL
                 LEFT JOIN academic_handins h ON h.work_id = w.id AND h.student_id = a.student_id
-                WHERE r.email = :email
+                WHERE r.email = :email AND
+                """ + STILL_ASSIGNED + """
                 GROUP BY w.lab_id
                 """, Map.of("email", actor.getEmail()));
 
@@ -1208,7 +1373,7 @@ public class AcademicWorkService {
                     JOIN academic_handins h ON h.work_id=w.id AND h.student_id=r.student_id
                     WHERE r.email=:email GROUP BY h.work_id,h.student_id
                 )
-                SELECT
+                SELECT :now AS serverTime,
                 """ + WORK_FIELDS + """
                 ,h.submitted_ms AS submitted,h.late AS late
                 FROM academic_work w
@@ -1216,32 +1381,60 @@ public class AcademicWorkService {
                 JOIN student_roster r ON r.student_id=a.student_id
                 LEFT JOIN latest x ON x.work_id=a.work_id AND x.student_id=a.student_id
                 LEFT JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id AND h.revision=x.revision
-                WHERE w.lab_id=:lab AND r.email=:email AND w.published_ms IS NOT NULL ORDER BY w.week_number
-                """, Map.of("lab", labId, "email", actor.getEmail()));
+                WHERE w.lab_id=:lab AND r.email=:email AND w.published_ms IS NOT NULL AND
+                """ + STILL_ASSIGNED + """
+                ORDER BY w.week_number
+                """, Map.of("lab", labId, "email", actor.getEmail(), "now", System.currentTimeMillis()));
     }
 
-    @Transactional(rollbackFor = IOException.class)
     public long submit(User actor, long workId, List<MultipartFile> files) throws IOException {
-        studentWork(actor, workId);
-        var names = validateHandinFiles(files);
-        var keys = new java.util.ArrayList<String>();
-        for (int i = 0; i < files.size(); i++) {
-            MultipartFile file = files.get(i);
-            keys.add(store(file, "handins", fileFormatRegistry.resolveMimeType(names.get(i))));
-        }
-        var params = Map.of("work", workId, "email", actor.getEmail());
-        var work = one(WORK + "WHERE w.id=:work AND w.published_ms IS NOT NULL FOR SHARE", params);
-        String studentId = (String) one("""
-                SELECT a.student_id AS studentId FROM academic_work_audience a
-                JOIN student_roster r ON r.student_id=a.student_id WHERE a.work_id=:work AND r.email=:email FOR UPDATE
-                """, params).get("studentId");
+        // The time of arrival counts, so a slow upload does not turn an on-time submission into a late one.
         long now = System.currentTimeMillis();
+        studentWork(actor, workId);
+        var sent = validateHandinFiles(files);
+        checkRules(one(WORK + "WHERE w.id=:work", Map.of("work", workId)), sent, now);
+        var uploads = new ArrayList<Upload>();
+        for (int i = 0; i < files.size(); i++) {
+            uploads.add(new Upload(files.get(i), "handins", fileFormatRegistry.resolveMimeType(sent.get(i).name())));
+        }
+        return withStored(uploads, keys -> recordHandin(actor, workId, sent, keys, now));
+    }
+
+    private record SentFile(String name, long bytes) {}
+
+    /** Returns whether the submission is late. The deadline itself is still on time. */
+    private boolean checkRules(Map<String, Object> work, List<SentFile> files, long now) {
+        var names = files.stream().map(SentFile::name).toList();
         boolean late = work.get("deadline") != null && now > number(work, "deadline");
         if (late && !enabled(work, "allowLate")) throw new IllegalArgumentException("The deadline has passed.");
         if ((enabled(work, "requireCode") && !hasCodeExtension(names))
                 || (enabled(work, "requirePdf") && !hasExtension(names, ".pdf"))) {
             throw new IllegalArgumentException("Upload all required file types for this week.");
         }
+        if (work.get("maxFiles") != null && files.size() > number(work, "maxFiles")) {
+            throw new IllegalArgumentException("This week accepts up to " + work.get("maxFiles") + " files.");
+        }
+        var allowed = work.get("allowedExtensions") instanceof String list ? List.of(list.split(",")) : null;
+        for (SentFile file : files) {
+            if (allowed != null && !allowed.contains(fileFormatRegistry.extractExtension(file.name()))) {
+                throw new IllegalArgumentException(file.name() + " is not an accepted file type. This week accepts "
+                        + String.join(", ", allowed) + ".");
+            }
+            if (work.get("maxFileMb") != null && file.bytes() > number(work, "maxFileMb") * 1024 * 1024) {
+                throw new IllegalArgumentException(file.name() + " is larger than " + work.get("maxFileMb") + " MB.");
+            }
+        }
+        return late;
+    }
+
+    private long recordHandin(User actor, long workId, List<SentFile> files, List<String> keys, long now) {
+        var params = Map.of("work", workId, "email", actor.getEmail());
+        var work = one(WORK + "WHERE w.id=:work AND w.published_ms IS NOT NULL FOR SHARE", params);
+        String studentId = (String) one("""
+                SELECT a.student_id AS studentId FROM academic_work_audience a
+                JOIN student_roster r ON r.student_id=a.student_id WHERE a.work_id=:work AND r.email=:email FOR UPDATE
+                """, params).get("studentId");
+        boolean late = checkRules(work, files, now);
         var values = new MapSqlParameterSource().addValue("work", workId).addValue("student", studentId);
         var last = jdbc.queryForList("""
                 SELECT revision FROM academic_handins WHERE work_id=:work AND student_id=:student
@@ -1254,21 +1447,24 @@ public class AcademicWorkService {
                 """, values.addValue("revision", revision).addValue("now", now).addValue("late", late));
         for (int i = 0; i < keys.size(); i++) {
             jdbc.update("INSERT INTO academic_handin_files(handin_id,storage_key,filename) VALUES (:id,:key,:name)",
-                    Map.of("id", handin, "key", keys.get(i), "name", names.get(i)));
+                    Map.of("id", handin, "key", keys.get(i), "name", files.get(i).name()));
         }
+        audit.done("LAB_WORK_SUBMITTED", "HANDIN", handin, "work " + workId + ", revision " + revision + (late ? ", late" : ""));
         return handin;
     }
 
     public List<Map<String, Object>> history(User actor, long workId, String studentId) {
         if (actor.getRole() == Role.STUDENT) {
-            studentId = (String) studentWork(actor, workId).get("studentId");
+            studentId = (String) studentWork(actor, workId, true).get("studentId");
         } else {
             staffWork(actor, workId);
         }
         var params = Map.of("work", workId, "student", AcademicScope.required(studentId, 32));
         var submissions = jdbc.queryForList("""
-                SELECT id,revision,submitted_ms AS submitted,late,feedback,marks FROM academic_handins
-                WHERE work_id=:work AND student_id=:student ORDER BY revision DESC
+                SELECT h.id,h.revision,h.submitted_ms AS submitted,h.late,h.feedback,h.marks,h.review_version AS version,
+                       h.reviewed_ms AS reviewed,u.name AS reviewedBy
+                FROM academic_handins h LEFT JOIN users u ON u.id=h.reviewed_by
+                WHERE h.work_id=:work AND h.student_id=:student ORDER BY h.revision DESC
                 """, params);
         var files = jdbc.queryForList("""
                 SELECT f.id,f.handin_id AS handinId,f.filename FROM academic_handin_files f
@@ -1291,8 +1487,17 @@ public class AcademicWorkService {
                 || marks.compareTo(BigDecimal.valueOf(100)) > 0))) {
             throw new IllegalArgumentException("Enter up to 3,000 characters and marks between 0 and 100.");
         }
-        jdbc.update("UPDATE academic_handins SET feedback=:feedback,marks=:marks WHERE id=:id",
-                new MapSqlParameterSource().addValue("id", handinId).addValue("feedback", feedback).addValue("marks", marks));
+        var before = one("SELECT feedback,marks,review_version AS version FROM academic_handins WHERE id=:id FOR UPDATE",
+                Map.of("id", handinId));
+        if (review.version() != null && number(before, "version") != review.version()) {
+            throw new ConflictException("Someone else reviewed this submission. Reopen it to see their review before saving.");
+        }
+        jdbc.update("""
+                UPDATE academic_handins SET feedback=:feedback,marks=:marks,reviewed_by=:actor,reviewed_ms=:now,
+                    review_version=review_version+1 WHERE id=:id
+                """, new MapSqlParameterSource().addValue("id", handinId).addValue("feedback", feedback).addValue("marks", marks)
+                .addValue("actor", actor.getId()).addValue("now", System.currentTimeMillis()));
+        audit.done("LAB_REVIEW_SAVED", "HANDIN", handinId, "marks from " + before.get("marks") + " to " + marks);
     }
 
     public Download workbook(User actor, long workId) {
@@ -1311,7 +1516,7 @@ public class AcademicWorkService {
                 FROM academic_handin_files f JOIN academic_handins h ON h.id=f.handin_id WHERE f.id=:id
                 """, Map.of("id", fileId));
         if (actor.getRole() == Role.STUDENT) {
-            var work = studentWork(actor, number(row, "workId"));
+            var work = studentWork(actor, number(row, "workId"), true);
             if (!work.get("studentId").equals(row.get("studentId"))) inaccessible();
         } else staffWork(actor, number(row, "workId"));
         return new Download((String) row.get("storageKey"), (String) row.get("filename"));
@@ -1330,68 +1535,102 @@ public class AcademicWorkService {
                 """, Map.of("work", workId));
     }
 
-    @Transactional(rollbackFor = IOException.class)
-    public List<Map<String, Object>> uploadResources(
-            User actor,
-            long workId,
-            List<MultipartFile> files,
-            String resourceType,
-            String displayName
-    ) throws IOException {
-        staffWork(actor, workId, true);
+    private record Material(String name, String type, String display, String mimeType, long size) {}
+
+    public List<Map<String, Object>> uploadResources(User actor, long workId, List<MultipartFile> files,
+                                                     String resourceType, String displayName) throws IOException {
+        return storeResources(actor, workId, files, resourceType, displayName, null);
+    }
+
+    /** The old file stays until the new one is stored and recorded. */
+    public List<Map<String, Object>> replaceResource(User actor, long resourceId, MultipartFile file) throws IOException {
+        var old = one("SELECT work_id AS workId,resource_type AS type FROM academic_work_resources WHERE id=:id", Map.of("id", resourceId));
+        return storeResources(actor, number(old, "workId"), List.of(file), (String) old.get("type"), null, resourceId);
+    }
+
+    private List<Map<String, Object>> storeResources(User actor, long workId, List<MultipartFile> files, String resourceType,
+                                                     String displayName, Long replacing) throws IOException {
+        ownWork(actor, workId);
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("Choose at least one resource file to upload.");
         }
         String normalizedType = normalizeResourceType(resourceType);
-        Integer maxOrder = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(display_order), 0) FROM academic_work_resources WHERE work_id = :work",
-                Map.of("work", workId), Integer.class);
-        int order = maxOrder != null ? maxOrder : 0;
-
+        var materials = new ArrayList<Material>();
         for (MultipartFile file : files) {
             if (file == null || file.isEmpty() || file.getSize() > MAX_RESOURCE_BYTES) {
                 throw new IllegalArgumentException("Each resource file must be non-empty and up to 25 MB.");
             }
-            String safeName = filename(file.getOriginalFilename());
-            String ext = extension(safeName);
+            String name = filename(file.getOriginalFilename());
+            String ext = extension(name);
             String mimeType = RESOURCE_MIME_TYPES.get(ext);
-            if (mimeType == null) {
-                throw new IllegalArgumentException("Unsupported resource type: " + ext);
-            }
+            if (mimeType == null) throw new IllegalArgumentException("Unsupported resource type: " + ext);
             validateResourceBytes(file, ext);
-            String effectiveType = (resourceType == null || resourceType.isBlank())
-                    ? inferResourceType(safeName, ext)
-                    : normalizedType;
-            String effectiveDisplay = (files.size() == 1 && displayName != null && !displayName.isBlank())
-                    ? AcademicScope.required(displayName, 200)
-                    : safeName;
-            String storageKey = store(file, "resources");
-            order++;
-            try {
-                jdbc.update("""
-                        INSERT INTO academic_work_resources(
-                            work_id, display_name, original_filename, resource_type,
-                            storage_key, mime_type, file_size, display_order, created_by
-                        ) VALUES (
-                            :work, :displayName, :originalFilename, :resourceType,
-                            :storageKey, :mimeType, :fileSize, :displayOrder, :createdBy
-                        )
-                        """, Map.of(
-                        "work", workId,
-                        "displayName", effectiveDisplay,
-                        "originalFilename", safeName,
-                        "resourceType", effectiveType,
-                        "storageKey", storageKey,
-                        "mimeType", mimeType,
-                        "fileSize", file.getSize(),
-                        "displayOrder", order,
-                        "createdBy", actor.getId()
-                ));
-            } catch (DuplicateKeyException e) {
-                throw new UserAlreadyExistsException("A resource named '" + safeName + "' is already attached to this week.");
-            }
+            materials.add(new Material(name,
+                    resourceType == null || resourceType.isBlank() ? inferResourceType(name, ext) : normalizedType,
+                    files.size() == 1 && displayName != null && !displayName.isBlank() ? AcademicScope.required(displayName, 200) : name,
+                    mimeType, file.getSize()));
         }
+        withStored(files.stream().map(file -> new Upload(file, "resources", null)).toList(), keys -> {
+            staffWork(actor, workId, true);
+            Integer order = jdbc.queryForObject("SELECT COALESCE(MAX(display_order),0) FROM academic_work_resources WHERE work_id=:work",
+                    Map.of("work", workId), Integer.class);
+            if (replacing != null) {
+                var old = one("""
+                        SELECT storage_key AS storageKey,display_order AS position FROM academic_work_resources
+                        WHERE id=:id AND work_id=:work FOR UPDATE
+                        """, Map.of("id", replacing, "work", workId));
+                jdbc.update("DELETE FROM academic_work_resources WHERE id=:id", Map.of("id", replacing));
+                removeUnused(List.of((String) old.get("storageKey")));
+                order = (int) number(old, "position") - 1;
+            }
+            for (int i = 0; i < materials.size(); i++) {
+                Material material = materials.get(i);
+                try {
+                    jdbc.update("""
+                            INSERT INTO academic_work_resources(work_id,display_name,original_filename,resource_type,
+                                storage_key,mime_type,file_size,display_order,created_by)
+                            VALUES (:work,:display,:name,:type,:key,:mime,:size,:order,:actor)
+                            """, Map.of("work", workId, "display", material.display(), "name", material.name(),
+                            "type", material.type(), "key", keys.get(i), "mime", material.mimeType(), "size", material.size(),
+                            "order", order + i + 1, "actor", actor.getId()));
+                } catch (DuplicateKeyException e) {
+                    throw new ConflictException("A resource named '" + material.name() + "' is already attached to this week.");
+                }
+            }
+            return null;
+        });
         return listResources(actor, workId);
+    }
+
+    private void ownWork(User actor, long workId) {
+        if (actor.getRole() != Role.TEACHER) inaccessible();
+        staffWork(actor, workId);
+    }
+
+    private record Upload(MultipartFile file, String directory, String contentType) {}
+
+    /**
+     * Stores the files without holding a database connection, then runs the short database step.
+     * If anything fails, the files stored so far are removed again.
+     */
+    private <T> T withStored(List<Upload> uploads, Function<List<String>, T> record) throws IOException {
+        var keys = new ArrayList<String>();
+        boolean saved = false;
+        try {
+            for (Upload upload : uploads) {
+                String key = "academics/" + upload.directory() + "/" + UUID.randomUUID();
+                keys.add(key);
+                try (var stream = upload.file().getInputStream()) {
+                    storage.storeFile(stream, key, upload.contentType() == null ? "application/octet-stream" : upload.contentType(),
+                            upload.file().getSize());
+                }
+            }
+            T result = transactions.execute(status -> record.apply(List.copyOf(keys)));
+            saved = true;
+            return result;
+        } finally {
+            if (!saved) cleanup.delete(keys);
+        }
     }
 
     public Download downloadResource(User actor, long resourceId) {
@@ -1407,7 +1646,7 @@ public class AcademicWorkService {
     }
 
     @Transactional
-    public void deleteResource(User actor, long resourceId) throws IOException {
+    public void deleteResource(User actor, long resourceId) {
         var row = one("""
                 SELECT work_id AS workId, storage_key AS storageKey
                 FROM academic_work_resources
@@ -1417,12 +1656,7 @@ public class AcademicWorkService {
         staffWork(actor, workId, true);
         String storageKey = (String) row.get("storageKey");
         jdbc.update("DELETE FROM academic_work_resources WHERE id = :id", Map.of("id", resourceId));
-        Integer remaining = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM academic_work_resources WHERE storage_key = :key",
-                Map.of("key", storageKey), Integer.class);
-        if (remaining != null && remaining == 0) {
-            storage.deleteFile(storageKey);
-        }
+        removeUnused(List.of(storageKey));
     }
 
     public List<Download> resourceZip(User actor, long workId) {
@@ -1478,11 +1712,19 @@ public class AcademicWorkService {
     }
 
     private Map<String, Object> studentWork(User actor, long workId) {
+        return studentWork(actor, workId, false);
+    }
+
+    /** With {@code own}, a student can still open what they handed in after the week is unpublished. */
+    private Map<String, Object> studentWork(User actor, long workId, boolean own) {
         return one("""
                 SELECT a.student_id AS studentId FROM academic_work_audience a
                 JOIN student_roster r ON r.student_id=a.student_id JOIN academic_work w ON w.id=a.work_id
-                WHERE a.work_id=:work AND r.email=:email AND w.published_ms IS NOT NULL
-                """, Map.of("work", workId, "email", actor.getEmail()));
+                WHERE a.work_id=:work AND r.email=:email AND
+                """ + STILL_ASSIGNED + (own ? """
+                 AND (w.published_ms IS NOT NULL OR EXISTS (SELECT 1 FROM academic_handins h
+                      WHERE h.work_id=a.work_id AND h.student_id=a.student_id))
+                """ : " AND w.published_ms IS NOT NULL"), Map.of("work", workId, "email", actor.getEmail()));
     }
 
     private Map<String, Object> labAccess(User actor, long labId, boolean write) {
@@ -1492,6 +1734,11 @@ public class AcademicWorkService {
                 JOIN academic_lab_faculty f ON f.lab_id=l.id WHERE l.id=:id AND f.faculty_id=:actor
                 """ + (write ? " FOR UPDATE" : ""),
                 Map.of("id", labId, "actor", actor.getId()));
+    }
+
+    /** Typed % and _ mean those characters, not "anything". */
+    static String literal(String search) {
+        return search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static void inaccessible() {
@@ -1507,25 +1754,6 @@ public class AcademicWorkService {
         var key = new GeneratedKeyHolder();
         jdbc.update(sql, params, key, new String[]{"id"});
         return java.util.Objects.requireNonNull(key.getKey()).longValue();
-    }
-
-    private String store(MultipartFile file, String directory) throws IOException {
-        return store(file, directory, "application/octet-stream");
-    }
-
-    private String store(MultipartFile file, String directory, String contentType) throws IOException {
-        String key = "academics/" + directory + "/" + UUID.randomUUID();
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) {
-                    try { storage.deleteFile(key); }
-                    catch (IOException | RuntimeException e) { log.warn("Unable to remove uncommitted academic upload {}", key, e); }
-                }
-            }
-        });
-        try (var stream = file.getInputStream()) {
-            return storage.storeFile(stream, key, contentType != null ? contentType : "application/octet-stream", file.getSize());
-        }
     }
 
     private static void checkWorkbook(MultipartFile file) throws IOException {
@@ -1596,23 +1824,23 @@ public class AcademicWorkService {
         }
     }
 
-    private List<String> validateHandinFiles(List<MultipartFile> files) throws IOException {
+    private List<SentFile> validateHandinFiles(List<MultipartFile> files) throws IOException {
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("Attach at least one file to submit.");
         }
         if (files.size() > MAX_HANDIN_FILES) {
             throw new IllegalArgumentException("Upload up to " + MAX_HANDIN_FILES + " files per submission.");
         }
-        var safeNames = new ArrayList<String>(files.size());
+        var sent = new ArrayList<SentFile>(files.size());
         for (MultipartFile file : files) {
             if (file == null || file.isEmpty()) {
                 throw new IllegalArgumentException("Each submitted file must be non-empty.");
             }
             String safeName = filename(file.getOriginalFilename());
             fileFormatRegistry.validateFile(file, safeName);
-            safeNames.add(safeName);
+            sent.add(new SentFile(safeName, file.getSize()));
         }
-        return safeNames;
+        return sent;
     }
 
     private boolean hasCodeExtension(List<String> names) {

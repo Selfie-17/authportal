@@ -4,8 +4,33 @@ import ExtractedTextViewer from './teacher/ExtractedTextViewer';
 import MarkdownReportRenderer from './teacher/MarkdownReportRenderer';
 import MathText from '../utils/mathRenderer';
 import EmailReportModal from './teacher/EmailReportModal';
+import { unsaved } from '../utils/unsaved';
+import { calculateTotals, isComplete, markProblem, parseFinalMark, parseSectionMark, spreadFinalMark } from '../utils/marks';
 
 const UploadedPdfViewer = lazy(() => import('./teacher/UploadedPdfViewer'));
+
+const SECTION_FIELDS = {
+  objective: ['D1', 'objectiveScore', 'Objective of the Lab', 'D1: Syntax & Validity', 2],
+  problem: ['D2', 'problemUnderstandingScore', 'Problem Understanding', 'D2: Algorithmic Logic', 8],
+  logic: ['D3', 'logicScore', 'Logic / Approach Used', 'D3: Report Quality', 8],
+  variables: ['D4', 'variablesScore', 'Important Variables', 'D4: Concept Consistency', 8],
+  observation: ['D5', 'observationScore', 'What I Observed', 'D5: Novelty & Innovation', 8],
+};
+
+/** The five section marks of a report with the maximum each of them was given. */
+function readSections(data) {
+  const criteria = data.criteriaScores && Object.keys(data.criteriaScores).length > 0 ? data.criteriaScores : null;
+  return Object.fromEntries(Object.entries(SECTION_FIELDS).map(([key, [dimension, field, label, criteriaLabel, usualMax]]) => [key, {
+    label: criteria ? criteria[dimension]?.name || criteriaLabel : label,
+    ...parseSectionMark(data[field], criteria ? 2 : usualMax, criteria?.[dimension]?.max_score),
+  }]));
+}
+
+const inputsOf = (sections) => Object.fromEntries(Object.entries(sections)
+  .map(([key, { score }]) => [key, score == null ? '' : String(score)]));
+const sectionText = ({ score, max }) => (score == null || max == null ? undefined : `${score} / ${max}`);
+const withoutEmpty = (values) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+const pick = (values, keys) => Object.fromEntries(keys.filter((key) => key in values).map((key) => [key, values[key]]));
 
 /**
  * Single Student Teacher Report Component.
@@ -35,6 +60,8 @@ export default function TeacherReportView({
   onReportDeleted,
 }) {
   const [report, setReport] = useState(null);
+  const reportRef = useRef(null);
+  reportRef.current = report;
   const [loading, setLoading] = useState(true);
   const [switchingProvider, setSwitchingProvider] = useState(false);
   const [error, setError] = useState(null);
@@ -63,13 +90,9 @@ export default function TeacherReportView({
   };
 
   const handleSideBySideSelect = async (mode) => {
+    const current = (selectedProvider || report?.provider || '').toLowerCase();
+    if (mode !== 'ocr' && mode !== current && !(await handleSwitchProvider(mode))) return;
     setSideBySideMode(mode);
-    if (mode !== 'ocr') {
-      const current = (selectedProvider || report?.provider || '').toLowerCase();
-      if (mode !== current) {
-        await handleSwitchProvider(mode);
-      }
-    }
   };
 
   // Teacher feedback form state
@@ -78,32 +101,66 @@ export default function TeacherReportView({
   const [savingFeedback, setSavingFeedback] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [savedFeedback, setSavedFeedback] = useState({ reviewed: false, feedbackText: '' });
+  const savingFeedbackRef = useRef(false);
+  // Someone else saved other marks or other feedback since this report was opened.
+  const [conflict, setConflict] = useState(null); // null | 'marks' | 'feedback'
+  const recordKey = [studentId, week, semester, sessionYear, courseId].join('|');
+  const marksKey = `marks:${recordKey}`;
+  const feedbackKey = `feedback:${recordKey}`;
+  const feedbackDirty = reviewed !== savedFeedback.reviewed || feedbackText !== savedFeedback.feedbackText;
   const [deleting, setDeleting] = useState(false);
 
   // Marks Stepper & Section Breakdown State
-  const [currentScore, setCurrentScore] = useState(0);
+  const [currentScore, setCurrentScore] = useState(null); // null: no mark is recorded
+  const [finalMax, setFinalMax] = useState(10);
+  const finalMaxRef = useRef(10);
+  // Whether the final mark follows from the sections. With missing section marks both are entered on their own.
+  const [linked, setLinked] = useState(true);
+  const linkedRef = useRef(true);
+  // Fields that hold something which is not an allowed mark.
+  const invalidRef = useRef({});
   const [scoreInput, setScoreInput] = useState('');
   const [totalRaw, setTotalRaw] = useState('');
-  const [scoreStatus, setScoreStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+  const [scoreStatus, setScoreStatus] = useState('idle'); // 'idle' | 'unsaved' | 'saving' | 'saved' | 'error'
   const [scoreError, setScoreError] = useState(null);
   const debounceTimerRef = useRef(null);
-  const latestScoreRef = useRef(0);
+  const latestScoreRef = useRef(null);
+  // What still waits for its timer.
+  const pendingRef = useRef(null);
+  // The newest change of marks until the server has confirmed it. It holds all sections, so it replaces older ones.
+  const unsavedRef = useRef(null);
+  const saveQueueRef = useRef(Promise.resolve(true));
+  const viewRef = useRef(null);
+
+  const cancelPending = () => {
+    clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = null;
+    pendingRef.current = null;
+  };
+
+  const runPending = () => {
+    const save = pendingRef.current;
+    cancelPending();
+    if (save) save();
+    const unsaved = unsavedRef.current;
+    const result = unsaved && !unsaved.sending ? persistScoreData(unsaved) : saveQueueRef.current;
+    const problem = Object.values(invalidRef.current)[0];
+    if (!problem) return result;
+    setScoreStatus('error');
+    setScoreError(problem);
+    return result.then(() => false);
+  };
+
+  const schedule = (save, delay) => {
+    cancelPending();
+    pendingRef.current = save;
+    debounceTimerRef.current = setTimeout(runPending, delay);
+  };
 
   // Section-by-Section state
-  const [sections, setSections] = useState({
-    objective: { label: 'Objective of the Lab', score: 2, max: 2 },
-    problem: { label: 'Problem Understanding', score: 8, max: 8 },
-    logic: { label: 'Logic / Approach Used', score: 8, max: 8 },
-    variables: { label: 'Important Variables', score: 1, max: 8 },
-    observation: { label: 'What I Observed', score: 8, max: 8 },
-  });
-  const [sectionInputs, setSectionInputs] = useState({
-    objective: '2',
-    problem: '8',
-    logic: '8',
-    variables: '1',
-    observation: '8',
-  });
+  const [sections, setSections] = useState(() => readSections({}));
+  const [sectionInputs, setSectionInputs] = useState({ objective: '', problem: '', logic: '', variables: '', observation: '' });
   const sectionsRef = useRef(sections);
   sectionsRef.current = sections;
 
@@ -114,140 +171,65 @@ export default function TeacherReportView({
       setReport(null);
       return undefined;
     }
+    viewRef.current = {};
+    unsavedRef.current = null;
+    saveQueueRef.current = Promise.resolve(true);
     loadReport(selectedProvider);
+    const stopSending = unsaved.onLeave(() => { runPending(); });
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      stopSending();
+      runPending(); // going back must not lose the last change
+      viewRef.current = null;
     };
-  }, [studentId, week, semester, sessionYear, unavailable]);
+  }, [studentId, week, semester, sessionYear, courseId, unavailable]);
 
-  const extractNumericScore = (finalScoreStr) => {
-    if (!finalScoreStr) return 0;
-    const match = String(finalScoreStr).match(/^[\s]*([0-9]+(?:\.[0-9]+)?)/);
-    if (match) {
-      const parsed = parseFloat(match[1]);
-      return !isNaN(parsed) ? parsed : 0;
-    }
-    const parsed = parseFloat(finalScoreStr);
-    return !isNaN(parsed) ? parsed : 0;
-  };
-
-  const parseFractionScore = (str, defaultMax = 2) => {
-    if (!str) return { score: 0, max: defaultMax };
-    const parts = String(str).split('/');
-    if (parts.length >= 2) {
-      const s = parseFloat(parts[0]);
-      const m = parseFloat(parts[1]);
-      return {
-        score: !isNaN(s) ? s : 0,
-        max: !isNaN(m) && m > 0 ? m : defaultMax,
-      };
-    }
-    const s = parseFloat(str);
-    return {
-      score: !isNaN(s) ? s : 0,
-      max: defaultMax,
-    };
-  };
-
-  const calculateTotals = (secs) => {
-    let totalAwarded = 0;
-    let totalMax = 0;
-    Object.values(secs).forEach((sec) => {
-      totalAwarded += sec.score;
-      totalMax += sec.max;
-    });
-    totalAwarded = Math.round(totalAwarded * 100) / 100;
-    totalMax = Math.round(totalMax * 100) / 100;
-
-    let computedFinal = totalMax > 0 ? (totalAwarded / totalMax) * 10 : 0;
-    computedFinal = Math.round(computedFinal * 100) / 100;
-    computedFinal = Math.min(10, Math.max(0, computedFinal));
-
-    const totalRawStr = `${totalAwarded} / ${totalMax}`;
-    const finalScoreStr = `${computedFinal} / 10`;
-
-    return {
-      totalAwarded,
-      totalMax,
-      computedFinal,
-      totalRawStr,
-      finalScoreStr,
-    };
-  };
-
-  const applyReportScores = (data, targetProv = null) => {
+  const applyReportScores = (data, targetProv = null, keepFeedback = false) => {
     if (targetProv) {
       setSelectedProvider(targetProv);
     } else if (data.provider) {
       setSelectedProvider(data.provider);
     }
-    setReviewed(data.reviewed || false);
-    setFeedbackText(data.feedbackText || '');
+    if (!keepFeedback) {
+      const stored = { reviewed: data.reviewed || false, feedbackText: data.feedbackText || '' };
+      const kept = unsaved.get(feedbackKey); // typed earlier and never saved
+      setSavedFeedback(stored);
+      setReviewed((kept || stored).reviewed);
+      setFeedbackText((kept || stored).feedbackText);
+      if (kept) viewRef.current.feedbackVersion = kept.version;
+    }
 
-    const isSchema2 = Boolean(data.criteriaScores && Object.keys(data.criteriaScores).length > 0);
-
-    const parsedSections = isSchema2
-      ? {
-        objective: {
-          label: data.criteriaScores?.D1?.name || 'D1: Syntax & Validity',
-          ...parseFractionScore(data.objectiveScore, data.criteriaScores?.D1?.max_score || 2),
-        },
-        problem: {
-          label: data.criteriaScores?.D2?.name || 'D2: Algorithmic Logic',
-          ...parseFractionScore(data.problemUnderstandingScore, data.criteriaScores?.D2?.max_score || 2),
-        },
-        logic: {
-          label: data.criteriaScores?.D3?.name || 'D3: Report Quality',
-          ...parseFractionScore(data.logicScore, data.criteriaScores?.D3?.max_score || 2),
-        },
-        variables: {
-          label: data.criteriaScores?.D4?.name || 'D4: Concept Consistency',
-          ...parseFractionScore(data.variablesScore, data.criteriaScores?.D4?.max_score || 2),
-        },
-        observation: {
-          label: data.criteriaScores?.D5?.name || 'D5: Novelty & Innovation',
-          ...parseFractionScore(data.observationScore, data.criteriaScores?.D5?.max_score || 2),
-        },
-      }
-      : {
-        objective: { label: 'Objective of the Lab', ...parseFractionScore(data.objectiveScore, 2) },
-        problem: { label: 'Problem Understanding', ...parseFractionScore(data.problemUnderstandingScore, 8) },
-        logic: { label: 'Logic / Approach Used', ...parseFractionScore(data.logicScore, 8) },
-        variables: { label: 'Important Variables', ...parseFractionScore(data.variablesScore, 8) },
-        observation: { label: 'What I Observed', ...parseFractionScore(data.observationScore, 8) },
-      };
-
+    const parsedSections = readSections(data);
     setSections(parsedSections);
     sectionsRef.current = parsedSections;
-    setSectionInputs({
-      objective: String(parsedSections.objective.score),
-      problem: String(parsedSections.problem.score),
-      logic: String(parsedSections.logic.score),
-      variables: String(parsedSections.variables.score),
-      observation: String(parsedSections.observation.score),
-    });
+    setSectionInputs(inputsOf(parsedSections));
 
-    const totals = calculateTotals(parsedSections);
-    setTotalRaw(data.totalScore || totals.totalRawStr);
-
-    const num = extractNumericScore(data.finalScore || totals.finalScoreStr);
-    setCurrentScore(num);
-    latestScoreRef.current = num;
-    setScoreInput(String(num));
+    const final = parseFinalMark(data.finalScore);
+    finalMaxRef.current = final.max;
+    setFinalMax(final.max);
+    linkedRef.current = final.max != null && isComplete(parsedSections);
+    setLinked(linkedRef.current);
+    setTotalRaw(data.totalScore || (linkedRef.current ? calculateTotals(parsedSections, final.max).totalRawStr : ''));
+    setCurrentScore(final.score);
+    latestScoreRef.current = final.score;
+    setScoreInput(final.score == null ? '' : String(final.score));
+    invalidRef.current = {};
     setScoreStatus('idle');
     setScoreError(null);
   };
 
-  const loadReport = async (targetProvider = null) => {
+  const loadReport = async (targetProvider = null, refresh = false) => {
+    const view = viewRef.current;
     try {
       if (!report) {
         setLoading(true);
       }
       setError(null);
-      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, false, semester, sessionYear, courseId);
+      const data = await evaluationService.getStudentReport(studentId, week, targetProvider, refresh, semester, sessionYear, courseId);
+      if (viewRef.current !== view) return;
       setReport(data);
+      view.marksVersion = data.marksVersion;
+      view.feedbackVersion = data.feedbackVersion;
+      setConflict(null);
 
       const activeProv = targetProvider || data.provider || 'gemini';
       const subReport = data.reports && data.reports[activeProv.toLowerCase()];
@@ -256,47 +238,103 @@ export default function TeacherReportView({
       } else {
         applyReportScores(data, data.provider || activeProv);
       }
+      restoreMarks(view);
     } catch (err) {
-      setError(err.message || 'Failed to load student evaluation report.');
+      if (viewRef.current === view) setError(err.message || 'Failed to load student evaluation report.');
     } finally {
-      setLoading(false);
+      if (viewRef.current === view) setLoading(false);
     }
   };
 
+  /** Marks whose saving failed before the report was left are shown again and can be sent once more. */
+  const restoreMarks = (view) => {
+    const change = unsaved.get(marksKey);
+    if (!change) return;
+    view.marksVersion = change.version;
+    unsavedRef.current = change;
+    setSections(change.sections);
+    sectionsRef.current = change.sections;
+    setSectionInputs(inputsOf(change.sections));
+    if (change.totalScore) setTotalRaw(change.totalScore);
+    setCurrentScore(change.numericScore);
+    latestScoreRef.current = change.numericScore;
+    setScoreInput(String(change.numericScore));
+    setScoreStatus('error');
+    setScoreError('These marks are not saved yet.');
+  };
+
+  /** Drops what could not be saved and shows what is stored. */
+  const showSaved = () => {
+    cancelPending();
+    if (conflict === 'marks') {
+      unsaved.drop(marksKey);
+      unsavedRef.current = null;
+    } else {
+      unsaved.drop(feedbackKey);
+    }
+    setSaveError(null);
+    loadReport(selectedProvider, true);
+  };
+
+  const changeFeedback = (update) => {
+    const next = { reviewed, feedbackText, ...update };
+    setReviewed(next.reviewed);
+    setFeedbackText(next.feedbackText);
+    setSaveSuccess(false);
+    if (next.reviewed === savedFeedback.reviewed && next.feedbackText === savedFeedback.feedbackText) unsaved.drop(feedbackKey);
+    else unsaved.keep(feedbackKey, { ...next, version: viewRef.current?.feedbackVersion });
+  };
+
+  /** The text itself stays in memory and comes back with the report. */
+  const handleBack = () => {
+    if (feedbackDirty && !window.confirm('Your feedback is not saved. It stays here until you close or reload the portal. Leave without saving?')) return;
+    onBack();
+  };
+
   const handleSwitchProvider = async (prov) => {
-    if (prov === selectedProvider || switchingProvider) return;
+    if (prov === selectedProvider || switchingProvider) return false;
     const targetKey = prov.toLowerCase();
+    const view = viewRef.current;
+    // The marks belong to every model's report, so they are saved first, also those entered while waiting.
+    do {
+      if (!(await runPending()) || viewRef.current !== view) return false;
+    } while (pendingRef.current || unsavedRef.current);
 
     if (sideBySideMode !== 'ocr') {
       setSideBySideMode(targetKey);
     }
 
     // 1. Instant 0ms switch from bundled reports in memory (0 network requests, 0 unmounting)
-    const bundledSub = report?.reports?.[targetKey];
+    const bundledSub = reportRef.current?.reports?.[targetKey];
     if (bundledSub) {
       setSelectedProvider(prov);
       setReport((prev) => ({
         ...prev,
         ...bundledSub,
         provider: prov,
+        studentEmail: prev.studentEmail,
         reports: prev.reports,
         availableProviders: prev.availableProviders || Object.keys(prev.reports || {}),
       }));
-      applyReportScores(bundledSub, prov);
-      return;
+      applyReportScores(bundledSub, prov, true);
+      return true;
     }
 
     // 2. Non-destructive background switch if not already present in memory
     try {
       setSwitchingProvider(true);
       const data = await evaluationService.getStudentReport(studentId, week, prov, false, semester, sessionYear, courseId);
+      if (viewRef.current !== view) return false;
       if (data) {
         setReport(data);
+        view.marksVersion = data.marksVersion;
         const sub = data.reports?.[targetKey] || data;
-        applyReportScores(sub, prov);
+        applyReportScores(sub, prov, true);
       }
+      return Boolean(data);
     } catch (err) {
       console.error('Failed to switch provider report:', err);
+      return false;
     } finally {
       setSwitchingProvider(false);
     }
@@ -305,52 +343,72 @@ export default function TeacherReportView({
   /**
    * Persists all updated scores (final score, total raw, and 5 sections) to backend.
    */
-  const persistScoreData = async ({ sections: secs, totalScore: rawTotal, finalScore: fScore, numericScore: numVal }) => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
+  const persistScoreData = (change) => {
+    cancelPending();
+    change.sending = true;
+    const view = viewRef.current;
+    // One after the other, so an older change can never overwrite a newer one.
+    saveQueueRef.current = saveQueueRef.current.then(() => sendScoreData(change, view));
+    evaluationService.trackSave(saveQueueRef.current);
+    return saveQueueRef.current;
+  };
 
+  const sendScoreData = async (change, view) => {
+    const { sections: secs, totalScore: rawTotal, finalScore: fScore, numericScore: numVal } = change;
     const payload = {
       studentId,
       week,
       ...(semester != null ? { semester } : {}),
       ...(sessionYear != null ? { sessionYear } : {}),
       ...(courseId != null ? { courseId } : {}),
-      objectiveScore: `${secs.objective.score} / ${secs.objective.max}`,
-      problemUnderstandingScore: `${secs.problem.score} / ${secs.problem.max}`,
-      logicScore: `${secs.logic.score} / ${secs.logic.max}`,
-      variablesScore: `${secs.variables.score} / ${secs.variables.max}`,
-      observationScore: `${secs.observation.score} / ${secs.observation.max}`,
+      objectiveScore: sectionText(secs.objective),
+      problemUnderstandingScore: sectionText(secs.problem),
+      logicScore: sectionText(secs.logic),
+      variablesScore: sectionText(secs.variables),
+      observationScore: sectionText(secs.observation),
       totalScore: rawTotal,
       finalScore: fScore,
       numericScore: numVal,
+      version: view?.marksVersion,
     };
 
+    const marks = withoutEmpty({
+      finalScore: fScore,
+      totalScore: rawTotal,
+      objectiveScore: payload.objectiveScore,
+      problemUnderstandingScore: payload.problemUnderstandingScore,
+      logicScore: payload.logicScore,
+      variablesScore: payload.variablesScore,
+      observationScore: payload.observationScore,
+    });
+
     try {
-      setScoreStatus('saving');
-      setScoreError(null);
+      if (viewRef.current === view) {
+        setScoreStatus('saving');
+        setScoreError(null);
+      }
 
-      await evaluationService.updateScore(payload);
+      const saved = await evaluationService.updateScore(payload);
+      if (view) view.marksVersion = saved.marksVersion;
+      unsaved.drop(marksKey, change);
 
-      setScoreStatus('saved');
-      setReport((prev) =>
-        prev
-          ? {
-            ...prev,
-            finalScore: fScore,
-            totalScore: rawTotal,
-            objectiveScore: payload.objectiveScore,
-            problemUnderstandingScore: payload.problemUnderstandingScore,
-            logicScore: payload.logicScore,
-            variablesScore: payload.variablesScore,
-            observationScore: payload.observationScore,
-          }
-          : prev
-      );
+      if (viewRef.current === view) {
+        if (unsavedRef.current === change) {
+          unsavedRef.current = null;
+          // Something typed in the meantime is not covered by this answer.
+          if (!Object.keys(invalidRef.current).length) setScoreStatus(pendingRef.current ? 'unsaved' : 'saved');
+        }
+        const withMarks = (prev) => (prev ? {
+          ...prev,
+          ...marks,
+          reports: Object.fromEntries(Object.entries(prev.reports || {}).map(([key, item]) => [key, { ...item, ...marks }])),
+        } : prev);
+        reportRef.current = withMarks(reportRef.current); // needed at once by a waiting change of the model
+        setReport(withMarks);
+      }
 
       if (onFeedbackUpdated) {
-        onFeedbackUpdated(studentId, week, reviewed, feedbackText, {
+        onFeedbackUpdated(studentId, week, undefined, undefined, {
           numericScore: numVal,
           formattedScore: fScore,
           totalScore: rawTotal,
@@ -365,58 +423,80 @@ export default function TeacherReportView({
       setTimeout(() => {
         setScoreStatus((s) => (s === 'saved' ? 'idle' : s));
       }, 3000);
+      return true;
     } catch (err) {
       console.error('Failed to update scores:', err);
-      setScoreStatus('error');
-      setScoreError(err.message || 'Failed to update marks.');
+      change.version = payload.version;
+      change.sending = false; // tried again before anything else happens, unless a newer change replaced it
+      if (viewRef.current === view) {
+        if (unsavedRef.current === change) {
+          setScoreStatus('error');
+          setScoreError(err.message || 'Failed to update marks.');
+          if (err.status === 409) setConflict('marks');
+        }
+      } else {
+        window.alert(`The last change of marks for ${studentId} (${week}) was not saved: ${err.message} Open the report again to repeat it.`);
+      }
+      return false;
     }
   };
 
-  const applySectionsUpdate = (nextSections, debounceMs = 600) => {
+  /** Shows new marks and saves them. A final mark the teacher entered is kept exactly; otherwise it follows from the sections. */
+  const applySectionsUpdate = (nextSections, debounceMs = 600, enteredFinal = null) => {
     setSections(nextSections);
     sectionsRef.current = nextSections;
-    setSectionInputs({
-      objective: String(nextSections.objective.score),
-      problem: String(nextSections.problem.score),
-      logic: String(nextSections.logic.score),
-      variables: String(nextSections.variables.score),
-      observation: String(nextSections.observation.score),
-    });
+    setSectionInputs((prev) => ({ ...inputsOf(nextSections), ...pick(prev, Object.keys(invalidRef.current)) }));
 
-    const { computedFinal, totalRawStr, finalScoreStr } = calculateTotals(nextSections);
-    setTotalRaw(totalRawStr);
-    setCurrentScore(computedFinal);
-    latestScoreRef.current = computedFinal;
-    setScoreInput(String(computedFinal));
+    const max = finalMaxRef.current;
+    const totals = linkedRef.current ? calculateTotals(nextSections, max) : null;
+    const final = enteredFinal ?? totals?.computedFinal ?? latestScoreRef.current;
+    const finalText = `${final} / ${max}`;
+    // A record that repeats the final mark as its total keeps doing so.
+    const total = totals ? totals.totalRawStr : parseFinalMark(totalRaw).score === latestScoreRef.current ? finalText : undefined;
+    if (total) setTotalRaw(total);
+    setCurrentScore(final);
+    latestScoreRef.current = final;
+    if (!invalidRef.current.final) setScoreInput(final == null ? '' : String(final));
+    if (final == null || max == null) {
+      invalidRef.current.final = 'Enter the final mark as well. None is recorded yet.';
+      setScoreStatus('error');
+      setScoreError(invalidRef.current.final);
+      return undefined;
+    }
 
     const payloadParams = {
       sections: nextSections,
-      totalScore: totalRawStr,
-      finalScore: finalScoreStr,
-      numericScore: computedFinal,
+      totalScore: total,
+      finalScore: finalText,
+      numericScore: final,
     };
+    unsavedRef.current = payloadParams;
+    unsaved.keep(marksKey, payloadParams);
 
     if (debounceMs > 0) {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-      setScoreStatus('saving');
-      debounceTimerRef.current = setTimeout(() => {
-        persistScoreData(payloadParams);
-      }, debounceMs);
-    } else {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      persistScoreData(payloadParams);
+      setScoreStatus('unsaved');
+      schedule(() => persistScoreData(payloadParams), debounceMs);
+      return undefined;
     }
+    return persistScoreData(payloadParams);
+  };
+
+  /** Keeps what was typed and says why it is not saved. Returns whether the field holds an allowed mark. */
+  const checkField = (field, val, max) => {
+    const problem = val.trim() === '' ? '' : markProblem(val, max);
+    if (problem) invalidRef.current[field] = problem;
+    else delete invalidRef.current[field];
+    const first = Object.values(invalidRef.current)[0];
+    setScoreStatus(first ? 'error' : problem === '' && val.trim() !== '' ? 'unsaved' : unsavedRef.current ? 'unsaved' : 'idle');
+    setScoreError(first || null);
+    return !problem && val.trim() !== '';
   };
 
   const handleSectionStep = (secKey, delta) => {
     const sec = sectionsRef.current[secKey];
-    if (!sec) return;
-    const nextVal = Math.min(sec.max, Math.max(0, Math.round((sec.score + delta) * 100) / 100));
+    if (!sec || sec.max == null) return;
+    delete invalidRef.current[secKey];
+    const nextVal = Math.min(sec.max, Math.max(0, Math.round(((sec.score ?? 0) + delta) * 100) / 100));
     if (nextVal === sec.score) return;
 
     const nextSections = {
@@ -428,135 +508,64 @@ export default function TeacherReportView({
 
   const handleSectionInputChange = (secKey, val) => {
     setSectionInputs((prev) => ({ ...prev, [secKey]: val }));
-    setScoreStatus('idle');
+    cancelPending();
+    if (!checkField(secKey, val, sectionsRef.current[secKey].max)) return;
 
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    if (val.trim() === '') return;
-
-    debounceTimerRef.current = setTimeout(() => {
-      commitSectionInput(secKey, val, 0);
-    }, 600);
+    schedule(() => commitSectionInput(secKey, val, 0), 600);
   };
 
   const commitSectionInput = (secKey, val, debounceMs = 0) => {
     const sec = sectionsRef.current[secKey];
-    if (!sec) return;
-    let parsed = parseFloat(val);
-    if (isNaN(parsed)) {
-      setSectionInputs((prev) => ({ ...prev, [secKey]: String(sec.score) }));
-      return;
-    }
-    parsed = Math.min(sec.max, Math.max(0, Math.round(parsed * 100) / 100));
+    if (!sec) return undefined;
+    const parsed = Math.round(Number(val) * 100) / 100;
     const nextSections = {
       ...sectionsRef.current,
       [secKey]: { ...sec, score: parsed },
     };
-    applySectionsUpdate(nextSections, debounceMs);
+    return applySectionsUpdate(nextSections, debounceMs);
   };
 
   const handleSectionInputBlur = (secKey) => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
     const val = sectionInputs[secKey];
     if (!val || val.trim() === '') {
-      setSectionInputs((prev) => ({ ...prev, [secKey]: String(sectionsRef.current[secKey].score) }));
-      return;
+      setSectionInputs((prev) => ({ ...prev, [secKey]: inputsOf(sectionsRef.current)[secKey] }));
     }
-    commitSectionInput(secKey, val, 0);
+    // Sends only a change. Passing through a field must never save a mark.
+    runPending();
   };
 
   const handleFinalScoreStep = (delta) => {
     const current = latestScoreRef.current;
-    const next = Math.min(10, Math.max(0, Math.round((current + delta) * 100) / 100));
-    if (next === current) return;
+    if (current == null || finalMaxRef.current == null) return;
+    delete invalidRef.current.final;
+    const next = Math.min(finalMaxRef.current, Math.max(0, Math.round((current + delta) * 100) / 100));
+    if (next === current) {
+      setScoreInput(String(current));
+      return;
+    }
     syncFinalScoreToSections(next, 600);
   };
 
   const syncFinalScoreToSections = (targetFinal, debounceMs = 600) => {
-    const currentSecs = sectionsRef.current;
-    let totalMax = 0;
-    let currentRaw = 0;
-    Object.values(currentSecs).forEach((s) => {
-      totalMax += s.max;
-      currentRaw += s.score;
-    });
-
-    const targetRaw = Math.min(totalMax, Math.max(0, Math.round((targetFinal / 10) * totalMax)));
-    let rawDelta = targetRaw - currentRaw;
-
-    const nextSecs = {
-      objective: { ...currentSecs.objective },
-      problem: { ...currentSecs.problem },
-      logic: { ...currentSecs.logic },
-      variables: { ...currentSecs.variables },
-      observation: { ...currentSecs.observation },
-    };
-
-    if (rawDelta > 0) {
-      const sortedKeys = ['variables', 'observation', 'logic', 'problem', 'objective'].sort(
-        (a, b) => (nextSecs[a].score / nextSecs[a].max) - (nextSecs[b].score / nextSecs[b].max)
-      );
-      for (const k of sortedKeys) {
-        if (rawDelta <= 0) break;
-        const available = nextSecs[k].max - nextSecs[k].score;
-        if (available > 0) {
-          const add = Math.min(available, rawDelta);
-          nextSecs[k].score = Math.round((nextSecs[k].score + add) * 100) / 100;
-          rawDelta -= add;
-        }
-      }
-    } else if (rawDelta < 0) {
-      let neededDeduct = Math.abs(rawDelta);
-      const sortedKeys = ['variables', 'observation', 'logic', 'problem', 'objective'].sort(
-        (a, b) => nextSecs[b].score - nextSecs[a].score
-      );
-      for (const k of sortedKeys) {
-        if (neededDeduct <= 0) break;
-        const deduct = Math.min(nextSecs[k].score, neededDeduct);
-        nextSecs[k].score = Math.round((nextSecs[k].score - deduct) * 100) / 100;
-        neededDeduct -= deduct;
-      }
-    }
-
-    applySectionsUpdate(nextSecs, debounceMs);
+    const next = linkedRef.current ? spreadFinalMark(sectionsRef.current, targetFinal, finalMaxRef.current) : sectionsRef.current;
+    return applySectionsUpdate(next, debounceMs, targetFinal);
   };
 
   const handleScoreInputChange = (e) => {
     const val = e.target.value;
     setScoreInput(val);
-    setScoreStatus('idle');
-    setScoreError(null);
+    cancelPending();
+    if (!checkField('final', val, finalMaxRef.current)) return;
 
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    if (val.trim() === '') return;
-
-    debounceTimerRef.current = setTimeout(() => {
-      let parsed = parseFloat(val);
-      if (!isNaN(parsed)) {
-        parsed = Math.min(10, Math.max(0, Math.round(parsed * 100) / 100));
-        syncFinalScoreToSections(parsed, 0);
-      }
-    }, 600);
+    schedule(() => syncFinalScoreToSections(Math.round(Number(val) * 100) / 100, 0), 600);
   };
 
   const handleScoreInputBlur = () => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
+    if (scoreInput.trim() === '') {
+      setScoreInput(latestScoreRef.current == null ? '' : String(latestScoreRef.current));
     }
-    let parsed = parseFloat(scoreInput);
-    if (isNaN(parsed)) {
-      setScoreInput(String(currentScore));
-      return;
-    }
-    parsed = Math.min(10, Math.max(0, Math.round(parsed * 100) / 100));
-    syncFinalScoreToSections(parsed, 0);
+    // Sends only a change. Passing through the field must never save a mark.
+    runPending();
   };
 
   const handleScoreInputKeyDown = (e) => {
@@ -568,50 +577,52 @@ export default function TeacherReportView({
 
   const handleSaveFeedback = async (e) => {
     e.preventDefault();
+    if (savingFeedbackRef.current) return;
+    savingFeedbackRef.current = true;
+    const view = viewRef.current;
+    const sent = { reviewed, feedbackText };
     try {
       setSavingFeedback(true);
       setSaveError(null);
       setSaveSuccess(false);
 
-      const secs = sectionsRef.current;
-      const formatted = `${currentScore} / 10`;
+      // Marks are saved by their own request, and only when the teacher changed them.
+      if (!(await runPending())) {
+        throw new Error('The marks could not be saved, so the feedback was not saved either. Please try again.');
+      }
 
-      await evaluationService.saveFeedback({
+      const saving = evaluationService.saveFeedback({
         studentId,
         week,
         ...(semester != null ? { semester } : {}),
         ...(sessionYear != null ? { sessionYear } : {}),
         ...(courseId != null ? { courseId } : {}),
-        reviewed,
-        feedbackText,
-        finalScore: formatted,
-        numericScore: currentScore,
-        totalScore: totalRaw,
-        objectiveScore: `${secs.objective.score} / ${secs.objective.max}`,
-        problemUnderstandingScore: `${secs.problem.score} / ${secs.problem.max}`,
-        logicScore: `${secs.logic.score} / ${secs.logic.max}`,
-        variablesScore: `${secs.variables.score} / ${secs.variables.max}`,
-        observationScore: `${secs.observation.score} / ${secs.observation.max}`,
+        ...sent,
+        version: view?.feedbackVersion,
       });
+      evaluationService.trackSave(saving);
+      const saved = await saving;
+      if (view) view.feedbackVersion = saved.version;
+      setSavedFeedback(sent);
+      // What was typed in the meantime is still unsaved, now on top of the new version.
+      const kept = unsaved.get(feedbackKey);
+      if (kept && (kept.reviewed !== sent.reviewed || kept.feedbackText !== sent.feedbackText)) {
+        unsaved.keep(feedbackKey, { ...kept, version: saved.version });
+      } else {
+        unsaved.drop(feedbackKey);
+      }
 
       setSaveSuccess(true);
       if (onFeedbackUpdated) {
-        onFeedbackUpdated(studentId, week, reviewed, feedbackText, {
-          numericScore: currentScore,
-          formattedScore: formatted,
-          totalScore: totalRaw,
-          objectiveScore: `${secs.objective.score} / ${secs.objective.max}`,
-          problemUnderstandingScore: `${secs.problem.score} / ${secs.problem.max}`,
-          logicScore: `${secs.logic.score} / ${secs.logic.max}`,
-          variablesScore: `${secs.variables.score} / ${secs.variables.max}`,
-          observationScore: `${secs.observation.score} / ${secs.observation.max}`,
-        });
+        onFeedbackUpdated(studentId, week, sent.reviewed, sent.feedbackText);
       }
 
       setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err) {
       setSaveError(err.message || 'Failed to save feedback.');
+      if (err.status === 409) setConflict('feedback');
     } finally {
+      savingFeedbackRef.current = false;
       setSavingFeedback(false);
     }
   };
@@ -624,7 +635,13 @@ export default function TeacherReportView({
 
     try {
       setDeleting(true);
-      await evaluationService.deleteStudentReport(studentId, week, selectedProvider, semester);
+      await evaluationService.deleteStudentReport(
+        studentId, week, selectedProvider, semester, sessionYear ?? report?.sessionYear, courseId ?? report?.courseId,
+      );
+      cancelPending(); // nothing is left to save
+      unsaved.drop(marksKey);
+      unsaved.drop(feedbackKey);
+      unsavedRef.current = null;
       if (onReportDeleted) {
         onReportDeleted({ studentId, week, provider: selectedProvider });
       } else if (onBack) {
@@ -766,7 +783,7 @@ export default function TeacherReportView({
                 type="button"
                 className="marks-stepper-btn decrement"
                 onClick={() => handleFinalScoreStep(-1)}
-                disabled={scoreStatus === 'saving' || currentScore <= 0}
+                disabled={currentScore == null || finalMax == null || currentScore <= 0}
                 title="Decrease mark by 1"
                 aria-label="Decrease mark by 1"
               >
@@ -778,24 +795,26 @@ export default function TeacherReportView({
                   type="number"
                   step="0.5"
                   min="0"
-                  max="10"
+                  max={finalMax ?? undefined}
+                  placeholder="—"
+                  onWheel={(e) => e.currentTarget.blur()}
                   className="marks-stepper-input"
                   value={scoreInput}
                   onChange={handleScoreInputChange}
                   onBlur={handleScoreInputBlur}
                   onKeyDown={handleScoreInputKeyDown}
-                  disabled={scoreStatus === 'saving'}
-                  title="Directly enter marks (0 - 10)"
-                  aria-label="Awarded marks out of 10"
+                  disabled={finalMax == null}
+                  title={finalMax == null ? 'The maximum of this mark is not recorded, so it cannot be changed here' : `Directly enter marks (0 - ${finalMax})`}
+                  aria-label={finalMax == null ? 'Awarded marks' : `Awarded marks out of ${finalMax}`}
                 />
-                <span className="marks-stepper-scale">/ 10</span>
+                {finalMax != null && <span className="marks-stepper-scale">/ {finalMax}</span>}
               </div>
 
               <button
                 type="button"
                 className="marks-stepper-btn increment"
                 onClick={() => handleFinalScoreStep(1)}
-                disabled={scoreStatus === 'saving' || currentScore >= 10}
+                disabled={currentScore == null || finalMax == null || currentScore >= finalMax}
                 title="Increase mark by 1"
                 aria-label="Increase mark by 1"
               >
@@ -804,12 +823,15 @@ export default function TeacherReportView({
             </div>
 
             <div className="marks-total-raw-text">
-              Total Raw: {totalRaw}
+              Total Raw: {totalRaw || '—'}
             </div>
 
             {/* Real-time status indicator */}
             {scoreStatus !== 'idle' && (
               <div className="marks-status-area">
+                {scoreStatus === 'unsaved' && (
+                  <span className="marks-status-pill saving">Not saved yet</span>
+                )}
                 {scoreStatus === 'saving' && (
                   <span className="marks-status-pill saving">Saving...</span>
                 )}
@@ -817,10 +839,11 @@ export default function TeacherReportView({
                   <span className="marks-status-pill saved">Saved ✓</span>
                 )}
                 {scoreStatus === 'error' && (
-                  <span className="marks-status-pill error" title={scoreError}>
-                    Save Failed
-                  </span>
+                  <span className="marks-status-pill error" role="alert">{scoreError || 'Save failed'}</span>
                 )}
+                {scoreStatus === 'error' && unsavedRef.current && (conflict === 'marks'
+                  ? <button type="button" className="btn-secondary btn-sm" onClick={showSaved}>Show saved marks</button>
+                  : <button type="button" className="btn-secondary btn-sm" onClick={() => runPending()}>Try again</button>)}
               </div>
             )}
           </div>
@@ -839,6 +862,9 @@ export default function TeacherReportView({
             <span className="score-breakdown-title">
               <span className="breakdown-icon">📊</span> Section-by-Section Score Breakdown
             </span>
+            {!linked && <p className="academic-muted" style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+              Not every section mark is recorded, so the final mark is entered on its own.
+            </p>}
           </div>
 
           <div className="score-cards-grid">
@@ -855,7 +881,7 @@ export default function TeacherReportView({
                   type="button"
                   className="sec-step-btn decrement"
                   onClick={() => handleSectionStep('objective', -0.5)}
-                  disabled={scoreStatus === 'saving' || sections.objective.score <= 0}
+                  disabled={!sections.objective.score || sections.objective.max == null}
                   title="Decrease mark by 0.5"
                   aria-label="Decrease mark"
                 >
@@ -866,22 +892,24 @@ export default function TeacherReportView({
                     type="number"
                     step="0.1"
                     min="0"
-                    max={sections.objective.max}
+                    max={sections.objective.max ?? undefined}
+                    placeholder="—"
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="sec-step-input"
                     value={sectionInputs.objective}
                     onChange={(e) => handleSectionInputChange('objective', e.target.value)}
                     onBlur={() => handleSectionInputBlur('objective')}
                     onKeyDown={(e) => e.key === 'Enter' && handleSectionInputBlur('objective')}
-                    disabled={scoreStatus === 'saving'}
+                    disabled={sections.objective.max == null}
                     aria-label="Section 1 mark"
                   />
-                  <span className="sec-step-denom">/ {sections.objective.max}</span>
+                  <span className="sec-step-denom">/ {sections.objective.max ?? '—'}</span>
                 </div>
                 <button
                   type="button"
                   className="sec-step-btn increment"
                   onClick={() => handleSectionStep('objective', 0.5)}
-                  disabled={scoreStatus === 'saving' || sections.objective.score >= sections.objective.max}
+                  disabled={sections.objective.max == null || sections.objective.score >= sections.objective.max}
                   title="Increase mark by 0.5"
                   aria-label="Increase mark"
                 >
@@ -903,7 +931,7 @@ export default function TeacherReportView({
                   type="button"
                   className="sec-step-btn decrement"
                   onClick={() => handleSectionStep('problem', -0.5)}
-                  disabled={scoreStatus === 'saving' || sections.problem.score <= 0}
+                  disabled={!sections.problem.score || sections.problem.max == null}
                   title="Decrease mark by 0.5"
                   aria-label="Decrease mark"
                 >
@@ -914,22 +942,24 @@ export default function TeacherReportView({
                     type="number"
                     step="0.1"
                     min="0"
-                    max={sections.problem.max}
+                    max={sections.problem.max ?? undefined}
+                    placeholder="—"
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="sec-step-input"
                     value={sectionInputs.problem}
                     onChange={(e) => handleSectionInputChange('problem', e.target.value)}
                     onBlur={() => handleSectionInputBlur('problem')}
                     onKeyDown={(e) => e.key === 'Enter' && handleSectionInputBlur('problem')}
-                    disabled={scoreStatus === 'saving'}
+                    disabled={sections.problem.max == null}
                     aria-label="Section 2 mark"
                   />
-                  <span className="sec-step-denom">/ {sections.problem.max}</span>
+                  <span className="sec-step-denom">/ {sections.problem.max ?? '—'}</span>
                 </div>
                 <button
                   type="button"
                   className="sec-step-btn increment"
                   onClick={() => handleSectionStep('problem', 0.5)}
-                  disabled={scoreStatus === 'saving' || sections.problem.score >= sections.problem.max}
+                  disabled={sections.problem.max == null || sections.problem.score >= sections.problem.max}
                   title="Increase mark by 0.5"
                   aria-label="Increase mark"
                 >
@@ -951,7 +981,7 @@ export default function TeacherReportView({
                   type="button"
                   className="sec-step-btn decrement"
                   onClick={() => handleSectionStep('logic', -0.5)}
-                  disabled={scoreStatus === 'saving' || sections.logic.score <= 0}
+                  disabled={!sections.logic.score || sections.logic.max == null}
                   title="Decrease mark by 0.5"
                   aria-label="Decrease mark"
                 >
@@ -962,22 +992,24 @@ export default function TeacherReportView({
                     type="number"
                     step="0.1"
                     min="0"
-                    max={sections.logic.max}
+                    max={sections.logic.max ?? undefined}
+                    placeholder="—"
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="sec-step-input"
                     value={sectionInputs.logic}
                     onChange={(e) => handleSectionInputChange('logic', e.target.value)}
                     onBlur={() => handleSectionInputBlur('logic')}
                     onKeyDown={(e) => e.key === 'Enter' && handleSectionInputBlur('logic')}
-                    disabled={scoreStatus === 'saving'}
+                    disabled={sections.logic.max == null}
                     aria-label="Section 3 mark"
                   />
-                  <span className="sec-step-denom">/ {sections.logic.max}</span>
+                  <span className="sec-step-denom">/ {sections.logic.max ?? '—'}</span>
                 </div>
                 <button
                   type="button"
                   className="sec-step-btn increment"
                   onClick={() => handleSectionStep('logic', 0.5)}
-                  disabled={scoreStatus === 'saving' || sections.logic.score >= sections.logic.max}
+                  disabled={sections.logic.max == null || sections.logic.score >= sections.logic.max}
                   title="Increase mark by 0.5"
                   aria-label="Increase mark"
                 >
@@ -999,7 +1031,7 @@ export default function TeacherReportView({
                   type="button"
                   className="sec-step-btn decrement"
                   onClick={() => handleSectionStep('variables', -0.5)}
-                  disabled={scoreStatus === 'saving' || sections.variables.score <= 0}
+                  disabled={!sections.variables.score || sections.variables.max == null}
                   title="Decrease mark by 0.5"
                   aria-label="Decrease mark"
                 >
@@ -1010,22 +1042,24 @@ export default function TeacherReportView({
                     type="number"
                     step="0.1"
                     min="0"
-                    max={sections.variables.max}
+                    max={sections.variables.max ?? undefined}
+                    placeholder="—"
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="sec-step-input"
                     value={sectionInputs.variables}
                     onChange={(e) => handleSectionInputChange('variables', e.target.value)}
                     onBlur={() => handleSectionInputBlur('variables')}
                     onKeyDown={(e) => e.key === 'Enter' && handleSectionInputBlur('variables')}
-                    disabled={scoreStatus === 'saving'}
+                    disabled={sections.variables.max == null}
                     aria-label="Section 4 mark"
                   />
-                  <span className="sec-step-denom">/ {sections.variables.max}</span>
+                  <span className="sec-step-denom">/ {sections.variables.max ?? '—'}</span>
                 </div>
                 <button
                   type="button"
                   className="sec-step-btn increment"
                   onClick={() => handleSectionStep('variables', 0.5)}
-                  disabled={scoreStatus === 'saving' || sections.variables.score >= sections.variables.max}
+                  disabled={sections.variables.max == null || sections.variables.score >= sections.variables.max}
                   title="Increase mark by 0.5"
                   aria-label="Increase mark"
                 >
@@ -1047,7 +1081,7 @@ export default function TeacherReportView({
                   type="button"
                   className="sec-step-btn decrement"
                   onClick={() => handleSectionStep('observation', -0.5)}
-                  disabled={scoreStatus === 'saving' || sections.observation.score <= 0}
+                  disabled={!sections.observation.score || sections.observation.max == null}
                   title="Decrease mark by 0.5"
                   aria-label="Decrease mark"
                 >
@@ -1058,22 +1092,24 @@ export default function TeacherReportView({
                     type="number"
                     step="0.1"
                     min="0"
-                    max={sections.observation.max}
+                    max={sections.observation.max ?? undefined}
+                    placeholder="—"
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="sec-step-input"
                     value={sectionInputs.observation}
                     onChange={(e) => handleSectionInputChange('observation', e.target.value)}
                     onBlur={() => handleSectionInputBlur('observation')}
                     onKeyDown={(e) => e.key === 'Enter' && handleSectionInputBlur('observation')}
-                    disabled={scoreStatus === 'saving'}
+                    disabled={sections.observation.max == null}
                     aria-label="Section 5 mark"
                   />
-                  <span className="sec-step-denom">/ {sections.observation.max}</span>
+                  <span className="sec-step-denom">/ {sections.observation.max ?? '—'}</span>
                 </div>
                 <button
                   type="button"
                   className="sec-step-btn increment"
                   onClick={() => handleSectionStep('observation', 0.5)}
-                  disabled={scoreStatus === 'saving' || sections.observation.score >= sections.observation.max}
+                  disabled={sections.observation.max == null || sections.observation.score >= sections.observation.max}
                   title="Increase mark by 0.5"
                   aria-label="Increase mark"
                 >
@@ -1122,7 +1158,7 @@ export default function TeacherReportView({
                     <span className="criterion-key">{dKey}</span>
                     <span className="criterion-name">{dVal.name || dKey}</span>
                     <span className="criterion-score-badge">
-                      {dVal.score !== undefined ? dVal.score : '—'} / {dVal.max_score || 2.0}
+                      {dVal.score ?? '—'}{dVal.max_score ? ` / ${dVal.max_score}` : ''}
                     </span>
                   </div>
                   {dVal.justification && (
@@ -1224,7 +1260,7 @@ export default function TeacherReportView({
             </p>
           </div>
 
-          {saveSuccess && (
+          {saveSuccess && !feedbackDirty && (
             <div className="alert-message success">
               <span>✅</span>
               <div>Teacher feedback saved successfully for {report.studentId} ({report.week})!</div>
@@ -1234,7 +1270,8 @@ export default function TeacherReportView({
           {saveError && (
             <div className="alert-message error">
               <span>⚠️</span>
-              <div>{saveError}</div>
+              <div role="alert">{saveError}</div>
+              {conflict === 'feedback' && <button type="button" className="btn-secondary btn-sm" onClick={showSaved}>Show saved feedback</button>}
             </div>
           )}
 
@@ -1247,14 +1284,14 @@ export default function TeacherReportView({
                 <button
                   type="button"
                   className={`btn-review-toggle ${reviewed ? 'selected-yes' : ''}`}
-                  onClick={() => setReviewed(true)}
+                  onClick={() => changeFeedback({ reviewed: true })}
                 >
                   ✓ Yes
                 </button>
                 <button
                   type="button"
                   className={`btn-review-toggle ${!reviewed ? 'selected-no' : ''}`}
-                  onClick={() => setReviewed(false)}
+                  onClick={() => changeFeedback({ reviewed: false })}
                 >
                   ✕ No
                 </button>
@@ -1271,7 +1308,7 @@ export default function TeacherReportView({
                 rows="4"
                 placeholder="Enter feedback for this student..."
                 value={feedbackText}
-                onChange={(e) => setFeedbackText(e.target.value)}
+                onChange={(e) => changeFeedback({ feedbackText: e.target.value })}
               />
             </div>
 
@@ -1287,10 +1324,11 @@ export default function TeacherReportView({
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={onBack}
+                  onClick={handleBack}
                 >
                   Back to Table
                 </button>
+                {feedbackDirty && !savingFeedback && <span className="marks-status-pill saving" role="status">Feedback not saved yet</span>}
               </div>
               <button
                 type="button"
@@ -1311,7 +1349,7 @@ export default function TeacherReportView({
     <div className="teacher-report-container">
       {/* Top Navigation Bar */}
       <div className="report-header-bar">
-        <button type="button" className="btn-secondary" onClick={onBack}>
+        <button type="button" className="btn-secondary" onClick={handleBack}>
           ← Back to Evaluation Table
         </button>
 
@@ -1384,7 +1422,11 @@ export default function TeacherReportView({
               setActiveTab('side-by-side');
               if (report.pdfAvailable !== false) {
                 // Let the file download run while the dynamically imported viewer loads.
-                void evaluationService.getStudentPdfData(report.studentId, report.week, false, semester ?? report.semester).catch(() => {});
+                void evaluationService.getStudentPdfData(report.studentId, report.week, false, {
+                  semester: semester ?? report.semester,
+                  sessionYear: report.sessionYear,
+                  courseId: report.courseId,
+                }).catch(() => {});
               }
             }}
             title="Compare OCR extracted text and original PDF side by side"
@@ -1505,6 +1547,10 @@ export default function TeacherReportView({
         week={report.week}
         provider={selectedProvider || report.provider}
         availableProviders={report.availableProviders}
+        studentEmail={report.studentEmail}
+        semester={report.semester}
+        sessionYear={report.sessionYear}
+        courseId={report.courseId}
       />
     </div>
   );

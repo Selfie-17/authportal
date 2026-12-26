@@ -12,6 +12,10 @@ public final class ClientDisconnectDetector {
     }
 
     public static boolean isClientAbort(Throwable throwable) {
+        for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
+            // Storage and database connections can also be reset; that is our fault, not the reader's.
+            if (cause instanceof StorageUnavailableException || cause instanceof java.sql.SQLException) return false;
+        }
         Throwable current = throwable;
         while (current != null) {
             String name = current.getClass().getName();

@@ -1,5 +1,6 @@
 package com.selva.authportal.model;
 
+import org.hibernate.annotations.DynamicUpdate;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -9,6 +10,7 @@ import java.time.Instant;
  * Core User entity representing authenticated accounts in the system.
  */
 @Entity
+@DynamicUpdate
 @Table(
         name = "users",
         indexes = {
@@ -63,6 +65,21 @@ public class User {
     @Builder.Default
     @Column(nullable = false)
     private boolean enabled = true;
+
+    /** Raised only through UserRepository.endSessions, so saving a user can never lower it. */
+    @Builder.Default
+    @Column(name = "token_version", nullable = false, updatable = false)
+    private int tokenVersion = 0;
+
+    /** Whether an administrator or the proven owner of the address set the password. */
+    @Builder.Default
+    @Column(name = "password_confirmed", nullable = false)
+    private boolean passwordConfirmed = false;
+
+    /** Whether password sign-in waits for the owner to confirm the password by email. */
+    @Builder.Default
+    @Column(name = "password_held", nullable = false)
+    private boolean passwordHeld = false;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

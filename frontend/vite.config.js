@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // scripts/build-release.ps1 -ApiUrl points this at an empty folder, so no .env file is read.
+  envDir: process.env.PORTAL_ENV_DIR || undefined,
   server: {
     port: 5173,
     open: false

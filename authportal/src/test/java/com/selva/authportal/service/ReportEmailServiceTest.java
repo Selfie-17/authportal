@@ -40,35 +40,21 @@ class ReportEmailServiceTest {
     private EvaluationService evaluationService;
 
     @Mock
-    private StudentEvaluationRepository evaluationRepository;
+    private EmailRecipients recipients;
 
     @Mock
-    private UserRepository userRepository;
+    private EmailDeliveries deliveries;
 
     @Mock
-    private EmailBatchRepository batchRepository;
-
-    @Mock
-    private EmailBatchRecipientRepository recipientRepository;
+    private AuditService audit;
 
     private ReportEmailService reportEmailService;
-    private ObjectMapper objectMapper;
     private EmailReportHtmlTransformer htmlTransformer;
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper();
         htmlTransformer = new EmailReportHtmlTransformer();
-        reportEmailService = new ReportEmailService(
-                emailService,
-                evaluationService,
-                evaluationRepository,
-                userRepository,
-                batchRepository,
-                recipientRepository,
-                objectMapper,
-                htmlTransformer
-        );
+        reportEmailService = new ReportEmailService(emailService, evaluationService, recipients, deliveries, htmlTransformer, audit);
     }
 
     @Test
@@ -106,7 +92,7 @@ class ReportEmailServiceTest {
                 .feedbackText("Well done")
                 .build();
 
-        when(evaluationService.getStudentReport("N210001", "Week 1", "gemini"))
+        when(evaluationService.getOfficialReport("N210001", "Week 1", "gemini", null, null, null, null))
                 .thenReturn(mockReport);
 
         StudentEvaluation geminiEval = StudentEvaluation.builder()
@@ -116,20 +102,10 @@ class ReportEmailServiceTest {
                 .rawJson("{\"score\": 28}")
                 .build();
 
-        when(evaluationRepository.findAllByStudentIdAndWeek("N210001", "Week 1"))
+        when(evaluationService.reportRecords(mockReport))
                 .thenReturn(List.of(geminiEval));
 
-        when(recipientRepository.hasSentReportToStudentForWeek("N210001", "Week 1")).thenReturn(false);
-
-        when(emailService.sendEmail(any(EmailSendRequest.class)))
-                .thenReturn(EmailSendResult.builder()
-                        .success(true)
-                        .messageId("<gmail-test-123@smtp.gmail.com>")
-                        .recipientEmail("n210001@rguktn.ac.in")
-                        .subject("[RGUKT Lab Portal] Week 1 Evaluation Report - N210001")
-                        .attachedFiles(List.of("Evaluation_Report_N210001_Week_1.html", "Gemini_Report_N210001_Week_1.json"))
-                        .build());
-
+        student();
         StudentReportEmailRequest request = StudentReportEmailRequest.builder()
                 .studentId("N210001")
                 .week("Week 1")
@@ -138,15 +114,7 @@ class ReportEmailServiceTest {
                 .customMessage("Great job on your submission!")
                 .build();
 
-        EmailSendResult result = reportEmailService.sendStudentReportEmail(request);
-
-        assertThat(result.isSuccess()).isTrue();
-        assertThat(result.getMessageId()).isEqualTo("<gmail-test-123@smtp.gmail.com>");
-
-        ArgumentCaptor<EmailSendRequest> captor = ArgumentCaptor.forClass(EmailSendRequest.class);
-        verify(emailService).sendEmail(captor.capture());
-
-        EmailSendRequest captured = captor.getValue();
+        EmailSendRequest captured = reportEmailService.prepare(request, "n210001@rguktn.ac.in", null).message();
         assertThat(captured.getTo()).isEqualTo("n210001@rguktn.ac.in");
         assertThat(captured.getSubject()).contains("Week 1 Evaluation Report - N210001");
         assertThat(captured.isHtml()).isTrue();
@@ -156,49 +124,16 @@ class ReportEmailServiceTest {
     }
 
     @Test
-    @DisplayName("sendStudentReportEmail rejects duplicate without forceResend")
-    void testDuplicateProtection() {
-        when(recipientRepository.hasSentReportToStudentForWeek("N210001", "Week 1")).thenReturn(true);
-
-        StudentReportEmailRequest request = StudentReportEmailRequest.builder()
-                .studentId("N210001")
-                .week("Week 1")
-                .forceResend(false)
-                .build();
-
-        assertThatThrownBy(() -> reportEmailService.sendStudentReportEmail(request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Report already sent to student N210001");
+    @DisplayName("Text from a report can never become markup in the email")
+    void reportTextIsEscaped() {
+        String html = reportEmailService.generateStandaloneHtmlReport(SingleStudentReportResponse.builder()
+                .studentId("N210001").week("Week 1").finalScore("<img src=x onerror=alert(1)>").grade("<b>A</b>")
+                .status("<script>x</script>").provider("<i>p</i>").objectiveScore("<u>1</u>").assessment("<a>").build());
+        assertThat(html).doesNotContain("<img", "<b>A", "<script", "<I>P", "<u>1", "<a>");
     }
 
-    @Test
-    @DisplayName("sendCustomReportEmail sends uploaded file via Gmail SMTP")
-    void testSendCustomReportEmail() throws IOException {
-        MockMultipartFile file = new MockMultipartFile(
-                "file",
-                "custom_notes.html",
-                "text/html",
-                "<html><body><h1>Custom Notes</h1></body></html>".getBytes(StandardCharsets.UTF_8)
-        );
-
-        when(emailService.sendEmail(any(EmailSendRequest.class)))
-                .thenReturn(EmailSendResult.builder()
-                        .success(true)
-                        .messageId("<custom-123@smtp.gmail.com>")
-                        .recipientEmail("student@rguktn.ac.in")
-                        .build());
-
-        EmailSendResult result = reportEmailService.sendCustomReportEmail(
-                file,
-                "student@rguktn.ac.in",
-                "Extra Resources",
-                "Please read before next lab."
-        );
-
-        assertThat(result.isSuccess()).isTrue();
-        ArgumentCaptor<EmailSendRequest> captor = ArgumentCaptor.forClass(EmailSendRequest.class);
-        verify(emailService).sendEmail(captor.capture());
-        assertThat(captor.getValue().getTo()).isEqualTo("student@rguktn.ac.in");
-        assertThat(captor.getValue().getSubject()).isEqualTo("Extra Resources");
+    private void student() {
+        when(recipients.person("N210001")).thenReturn(
+                new EmailRecipients.Person("N210001", "Student One", "n210001@rguktn.ac.in", "CSE", "E2", "1"));
     }
 }

@@ -147,7 +147,7 @@ public final class CodingAnalyticsDto {
     }
 
     @Data
-    @Builder
+    @Builder(toBuilder = true)
     @NoArgsConstructor
     @AllArgsConstructor
     public static class SessionRecord {
@@ -176,6 +176,8 @@ public final class CodingAnalyticsDto {
         private int runtimeErrors;
         private int timeouts;
         private List<String> filesModified;
+        /** True when compile and run counts were recorded by the server; older sessions relied on the browser. */
+        private boolean countsVerified;
     }
 
     @Data

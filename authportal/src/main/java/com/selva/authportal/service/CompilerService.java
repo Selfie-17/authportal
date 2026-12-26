@@ -4,6 +4,7 @@ import com.selva.authportal.dto.CompilerRunRequest;
 import com.selva.authportal.dto.CompilerRunResponse;
 import com.selva.authportal.dto.CompilerRunResponse.DiagnosticProblem;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -28,9 +29,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Sandboxed C (GCC) and Java (OpenJDK) compilation and execution service.
- * Runs each request in an isolated temporary workspace with strict size, concurrency,
- * memory, stack, output, and wall-clock timeout limits.
+ * C (GCC), Java (OpenJDK) and Python compilation and execution service.
+ * Runs each request in its own temporary workspace with size, concurrency, memory, stack,
+ * output and wall-clock limits. Real isolation from the server's files, processes and network
+ * comes from {@link CompilerSandbox}.
  */
 @Slf4j
 @Service
@@ -39,7 +41,11 @@ public class CompilerService {
     private static final int MAX_TOTAL_SOURCE_BYTES = 256 * 1024; // 256 KB
     private static final int MAX_STDIN_BYTES = 64 * 1024;         // 64 KB
     private static final int MAX_OUTPUT_BYTES = 64 * 1024;        // 64 KB
-    private static final long C_COMPILE_TIMEOUT_MS = 3000L;
+    /** Developer machines only; production runs on Linux. */
+    private static final boolean WINDOWS =
+            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
+    /** The first gcc start on a Windows machine can take several seconds. */
+    private static final long C_COMPILE_TIMEOUT_MS = WINDOWS ? 15000L : 3000L;
     private static final long C_RUN_TIMEOUT_MS = 3000L;
     private static final long JAVA_COMPILE_TIMEOUT_MS = 5000L;
     private static final long JAVA_RUN_TIMEOUT_MS = 5000L;
@@ -58,16 +64,33 @@ public class CompilerService {
     );
     private static final Pattern MEM_MARKER_PATTERN = Pattern.compile("__AP_MEM_KB__:(\\d+)");
 
+    private static final Pattern C_NOISE_PATTERN = Pattern.compile(
+            "/\\*.*?\\*/|//[^\\n]*|'(?:\\\\.|[^'\\\\\\n])*'|\"(?:\\\\.|[^\"\\\\\\n])*\"", Pattern.DOTALL);
+    private static final Pattern C_MAIN_PATTERN = Pattern.compile("\\bmain\\s*\\(");
+
+    private static final String PYTHON = WINDOWS ? "python" : "python3";
+
     private final Semaphore executionSlots;
+    private final CompilerSandbox sandbox;
     private final boolean hasUsrBinTime;
 
-    public CompilerService(@Value("${app.compiler.max-concurrent:4}") int maxConcurrent) {
+    @Autowired
+    public CompilerService(@Value("${app.compiler.max-concurrent:4}") int maxConcurrent, CompilerSandbox sandbox) {
         this.executionSlots = new Semaphore(Math.max(1, maxConcurrent), true);
-        this.hasUsrBinTime = Files.isExecutable(Path.of("/usr/bin/time"));
+        this.sandbox = sandbox;
+        this.hasUsrBinTime = !WINDOWS && Files.isExecutable(Path.of("/usr/bin/time"));
+    }
+
+    CompilerService(int maxConcurrent) {
+        this(maxConcurrent, new CompilerSandbox("auto"));
     }
 
     public CompilerRunResponse run(CompilerRunRequest request) {
         String executionId = UUID.randomUUID().toString();
+        if (!sandbox.executionAllowed()) {
+            return validationFailure(executionId,
+                    "Running programs is currently switched off by the administrator. Your code can still be edited and saved.");
+        }
         String lang = request.getLanguage() == null ? "" : request.getLanguage().trim().toLowerCase(Locale.ROOT);
         if (lang.equals("py") || lang.equals("python3")) {
             lang = "python";
@@ -126,7 +149,7 @@ public class CompilerService {
             writeWorkspaceFiles(sandboxDir, normalizedFiles);
 
             if (lang.equals("c")) {
-                return runC(executionId, sandboxDir, normalizedFiles, stdin);
+                return runC(executionId, sandboxDir, normalizedFiles, entryFile, stdin);
             } else if (lang.equals("java")) {
                 return runJava(executionId, sandboxDir, normalizedFiles, entryFile, stdin);
             } else {
@@ -157,27 +180,17 @@ public class CompilerService {
         }
     }
 
-    private CompilerRunResponse runC(String executionId, Path sandboxDir, Map<String, String> files, String stdin)
+    private CompilerRunResponse runC(String executionId, Path sandboxDir, Map<String, String> files,
+                                     String entryFile, String stdin)
             throws IOException, InterruptedException {
-        List<String> cFiles = files.keySet().stream()
-                .filter(p -> p.endsWith(".c"))
-                .sorted()
-                .toList();
-        if (cFiles.isEmpty()) {
-            return validationFailure(executionId, "No .c source files found in workspace.");
+        List<List<String>> attempts = new ArrayList<>();
+        for (List<String> sources : cSourceSets(files, entryFile)) {
+            List<String> compileCmd = new ArrayList<>(List.of("gcc", "-std=c11", "-Wall", "-Wextra"));
+            compileCmd.addAll(sources);
+            compileCmd.addAll(List.of("-o", "main", "-lm"));
+            attempts.add(compileCmd);
         }
-
-        List<String> compileCmd = new ArrayList<>();
-        compileCmd.add("gcc");
-        compileCmd.add("-std=c11");
-        compileCmd.add("-Wall");
-        compileCmd.add("-Wextra");
-        compileCmd.addAll(cFiles);
-        compileCmd.add("-o");
-        compileCmd.add("main");
-        compileCmd.add("-lm");
-
-        ProcessOutcome compile = executeProcess(compileCmd, sandboxDir, "", C_COMPILE_TIMEOUT_MS);
+        ProcessOutcome compile = compileFirstMatch(attempts, sandboxDir, C_COMPILE_TIMEOUT_MS);
         String compileLog = combineOutput(compile.stdout, compile.stderr);
         List<DiagnosticProblem> problems = parseGccDiagnostics(compileLog);
 
@@ -212,11 +225,11 @@ public class CompilerService {
                     .build();
         }
 
-        // Execute inside ulimit-capped bash subshell (stack 8MB, virtual mem 256MB, file write 1MB)
-        String execScript = hasUsrBinTime
-                ? "ulimit -s 8192 -v 262144 -f 1024 && exec /usr/bin/time -f \"__AP_MEM_KB__:%M\" ./main"
-                : "ulimit -s 8192 -v 262144 -f 1024 && exec ./main";
-        ProcessOutcome run = executeProcess(List.of("/usr/bin/bash", "-c", execScript), sandboxDir, stdin, C_RUN_TIMEOUT_MS);
+        List<String> runCmd = WINDOWS
+                ? List.of(sandboxDir.resolve("main.exe").toString())
+                // Stack 8 MB, virtual memory 256 MB, file writes 1 MB
+                : limited("ulimit -s 8192 -v 262144 -f 1024", List.of("./main"));
+        ProcessOutcome run = executeProcess(runCmd, sandboxDir, stdin, C_RUN_TIMEOUT_MS);
 
         return buildRuntimeResponse(executionId, compileLog, problems, run, C_RUN_TIMEOUT_MS);
     }
@@ -224,24 +237,22 @@ public class CompilerService {
     private CompilerRunResponse runJava(String executionId, Path sandboxDir, Map<String, String> files,
                                         String entryFile, String stdin)
             throws IOException, InterruptedException {
-        List<String> javaFiles = files.keySet().stream()
-                .filter(p -> p.endsWith(".java"))
-                .sorted()
-                .toList();
-        if (javaFiles.isEmpty()) {
-            return validationFailure(executionId, "No .java source files found in workspace.");
-        }
-
         Path outDir = sandboxDir.resolve("out");
         Files.createDirectories(outDir);
 
-        List<String> compileCmd = new ArrayList<>();
-        compileCmd.add("javac");
-        compileCmd.add("-d");
-        compileCmd.add("out");
-        compileCmd.addAll(javaFiles);
+        String sourceRoot = javaSourceRoot(entryFile, files.get(entryFile));
+        List<String> base = List.of("javac", "-d", "out", "-sourcepath", sourceRoot.isEmpty() ? "." : sourceRoot);
+        // javac pulls in only the classes the entry file needs, so an unrelated broken file cannot block it.
+        List<String> entryOnly = new ArrayList<>(base);
+        entryOnly.add(entryFile);
+        // Needed when a helper class lives in a file with a different name.
+        List<String> wholeProject = new ArrayList<>(base);
+        files.keySet().stream()
+                .filter(p -> p.endsWith(".java") && (sourceRoot.isEmpty() || p.startsWith(sourceRoot + "/")))
+                .sorted()
+                .forEach(wholeProject::add);
 
-        ProcessOutcome compile = executeProcess(compileCmd, sandboxDir, "", JAVA_COMPILE_TIMEOUT_MS);
+        ProcessOutcome compile = compileFirstMatch(List.of(entryOnly, wholeProject), sandboxDir, JAVA_COMPILE_TIMEOUT_MS);
         String compileLog = combineOutput(compile.stdout, compile.stderr);
         List<DiagnosticProblem> problems = parseJavacDiagnostics(compileLog);
 
@@ -277,18 +288,9 @@ public class CompilerService {
         }
 
         String mainClass = resolveJavaMainClass(entryFile, files.get(entryFile));
-        List<String> runCmd = new ArrayList<>();
-        if (hasUsrBinTime) {
-            runCmd.add("/usr/bin/time");
-            runCmd.add("-f");
-            runCmd.add("__AP_MEM_KB__:%M");
-        }
-        runCmd.add("java");
-        runCmd.add("-Xmx128m");
-        runCmd.add("-Xss512k");
-        runCmd.add("-cp");
-        runCmd.add("out");
-        runCmd.add(mainClass);
+        List<String> javaCmd = List.of("java", "-Xmx128m", "-Xss512k", "-cp", "out", mainClass);
+        // The JVM reserves far more address space than it uses, so -Xmx limits memory instead of ulimit -v.
+        List<String> runCmd = WINDOWS ? javaCmd : limited("ulimit -f 1024", javaCmd);
 
         ProcessOutcome run = executeProcess(runCmd, sandboxDir, stdin, JAVA_RUN_TIMEOUT_MS);
         return buildRuntimeResponse(executionId, compileLog, problems, run, JAVA_RUN_TIMEOUT_MS);
@@ -297,7 +299,7 @@ public class CompilerService {
     private CompilerRunResponse runPython(String executionId, Path sandboxDir, String entryFile, String stdin)
             throws IOException, InterruptedException {
         ProcessOutcome syntaxCheck = executeProcess(
-                List.of("python3", "-I", "-B", "-m", "py_compile", entryFile),
+                List.of(PYTHON, "-I", "-B", "-m", "py_compile", entryFile),
                 sandboxDir,
                 "",
                 PYTHON_RUN_TIMEOUT_MS
@@ -319,19 +321,73 @@ public class CompilerService {
                     .build();
         }
 
-        List<String> runCmd = new ArrayList<>();
-        if (hasUsrBinTime) {
-            runCmd.add("/usr/bin/time");
-            runCmd.add("-f");
-            runCmd.add("__AP_MEM_KB__:%M");
-        }
-        runCmd.add("python3");
-        runCmd.add("-I");
-        runCmd.add("-B");
-        runCmd.add(entryFile);
+        List<String> pythonCmd = List.of(PYTHON, "-I", "-B", entryFile);
+        List<String> runCmd = WINDOWS ? pythonCmd : limited("ulimit -s 8192 -v 524288 -f 1024", pythonCmd);
 
         ProcessOutcome run = executeProcess(runCmd, sandboxDir, stdin, PYTHON_RUN_TIMEOUT_MS);
         return buildRuntimeResponse(executionId, "", List.of(), run, PYTHON_RUN_TIMEOUT_MS);
+    }
+
+    /** Runs a command under shell resource limits. The command comes only from constants and validated paths. */
+    private List<String> limited(String limits, List<String> command) {
+        List<String> result = new ArrayList<>(List.of("/usr/bin/bash", "-c", limits + " && exec \"$@\"", "run"));
+        if (hasUsrBinTime) {
+            result.addAll(List.of("/usr/bin/time", "-f", "__AP_MEM_KB__:%M"));
+        }
+        result.addAll(command);
+        return result;
+    }
+
+    /** Tries each command in turn. When none compiles, the first result is reported because it is the narrowest. */
+    private ProcessOutcome compileFirstMatch(List<List<String>> commands, Path workDir, long timeoutMs)
+            throws IOException, InterruptedException {
+        ProcessOutcome first = null;
+        for (List<String> command : commands.stream().distinct().toList()) {
+            ProcessOutcome outcome = executeProcess(command, workDir, "", timeoutMs);
+            if (outcome.exitCode == 0 || outcome.timedOut) return outcome;
+            if (first == null) first = outcome;
+        }
+        return first;
+    }
+
+    /**
+     * Source sets to try for a C entry file: its own folder first, then the whole workspace.
+     * Other programs, meaning files with their own main(), are never linked in.
+     */
+    static List<List<String>> cSourceSets(Map<String, String> files, String entryFile) {
+        String folder = parentOf(entryFile);
+        List<String> project = new ArrayList<>(List.of(entryFile));
+        List<String> workspace = new ArrayList<>(List.of(entryFile));
+        files.entrySet().stream()
+                .filter(e -> e.getKey().endsWith(".c") && !e.getKey().equals(entryFile) && !definesMain(e.getValue()))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .forEach(path -> {
+                    workspace.add(path);
+                    if (parentOf(path).equals(folder)) project.add(path);
+                });
+        return List.of(project, workspace);
+    }
+
+    private static boolean definesMain(String source) {
+        return C_MAIN_PATTERN.matcher(C_NOISE_PATTERN.matcher(source).replaceAll(" ")).find();
+    }
+
+    private static String parentOf(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
+    }
+
+    /** The folder that holds the entry file's top-level package. */
+    static String javaSourceRoot(String entryFile, String content) {
+        String folder = parentOf(entryFile);
+        Matcher m = JAVA_PACKAGE_PATTERN.matcher(content == null ? "" : content);
+        if (!m.find()) return folder;
+        String packagePath = m.group(1).replace('.', '/');
+        if (folder.equals(packagePath)) return "";
+        return folder.endsWith("/" + packagePath)
+                ? folder.substring(0, folder.length() - packagePath.length() - 1)
+                : folder;
     }
 
     private List<DiagnosticProblem> parsePythonDiagnostics(String output, String entryFile) {
@@ -451,11 +507,19 @@ public class CompilerService {
 
     private ProcessOutcome executeProcess(List<String> command, Path workDir, String stdin, long timeoutMs)
             throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(command);
+        ProcessBuilder pb = new ProcessBuilder(sandbox.wrap(command, workDir));
         pb.directory(workDir.toFile());
-        pb.environment().clear();
-        pb.environment().put("PATH", "/usr/bin:/bin");
-        pb.environment().put("LANG", "C.UTF-8");
+        Map<String, String> env = pb.environment();
+        if (WINDOWS) {
+            // Windows tools need these to start; nothing else is passed on.
+            env.keySet().removeIf(key -> !Set.of("PATH", "SYSTEMROOT", "PATHEXT").contains(key.toUpperCase(Locale.ROOT)));
+            env.put("TEMP", workDir.toString());
+            env.put("TMP", workDir.toString());
+        } else {
+            env.clear();
+            env.put("PATH", "/usr/bin:/bin");
+            env.put("LANG", "C.UTF-8");
+        }
 
         long startNs = System.nanoTime();
         Process process = pb.start();
@@ -486,6 +550,9 @@ public class CompilerService {
             process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
             process.waitFor(1, TimeUnit.SECONDS);
+        } else {
+            // A finished program must not leave background processes running.
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
         }
 
         stdinWriter.join(500);

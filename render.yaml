@@ -28,8 +28,12 @@ services:
         sync: false
       - key: TEACHER_ALLOWED_EMAILS
         sync: false
+      # The free plan has no persistent disk: files under /app/storage are lost on every deployment.
+      # Use STORAGE_TYPE=backblaze for uploads, or a paid plan with a disk mounted at /app/storage.
       - key: STORAGE_PATH
         value: /app/storage
+      - key: CODING_ANALYTICS_PATH
+        value: /app/storage/coding-analytics
       - key: DB_POOL_MAX_SIZE
         value: 5
       - key: DB_POOL_MIN_IDLE

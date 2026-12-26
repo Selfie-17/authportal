@@ -13,9 +13,10 @@ export const API_BASE_URL =
         : 'http://localhost:8080');
 
 export const API_ENDPOINTS = {
-  REGISTER: `${API_BASE_URL}/api/auth/register`,
   LOGIN: `${API_BASE_URL}/api/auth/login`,
   ME: `${API_BASE_URL}/api/auth/me`,
+  PASSWORD_FORGOT: `${API_BASE_URL}/api/auth/password/forgot`,
+  PASSWORD_RESET: `${API_BASE_URL}/api/auth/password/reset`,
   LOGOUT: `${API_BASE_URL}/api/auth/logout`,
   OAUTH2_EXCHANGE: `${API_BASE_URL}/api/auth/oauth2/exchange`,
   GOOGLE_AUTH: `${API_BASE_URL}/oauth2/authorization/google`,
@@ -35,7 +36,9 @@ export const API_ENDPOINTS = {
   ADMIN_USER_STATUS: (id) => `${API_BASE_URL}/api/admin/users/${id}/status`,
   ADMIN_SUBMISSIONS: `${API_BASE_URL}/api/admin/submissions`,
   ADMIN_SUBMISSIONS_FILTERS: `${API_BASE_URL}/api/admin/submissions/filters`,
-  ADMIN_SUBMISSION_DELETE: (id) => `${API_BASE_URL}/api/admin/submissions/${id}`,
+  ADMIN_AUDIT_EVENTS: `${API_BASE_URL}/api/admin/audit-events`,
+  ADMIN_SUBMISSIONS_ZIP: `${API_BASE_URL}/api/admin/submissions/zip`,
+  ADMIN_SUBMISSION_DELETE: (id, source) => `${API_BASE_URL}/api/admin/submissions/${source === 'LAB' ? 'lab/' : ''}${id}`,
   ADMIN_FEEDBACKS: `${API_BASE_URL}/api/admin/feedbacks`,
   ADMIN_FEEDBACK_DELETE: (id) => `${API_BASE_URL}/api/admin/feedbacks/${id}`,
   // Profile endpoints
@@ -48,8 +51,13 @@ export const API_ENDPOINTS = {
   TEACHER_EVALUATIONS_REPORT: `${API_BASE_URL}/api/teacher/evaluations/report`,
   TEACHER_EVALUATIONS_FEEDBACK: `${API_BASE_URL}/api/teacher/evaluations/feedback`,
   TEACHER_EVALUATIONS_SCORE: `${API_BASE_URL}/api/teacher/evaluations/score`,
-  TEACHER_EVALUATIONS_PDF: (studentId, week, semester = null) =>
-    `${API_BASE_URL}/api/teacher/evaluations/pdf?studentId=${encodeURIComponent(studentId)}&week=${encodeURIComponent(week)}${semester != null ? `&semester=${encodeURIComponent(semester)}` : ''}`,
+  TEACHER_EVALUATIONS_PDF: (studentId, week, scope = {}) => {
+    const params = new URLSearchParams({ studentId, week });
+    for (const key of ['semester', 'sessionYear', 'courseId']) {
+      if (scope[key] != null) params.append(key, String(scope[key]));
+    }
+    return `${API_BASE_URL}/api/teacher/evaluations/pdf?${params}`;
+  },
   // Gmail SMTP Email Report endpoints
   EMAIL_STATUS: `${API_BASE_URL}/api/email/status`,
   EMAIL_SEND: `${API_BASE_URL}/api/email/send`,

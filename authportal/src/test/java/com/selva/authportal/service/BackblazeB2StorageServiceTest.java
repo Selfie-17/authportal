@@ -186,4 +186,17 @@ class BackblazeB2StorageServiceTest {
         verify(mockS3Client, never()).listObjectsV2Paginator(any(ListObjectsV2Request.class));
         verify(mockS3Client, never()).deleteObjects(any(DeleteObjectsRequest.class));
     }
+
+    @Test
+    @DisplayName("Storage faults are reported as storage faults, never as a missing file or a reader who left")
+    void shouldReportStorageFaults() throws IOException {
+        var timeout = software.amazon.awssdk.core.exception.SdkClientException.create("Read timed out");
+        when(mockS3Client.getObject(any(GetObjectRequest.class))).thenThrow(timeout);
+        when(mockS3Client.headObject(any(HeadObjectRequest.class))).thenThrow(timeout);
+        when(mockS3Client.deleteObject(any(DeleteObjectRequest.class))).thenThrow(timeout);
+        var fault = com.selva.authportal.exception.StorageUnavailableException.class;
+        assertThatThrownBy(() -> storageService.openStream("a.c")).isInstanceOf(fault);
+        assertThatThrownBy(() -> storageService.fileExists("a.c")).isInstanceOf(fault);
+        assertThatThrownBy(() -> storageService.deleteFile("a.c")).isInstanceOf(fault);
+    }
 }

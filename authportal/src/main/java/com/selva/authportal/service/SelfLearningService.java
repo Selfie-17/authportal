@@ -30,7 +30,8 @@ public class SelfLearningService {
             int topicNumber,
             Boolean completed,
             Integer unlockedPart,
-            String completedActivities
+            String completedActivities,
+            Boolean undo
     ) {}
 
     @Transactional(readOnly = true)
@@ -98,6 +99,7 @@ public class SelfLearningService {
         params.put("courseId", courseId);
         params.put("topicNumber", input.topicNumber());
         params.put("completed", completed);
+        params.put("undo", Boolean.TRUE.equals(input.undo()) && !completed);
         params.put("unlockedPart", unlockedPart);
         params.put("activities", activities);
 
@@ -108,7 +110,7 @@ public class SelfLearningService {
                     (:userId, :courseId, :topicNumber, :completed, :unlockedPart, :activities, CURRENT_TIMESTAMP,
                      CASE WHEN :completed THEN CURRENT_TIMESTAMP ELSE NULL END)
                 ON DUPLICATE KEY UPDATE
-                    completed = (completed OR VALUES(completed)),
+                    completed = (VALUES(completed) OR (completed AND NOT :undo)),
                     unlocked_part = GREATEST(unlocked_part, VALUES(unlocked_part)),
                     completed_activities = CASE
                         WHEN CHAR_LENGTH(VALUES(completed_activities)) >= CHAR_LENGTH(completed_activities)
@@ -117,6 +119,7 @@ public class SelfLearningService {
                     END,
                     last_visited_at = CURRENT_TIMESTAMP,
                     completed_at = CASE
+                        WHEN :undo THEN NULL
                         WHEN completed_at IS NOT NULL THEN completed_at
                         WHEN VALUES(completed) THEN CURRENT_TIMESTAMP
                         ELSE NULL

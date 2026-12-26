@@ -24,7 +24,7 @@ A full-stack institutional authentication, academic lab management, submission e
 ## Features & Modules
 
 ### 1. Institutional Authentication, RBAC & Profile
-- **Dual Sign-In**: Email/password registration & login (BCrypt + rate limiting via `LoginRateLimiter`) alongside Google OAuth 2.0 / OpenID Connect.
+- **Dual Sign-In**: Email/password login (BCrypt + rate limiting via `LoginRateLimiter`; administrators create the accounts, there is no public registration) alongside Google OAuth 2.0 / OpenID Connect.
 - **Multi-Campus Institutional Role Resolution**: Roles (`STUDENT`, `TEACHER`, `ADMIN`) are assigned server-side using institutional domains (`@rguktn.ac.in`, `@rguktrkv.ac.in`, `@rguktong.ac.in`, `@rguktsklm.ac.in`, `@rgukt.in`), student roll regex (`^[A-Za-z]\d{6}@...`), `TEACHER_ALLOWED_EMAILS`, and `GOOGLE_ADMIN_EMAILS`.
 - **Zero-JWT in URL OAuth Callback**: Uses a 60-second single-use exchange code (`/oauth2/callback?code=...` $\rightarrow$ `POST /api/auth/oauth2/exchange`).
 - **Profile Management**: View user metadata and branch/year/section details, update display name, and change local passwords.
@@ -37,7 +37,7 @@ A full-stack institutional authentication, academic lab management, submission e
   - Create lab courses, allocate offerings per section, and assign one or more faculty members.
 - **Teacher Lab Management (`/teacher/labs` $\rightarrow$ `/teacher/labs/:labId` $\rightarrow$ `/teacher/labs/:labId/weeks/:weekId`)**:
   - **12 Default Draft Weeks**: Assigning a lab automatically seeds **Week 1 – Week 12** in `Draft` status without duplicates.
-  - **Additional Weeks**: Teachers can create sequential weeks (`Week 13+`) anytime with `+ Create Week`.
+  - **Additional Weeks**: A lab holds at most 12 weeks; a deleted week can be created again with `+ Create Week`.
   - **Minimal Week Editor**: Focused `Title -> Upload Lab Material -> Publish` workflow supporting `.pdf`, `.doc`, `.docx`, `.ppt`, `.pptx`, `.xls`, `.xlsx`, source code, and `.zip` materials.
   - **Strict Publication Control**: `Draft` and `Unpublished` weeks are hidden from students across all backend queries and direct download URLs (`404`); unpublishing preserves existing student submissions; deletion is blocked once student submissions exist.
 - **Student Assigned Labs (`/student/labs` $\rightarrow$ `/student/labs/:labId` $\rightarrow$ `/student/labs/:labId/weeks/:weekId`)**:
@@ -66,7 +66,7 @@ A full-stack institutional authentication, academic lab management, submission e
 
 | Route | Allowed Roles | Page Component | Purpose |
 | :--- | :--- | :--- | :--- |
-| `/login`, `/register` | Public | `LoginPage`, `RegisterPage` | Institutional email/password & Google OAuth entry |
+| `/login` (`/register` redirects here) | Public | `LoginPage` | Institutional email/password & Google OAuth entry |
 | `/oauth2/callback` | Public | `OAuthCallbackPage` | Exchanges 60s OAuth code for JWT |
 | `/oauth/gmail-callback` | Public | `GmailOAuthCallbackPage` | Exchanges Gmail OAuth code for report mailing |
 | `/profile` | Authenticated | `ProfilePage` | Account details, name update & password change |
@@ -167,10 +167,13 @@ Configure these in `.env` at the project root (or in `authportal/.env`) / your c
 | `GOOGLE_CLIENT_SECRET` | Yes | `GOCSPX-...` | Google OAuth2 client secret |
 | `FRONTEND_URL` | No | `http://localhost:5173` | Allowed CORS origin & OAuth redirect target |
 | `INSTITUTIONAL_DOMAINS` | No | `rguktn.ac.in,rguktrkv.ac.in,rguktong.ac.in,rguktsklm.ac.in,rgukt.in` | Approved institutional email domains |
-| `TEACHER_ALLOWED_EMAILS` | No | *(comma-separated)* | Allowlist for local teacher signup |
+| `TEACHER_ALLOWED_EMAILS` | No | *(comma-separated)* | Accounts that may become teachers, besides the faculty list |
 | `GOOGLE_ADMIN_EMAILS` | No | *(comma-separated)* | Google accounts granted `ADMIN` role |
 | `STORAGE_TYPE` | No | `local` | `local` or `backblaze` |
 | `STORAGE_PATH` | No | `storage` | Local root path when `STORAGE_TYPE=local` |
+| `CODING_ANALYTICS_PATH` | No | `coding-analytics` | Folder for coding activity records |
+| `COMPILER_SANDBOX` | No | `auto` | `required` (recommended in production), `auto` or `off` |
+| `FLYWAY_BASELINE_ON_MIGRATE` | No | `false` | Set to `true` once, after a backup, only to adopt a database without migration history |
 | `B2_ENDPOINT`, `B2_BUCKET_NAME`, `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_REGION` | When `backblaze` | `https://s3.us-east-005.backblazeb2.com` | Backblaze B2 S3-compatible credentials |
 | `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SENDER_NAME`, `MAIL_SENDER_EMAIL` | For email | `smtp.gmail.com` / `587` | SMTP fallback mail configuration |
 | `GMAIL_REFRESH_TOKEN` | Recommended | *(secret)* | Gmail REST API refresh token (HTTPS 443) |
@@ -216,6 +219,10 @@ Or run a targeted suite:
 ./mvnw test -Dtest="AcademicLabAssignmentTest,AcademicWorkControllerTest,TeacherWeeklyLabManagementTest,CodingAnalyticsServiceTest"
 ```
 
+### Frontend Tests
+
+`npm test` in `frontend/` runs the regression tests; `npm run check` also makes the production build. Neither needs a server or a browser.
+
 ### Frontend Production Build
 ```bash
 cd frontend
@@ -232,7 +239,6 @@ See [load-testing/README.md](./load-testing/README.md) for local and Render prog
 ### Authentication & Profile (`/api/auth`, `/api/profile`)
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Public | Register user with institutional email verification |
 | `POST` | `/api/auth/login` | Public | Authenticate with email/password & return JWT |
 | `POST` | `/api/auth/oauth2/exchange` | Public | Exchange 60s OAuth2 single-use code for JWT |
 | `GET` | `/api/auth/me` | Authenticated | Get current authenticated user info |
@@ -247,7 +253,7 @@ See [load-testing/README.md](./load-testing/README.md) for local and Render prog
 | `GET` | `/api/academics/faculty/labs` | `TEACHER` | List labs assigned to current teacher |
 | `GET` | `/api/academics/labs/{lab}` | `TEACHER`, `ADMIN` | Get lab metadata + weeks (auto-seeds 12 Draft weeks if empty) |
 | `GET` | `/api/academics/faculty/labs/{lab}/weeks/{id}` | `TEACHER` | Get single week details, materials & submission count |
-| `POST` | `/api/academics/faculty/labs/{lab}/weeks/next` | `TEACHER` | Create next sequential Draft week (`Week 13+`) |
+| `POST` | `/api/academics/faculty/labs/{lab}/weeks/next` | `TEACHER` | Create the next Draft week (at most 12 per lab) |
 | `POST` | `/api/academics/faculty/labs/{lab}/weeks` | `TEACHER` | Create week (legacy full payload) |
 | `PUT` | `/api/academics/faculty/labs/{lab}/weeks/{id}` | `TEACHER` | Update week (legacy full payload) |
 | `PATCH` | `/api/academics/faculty/labs/{lab}/weeks/{id}` | `TEACHER` | Save Draft/Published week title |
@@ -331,6 +337,10 @@ See [load-testing/README.md](./load-testing/README.md) for local and Render prog
 
 ## Deployment
 
+- **HTTPS**: [`deploy/nginx/authportal-https.conf`](./deploy/nginx/authportal-https.conf) is a ready template with redirect, security headers, content policy and request limits. Fill in the host name and certificate, run `nginx -t`, then reload.
+- **Files to keep**: uploads (`STORAGE_PATH`, when `STORAGE_TYPE=local`) and coding activity (`CODING_ANALYTICS_PATH`) must be on a persistent disk or volume. Back them up together with the database, at about the same time, because the database refers to the files. Try restoring a backup before relying on it.
+- **Compiler image**: the default image has no compilers. `docker build --target portal-with-compilers ./authportal` adds them together with bubblewrap.
+- **Database**: all tables are created and changed only by the Flyway migrations. Never run files from `authportal/docs/sql` by hand.
 - **Docker**: Build `./authportal/Dockerfile` (`docker build -t authportal-backend ./authportal`).
 - **Render**: Blueprint defined in [`render.yaml`](./render.yaml) targeting `/health`, with tuned JVM memory flags and HikariCP environment variables.
 - **Google Cloud OAuth2 Redirect URI**: Register `http://localhost:8080/login/oauth2/code/google` (local) and `https://<your-api-domain>/login/oauth2/code/google` (production) in Google Cloud Console.

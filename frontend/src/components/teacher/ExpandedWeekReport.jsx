@@ -1,4 +1,47 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { shortMark } from '../../utils/marks';
+
+const reviewDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
+
+const conflictText = 'This week has marks in an evaluation report and in a lab submission. Neither was chosen or changed.'
+  + ' Delete the evaluation report if it does not apply.';
+
+/** Marks of a lab submission, always out of 100. They are changed where the submission is reviewed. */
+export function LabMarkReport({ mark }) {
+  return (
+    <div className="expanded-week-card">
+      <div className="expanded-week-header">
+        <div className="expanded-week-title-col">
+          <div className="expanded-week-icon-box">📅</div>
+          <div>
+            <h4 className="expanded-week-heading">{mark.week} Lab Submission</h4>
+            <span className="expanded-week-subtext">{mark.subject}</span>
+          </div>
+        </div>
+        <div className="expanded-week-badges-col">
+          <div className="expanded-score-pill"><strong>{mark.score}</strong></div>
+          <span className="expanded-review-tag reviewed">✓ Reviewed</span>
+        </div>
+      </div>
+      {mark.conflict && <p className="marks-conflict-note" role="note">{conflictText}</p>}
+      <div className="expanded-week-body lab-mark-body">
+        <div>
+          <p>
+            Revision {mark.revision}
+            {mark.reviewedBy && ` · Reviewed by ${mark.reviewedBy}`}
+            {mark.reviewedMs && ` on ${reviewDate.format(mark.reviewedMs)}`}
+          </p>
+          {mark.newerRevision && <p><strong>The student has submitted a newer revision that has no marks yet.</strong></p>}
+          {mark.feedback && <p className="lab-mark-feedback">{mark.feedback}</p>}
+        </div>
+        <div className="expanded-actions-col">
+          <Link className="btn-view-report-primary" to="/submissions">Open Submissions</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Inline Expanded Week Report Card.
@@ -15,8 +58,7 @@ export default function ExpandedWeekReport({
 }) {
   if (!evaluation) return null;
 
-  const numScore = parseFloat(evaluation.finalScore);
-  const formattedScore = !isNaN(numScore) ? numScore.toFixed(1) : (evaluation.finalScore || '—');
+  const formattedScore = shortMark(evaluation.finalScore).label;
 
   // Multi-provider evaluations check
   const availableProviders = evaluation.availableProviders || (evaluation.provider ? [evaluation.provider] : []);
@@ -32,7 +74,7 @@ export default function ExpandedWeekReport({
   // Compute lab date range subtext
   const weekNumMatch = weekName.match(/\d+/);
   const weekNum = weekNumMatch ? parseInt(weekNumMatch[0], 10) : 1;
-  const dateSubtext = `Week ${weekNum} Evaluation Cycle`;
+  const dateSubtext = evaluation.subject || `Week ${weekNum} Evaluation Cycle`;
 
   return (
     <div className="expanded-week-card">
@@ -66,7 +108,7 @@ export default function ExpandedWeekReport({
 
           {!hasGemini && !hasOllama && (
             <div className="expanded-score-pill">
-              <strong>{formattedScore}</strong> / 10
+              <strong>{formattedScore}</strong>
             </div>
           )}
 
@@ -81,6 +123,8 @@ export default function ExpandedWeekReport({
           )}
         </div>
       </div>
+
+      {evaluation.conflict && <p className="marks-conflict-note" role="note">{conflictText}</p>}
 
       {/* Metric Breakdown Chips + Action Buttons Row */}
       <div className="expanded-week-body">
@@ -124,6 +168,7 @@ export default function ExpandedWeekReport({
             onClick={() => onViewReport({
               studentId,
               week: weekName,
+              courseId: evaluation.courseId ?? null,
               provider: hasGemini ? 'gemini' : hasOllama ? 'ollama' : undefined
             })}
             title={`Open evaluation report for ${studentId} (${weekName})`}
@@ -135,7 +180,7 @@ export default function ExpandedWeekReport({
             <button
               type="button"
               className="btn-delete-report-danger"
-              onClick={() => onDeleteReport({ studentId, week: weekName })}
+              onClick={() => onDeleteReport({ studentId, week: weekName, courseId: evaluation.courseId ?? null })}
               title={`Delete ${weekName} evaluation report for ${studentId}`}
             >
               <span>🗑️</span> Delete

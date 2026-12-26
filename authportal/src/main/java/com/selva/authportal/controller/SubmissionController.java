@@ -141,8 +141,6 @@ public class SubmissionController {
                 currentUser, submissionId, fileId
         );
         boolean isInline = inline || (request != null && request.getRequestURI().endsWith("/view"));
-        log.info("Single-file access type=file submissionId={} fileId={} requester={} filename={} inline={}",
-                submissionId, fileId, currentUser.getEmail(), downloadable.filename(), isInline);
         return StreamingFileResponses.from(downloadable, !isInline);
     }
 
@@ -159,11 +157,8 @@ public class SubmissionController {
             @RequestParam(value = "studentId", required = false) String studentId,
             @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        User currentUser = userDetails != null ? resolveCurrentUser(userDetails) : null;
-        List<SubmissionResponse> responses = (courseId != null || (currentUser != null && currentUser.getRole() == com.selva.authportal.model.Role.TEACHER))
-                ? submissionService.filterSubmissionsForTeacher(week, year, section, studentId, courseId, currentUser)
-                : submissionService.filterSubmissionsForTeacher(week, year, section, studentId);
-        return ResponseEntity.ok(responses);
+        User currentUser = resolveCurrentUser(userDetails);
+        return ResponseEntity.ok(submissionService.filterSubmissionsForTeacher(week, year, section, studentId, courseId, currentUser));
     }
 
     /**
@@ -174,6 +169,7 @@ public class SubmissionController {
     @GetMapping("/teacher/download-zip")
     @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")
     public ResponseEntity<StreamingResponseBody> downloadSubmissionsZip(
+            @AuthenticationPrincipal UserDetails userDetails,
             @RequestParam("week") Integer week,
             @RequestParam(value = "year", required = false) com.selva.authportal.model.YearLevel year,
             @RequestParam(value = "section", required = false) Integer section,
@@ -181,7 +177,8 @@ public class SubmissionController {
             @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
             @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        List<Submission> submissions = submissionService.getSubmissionsForZip(week, year, section, semester, sessionYear, courseId);
+        List<Submission> submissions = submissionService.getSubmissionsForZip(
+                week, year, section, semester, sessionYear, courseId, resolveCurrentUser(userDetails));
         List<ZipArchiveService.ZipSourceFile> sources = zipArchiveService.snapshotSourceFiles(submissions);
         String zipFilename = zipArchiveService.getArchiveFilename(week, section);
         int submissionCount = submissions.size();

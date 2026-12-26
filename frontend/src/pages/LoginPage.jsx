@@ -14,9 +14,7 @@ export default function LoginPage() {
     <AuthLayout
       title="Welcome back"
       description="Sign in with your institutional account."
-      footerText="Don't have an account?"
-      footerLinkText="Create an account"
-      footerLinkTo="/register"
+      google
     >
       {oauthError && (
         <div className="alert-error" role="alert">
@@ -25,6 +23,9 @@ export default function LoginPage() {
             <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem' }}>{oauthError}</p>
           </div>
         </div>
+      )}
+      {searchParams.get('session') === 'expired' && !oauthError && (
+        <div className="alert-error" role="status">Your session has ended. Please sign in again.</div>
       )}
       <LoginForm />
     </AuthLayout>

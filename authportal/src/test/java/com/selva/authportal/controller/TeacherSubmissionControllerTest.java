@@ -65,7 +65,7 @@ class TeacherSubmissionControllerTest {
                 .totalPages(1)
                 .build();
 
-        when(submissionService.getPaginatedSubmissions(eq(0), eq(20), eq("Week 1"), eq("N210001")))
+        when(submissionService.getPaginatedSubmissions(eq(0), eq(20), eq("Week 1"), eq("N210001"), any()))
                 .thenReturn(response);
 
         mockMvc.perform(get("/api/teacher/submissions-page")

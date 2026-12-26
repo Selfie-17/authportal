@@ -39,4 +39,7 @@ public class ScoreUpdateRequest {
     private String variablesScore;
     private String observationScore;
     private String totalScore;
+
+    /** The marks this change is based on, from the opened report. */
+    private String version;
 }

@@ -51,9 +51,14 @@ public class AdminCodingAnalyticsController {
             @RequestParam(required = false) String language,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long fromMs,
-            @RequestParam(required = false) Long toMs
+            @RequestParam(required = false) Long toMs,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(defaultValue = "12") int size
     ) {
-        return analyticsService.getOverview(principal.getUser(), studentId, studentName, language, status, fromMs, toMs);
+        if (page != null && (page < 0 || size < 1 || size > 100)) {
+            throw new IllegalArgumentException("Invalid page or page size. Page size must be between 1 and 100.");
+        }
+        return analyticsService.getOverview(principal.getUser(), studentId, studentName, language, status, fromMs, toMs, page, size);
     }
 
     @GetMapping("/sessions/{sessionId}")

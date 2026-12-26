@@ -23,14 +23,12 @@ const inputDateTime = new Intl.DateTimeFormat('en-CA', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
+// Computers in a lab can show a wrong time, so deadlines are compared with the time of the server.
+let clockOffset = 0;
+export const portalNow = () => Date.now() + clockOffset;
+
 export function istTime(timestamp) {
   return timestamp == null ? '—' : dateTime.format(timestamp);
-}
-
-export function istInput(timestamp) {
-  if (timestamp == null) return '';
-  const t = Object.fromEntries(inputDateTime.formatToParts(timestamp).map(({ type, value }) => [type, value]));
-  return `${t.year}-${t.month}-${t.day}T${t.hour}:${t.minute}`;
 }
 
 export function currentTerm() {
@@ -71,7 +69,11 @@ export function useAcademicResource(path, revision = 0) {
     if (!path) return undefined;
     const controller = new AbortController();
     academicData(path, { signal: controller.signal })
-      .then((data) => { if (!controller.signal.aborted) setResult({ path, data }); })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data?.[0]?.serverTime) clockOffset = data[0].serverTime - Date.now();
+        setResult({ path, data });
+      })
       .catch((error) => { if (!controller.signal.aborted) setResult({ path, error }); });
     return () => controller.abort();
   }, [path, revision]);

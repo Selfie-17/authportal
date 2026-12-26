@@ -150,9 +150,9 @@ class ZipArchiveServiceTest {
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
             ZipEntry entry = zis.getNextEntry();
             assertThat(entry).isNotNull();
-            assertThat(entry.getName()).isEqualTo("README.txt");
+            assertThat(entry.getName()).isEqualTo("MISSING_FILES_NOTICE.txt");
             String content = new String(zis.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertThat(content).contains("No physical submission files were found");
+            assertThat(content).contains("1 of 1 files could not be included");
             assertThat(content).contains("N210750");
         }
     }

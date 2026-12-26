@@ -22,6 +22,14 @@ public class SingleStudentReportResponse {
     private String studentId;
     private String week;
     private Integer semester;
+    private Integer sessionYear;
+    private Long courseId;
+    private String subject;
+    /** True when the marks come from the lab submission instead of an evaluation report. */
+    private boolean labMarks;
+
+    /** From the college roster; null when unknown. */
+    private String studentEmail;
     private String sectionId;
     private String finalScore;
     private String assessment;
@@ -66,4 +74,7 @@ public class SingleStudentReportResponse {
     // Separate teacher feedback layer
     private boolean reviewed;
     private String feedbackText;
+    /** Stand for the stored marks and feedback. A change names the version it is based on, so that nothing newer is overwritten. */
+    private String marksVersion;
+    private String feedbackVersion;
 }

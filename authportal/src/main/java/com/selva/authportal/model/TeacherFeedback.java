@@ -10,13 +10,14 @@ import java.time.Instant;
  *
  * Stored completely independently from the AI evaluation:
  * - AI scores, sections, and evaluations are NEVER modified by teacher feedback.
- * - Keyed by (studentId, week).
+ * - Keyed by student, week, semester, session and subject.
  */
 @Entity
 @Table(
         name = "teacher_feedbacks",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uq_feedback_student_week_sem", columnNames = {"student_id", "week", "semester"})
+                @UniqueConstraint(name = "uq_feedback_identity",
+                        columnNames = {"student_id", "week", "semester", "session_key", "course_key"})
         },
         indexes = {
                 @Index(name = "idx_feedback_student_week", columnList = "student_id, week"),
@@ -44,6 +45,10 @@ public class TeacherFeedback {
     @Column(name = "semester", nullable = false)
     private Integer semester = 1;
 
+    /** Null for records made before sessions were stored. */
+    @Column(name = "session_year")
+    private Integer sessionYear;
+
     @Column(name = "course_id")
     private Long courseId;
 
@@ -62,6 +67,11 @@ public class TeacherFeedback {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /** The stored session, or the one the record was created in for older records. */
+    public int effectiveSessionYear() {
+        return sessionYear != null ? sessionYear : com.selva.authportal.service.AcademicScope.sessionYearOf(createdAt);
+    }
 
     @PrePersist
     protected void onCreate() {

@@ -17,6 +17,11 @@ public class BatchSendRequest {
     private String branch;
     private String section;
 
+    /** Current term when not given. */
+    private Integer semester;
+    private Integer sessionYear;
+    private Long courseId;
+
     @NotBlank(message = "Week is required")
     private String week;
 

@@ -1,5 +1,6 @@
--- Standalone SQL script (intentionally outside Flyway db/migration)
--- Creates academic_work_resources for attaching PDF manuals, source files, READMEs, and sample outputs to academic_work.
+-- FOR REFERENCE ONLY. Do not run this file.
+-- The table is created by the Flyway migration V20__create_academic_work_resources.sql when the portal starts.
+-- Creating it by hand leaves the database different from its recorded migration history.
 
 CREATE TABLE IF NOT EXISTS academic_work_resources (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,

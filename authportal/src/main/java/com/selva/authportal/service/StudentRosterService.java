@@ -57,6 +57,12 @@ public class StudentRosterService {
     public record RosterPage(List<Student> students, long totalItems, List<Section> sections) {}
 
     @Transactional(readOnly = true)
+    public boolean isOnRoster(String email) {
+        return !jdbc.queryForList("SELECT student_id FROM student_roster WHERE email=:email",
+                Map.of("email", email.trim().toLowerCase(Locale.ROOT)), String.class).isEmpty();
+    }
+
+    @Transactional(readOnly = true)
     public UserResponse applyVerifiedStudentProfile(UserResponse profile) {
         jdbc.query("""
                 SELECT r.name,COALESCE(s.branch,r.branch),COALESCE(s.year_level,r.academic_year),

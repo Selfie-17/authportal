@@ -24,7 +24,8 @@ class EmailRoleResolverTest {
         emailRoleResolver = new EmailRoleResolver(
                 "^[Nn]\\d{6}@rguktn\\.ac\\.in$",
                 "rguktn.ac.in",
-                teacherEligibilityService
+                teacherEligibilityService,
+                "admin.two@rguktn.ac.in,admin.one@example.edu"
         );
     }
 
@@ -111,12 +112,12 @@ class EmailRoleResolverTest {
     }
 
     @Test
-    @DisplayName("OAuth: Should recognize default configured Google admins regardless of domain")
+    @DisplayName("OAuth: Should recognize configured Google admins regardless of domain")
     void testGoogleAdminRecognition() {
-        assertTrue(emailRoleResolver.isGoogleAdmin("uday@rguktn.ac.in"));
-        assertTrue(emailRoleResolver.isGoogleAdmin("UDAY@RGUKTN.AC.IN"));
-        assertTrue(emailRoleResolver.isGoogleAdmin("kampadevaselvaraj@gmail.com"));
-        assertTrue(emailRoleResolver.isGoogleAdmin("KAMPADEVASELVARAJ@GMAIL.COM"));
+        assertTrue(emailRoleResolver.isGoogleAdmin("admin.two@rguktn.ac.in"));
+        assertTrue(emailRoleResolver.isGoogleAdmin("ADMIN.TWO@RGUKTN.AC.IN"));
+        assertTrue(emailRoleResolver.isGoogleAdmin("admin.one@example.edu"));
+        assertTrue(emailRoleResolver.isGoogleAdmin("ADMIN.ONE@EXAMPLE.EDU"));
 
         assertFalse(emailRoleResolver.isGoogleAdmin("n210921@rguktn.ac.in"));
         assertFalse(emailRoleResolver.isGoogleAdmin("random@gmail.com"));
@@ -127,8 +128,8 @@ class EmailRoleResolverTest {
     @DisplayName("OAuth: isAllowedOAuthEmail should allow institutional domain and configured admins only")
     void testAllowedOAuthEmail() {
         // Admins allowed
-        assertTrue(emailRoleResolver.isAllowedOAuthEmail("uday@rguktn.ac.in"));
-        assertTrue(emailRoleResolver.isAllowedOAuthEmail("kampadevaselvaraj@gmail.com"));
+        assertTrue(emailRoleResolver.isAllowedOAuthEmail("admin.two@rguktn.ac.in"));
+        assertTrue(emailRoleResolver.isAllowedOAuthEmail("admin.one@example.edu"));
 
         // Institutional users allowed
         assertTrue(emailRoleResolver.isAllowedOAuthEmail("n210921@rguktn.ac.in"));
@@ -142,10 +143,10 @@ class EmailRoleResolverTest {
 
     @ParameterizedTest(name = "OAuth Admin: {0}")
     @ValueSource(strings = {
-            "uday@rguktn.ac.in",
-            "UDAY@rguktn.ac.in",
-            "kampadevaselvaraj@gmail.com",
-            "KampadevaSelvaraj@gmail.com"
+            "admin.two@rguktn.ac.in",
+            "ADMIN.TWO@rguktn.ac.in",
+            "admin.one@example.edu",
+            "Admin.One@example.edu"
     })
     @DisplayName("OAuth: Should resolve configured admins to ADMIN role")
     void testOAuthResolveAdmin(String email) {
@@ -166,15 +167,13 @@ class EmailRoleResolverTest {
         assertEquals(Role.STUDENT, role);
     }
 
-    @ParameterizedTest(name = "OAuth Teacher (any other @rguktn.ac.in): {0}")
+    @ParameterizedTest(name = "OAuth Teacher: {0}")
     @ValueSource(strings = {
             "faculty@rguktn.ac.in",
             "FACULTY@RGUKTN.AC.IN",
-            "dean@rguktn.ac.in",
-            "unregistered.staff@rguktn.ac.in",
-            "hod.ece@rguktn.ac.in"
+            "dean@rguktn.ac.in"
     })
-    @DisplayName("OAuth: Should resolve any other @rguktn.ac.in email to TEACHER role")
+    @DisplayName("OAuth: Should resolve approved faculty to TEACHER role")
     void testOAuthResolveTeacher(String email) {
         Role role = emailRoleResolver.resolveOAuthRole(email);
         assertEquals(Role.TEACHER, role);
@@ -184,9 +183,11 @@ class EmailRoleResolverTest {
     @ValueSource(strings = {
             "stranger@gmail.com",
             "student@yahoo.com",
-            "admin@othercollege.ac.in"
+            "admin@othercollege.ac.in",
+            "unregistered.staff@rguktn.ac.in",
+            "hod.ece@rguktn.ac.in"
     })
-    @DisplayName("OAuth: Should reject unauthorized non-institutional non-admin accounts")
+    @DisplayName("OAuth: Should reject strangers and staff who are not approved faculty")
     void testOAuthRejectUnauthorized(String email) {
         assertThrows(
                 InvalidInstitutionalEmailException.class,
@@ -204,7 +205,7 @@ class EmailRoleResolverTest {
                 "^[A-Za-z]\\d{6}@(rguktn\\.ac\\.in|rguktrkv\\.ac\\.in|rguktong\\.ac\\.in|rguktsklm\\.ac\\.in|rgukt\\.in)$",
                 "rguktn.ac.in,rguktrkv.ac.in,rguktong.ac.in,rguktsklm.ac.in,rgukt.in",
                 teacherEligibilityService,
-                "uday@rguktn.ac.in,kampadevaselvaraj@gmail.com"
+                "admin.two@rguktn.ac.in,admin.one@example.edu"
         );
 
         // Institutional domain check
@@ -228,11 +229,10 @@ class EmailRoleResolverTest {
         assertEquals(Role.STUDENT, multiResolver.resolveOAuthRole("n210921@rguktn.ac.in"));
         assertEquals(Role.STUDENT, multiResolver.resolveOAuthRole("r210921@rgukt.in"));
 
-        // OAuth Role Resolution - Teachers (any other institutional email)
-        assertEquals(Role.TEACHER, multiResolver.resolveOAuthRole("director@rguktrkv.ac.in"));
-        assertEquals(Role.TEACHER, multiResolver.resolveOAuthRole("hod.ece@rguktong.ac.in"));
+        // OAuth Role Resolution - only approved faculty
         assertEquals(Role.TEACHER, multiResolver.resolveOAuthRole("faculty@rguktsklm.ac.in"));
-        assertEquals(Role.TEACHER, multiResolver.resolveOAuthRole("admin.office@rgukt.in"));
+        assertThrows(InvalidInstitutionalEmailException.class, () -> multiResolver.resolveOAuthRole("director@rguktrkv.ac.in"));
+        assertThrows(InvalidInstitutionalEmailException.class, () -> multiResolver.resolveOAuthRole("admin.office@rgukt.in"));
 
         // Local registration Role Resolution
         assertEquals(Role.STUDENT, multiResolver.resolveRole("r210921@rguktrkv.ac.in"));

@@ -40,10 +40,18 @@ public class RequestLoggingObservationHandler implements ObservationHandler<Serv
 
         if (durationMs >= slowRequestMs || status >= 500 || context.getError() != null) {
             log.warn("http_request method={} route={} status={} duration_ms={}", method, route, status, durationMs);
-        } else if (!"OPTIONS".equals(method) && (route.startsWith("/api/auth/") || route.startsWith("/oauth2/")
-                || route.startsWith("/login/oauth2/"))) {
+        } else if (worthLogging(method, route)) {
             log.info("http_request method={} route={} status={} duration_ms={}", method, route, status, durationMs);
         }
+    }
+
+    /** Changes, sign-in and downloads are always logged; ordinary reading only when slow or failing. */
+    private static boolean worthLogging(String method, String route) {
+        if ("OPTIONS".equals(method) || "UNMATCHED".equals(route) || route.endsWith("/heartbeat")) return false;
+        return !("GET".equals(method) || "HEAD".equals(method)) || route.startsWith("/api/auth/")
+                || route.startsWith("/oauth2/") || route.startsWith("/login/oauth2/")
+                || route.contains("/files/") || route.contains("zip") || route.endsWith("/pdf")
+                || route.endsWith("/download") || route.endsWith("/workbook");
     }
 
     private String routeLabel(ServerRequestObservationContext context) {

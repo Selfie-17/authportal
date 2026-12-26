@@ -83,8 +83,7 @@ public class Submission {
     private Integer sessionYear;
 
     @Column(name = "training_consent", nullable = false)
-    @Builder.Default
-    private boolean trainingConsent = true;
+    private boolean trainingConsent;
 
     @Column(name = "training_consent_at")
     private Instant trainingConsentAt;
@@ -114,6 +113,15 @@ public class Submission {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /** The stored term, or the one it was submitted in for older records. */
+    public int effectiveSessionYear() {
+        return sessionYear != null ? sessionYear : com.selva.authportal.service.AcademicScope.sessionYearOf(createdAt);
+    }
+
+    public int effectiveSemester() {
+        return semester != null ? semester : com.selva.authportal.service.AcademicScope.semesterOf(createdAt);
+    }
 
     @PrePersist
     protected void onCreate() {

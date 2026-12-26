@@ -1,5 +1,6 @@
 package com.selva.authportal.repository;
 
+import org.springframework.data.jpa.repository.Modifying;
 import com.selva.authportal.model.Role;
 import com.selva.authportal.model.User;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -27,6 +28,26 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     boolean existsByGoogleId(String googleId);
 
     long countByRole(Role role);
+
+    /** Locks the enabled administrators so two requests cannot remove the last two at the same time. */
+    @Query(value = "SELECT id FROM users WHERE role = 'ADMIN' AND enabled = TRUE ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Long> lockEnabledAdminIds();
+
+    /** Reads the stored value even when an older copy of the user is loaded. */
+    @Query("SELECT u.tokenVersion FROM User u WHERE u.id = :id")
+    int tokenVersion(@Param("id") Long id);
+
+    /** Ends every session of this user. */
+    @Modifying
+    @Query("UPDATE User u SET u.tokenVersion = u.tokenVersion + 1 WHERE u.id = :id")
+    int endSessions(@Param("id") Long id);
+
+    @Query("SELECT u FROM User u WHERE u.role = 'STUDENT' AND LOWER(u.email) LIKE LOWER(CONCAT(:studentId, '@%')) ORDER BY u.id")
+    List<User> findStudentAccounts(@Param("studentId") String studentId);
+
+    default Optional<User> findStudentByStudentId(String studentId) {
+        return findStudentAccounts(studentId).stream().findFirst();
+    }
 
     interface AdminCounts {
         long getTotalUsers();

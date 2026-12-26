@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useLocation, useMatch } from 'react-router-dom';
+import { Link, useLocation, useMatch } from 'react-router-dom';
 import { authService } from '../services/authService';
+import { leaveSession } from '../services/session';
+import { unsaved } from '../utils/unsaved';
 import ProfileAvatar from './ProfileAvatar';
 
 function PortalBrand() {
@@ -26,13 +28,15 @@ function PortalBrand() {
  */
 export default function Sidebar() {
   const [isOpen, setIsOpen] = useState(false);
-  const navigate = useNavigate();
   const location = useLocation();
   const user = authService.getAuthUser();
 
   const handleLogout = () => {
+    if (unsaved.any() && !window.confirm('Some of your changes are not saved. Sign out and lose them?')) return;
+    const ended = authService.logout();
+    // Forget the session now, so nothing can be opened while the server answers.
     authService.clearAuth();
-    navigate('/login');
+    ended.finally(() => leaveSession());
   };
 
   // Close sidebar automatically when user navigates

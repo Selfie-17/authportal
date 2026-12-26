@@ -84,8 +84,9 @@ export const emailService = {
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      const errorMsg = data?.message || data?.error || `Email transmission failed with status ${response.status}`;
-      throw new Error(errorMsg);
+      const error = new Error(data?.message || data?.error || `Email transmission failed with status ${response.status}`);
+      error.status = response.status;
+      throw error;
     }
 
     return data;
@@ -259,6 +260,22 @@ export const emailService = {
     return await response.json();
   },
 
+  /** Automatic emails that wait or failed. */
+  async getAutomaticEmails(page, size) {
+    const response = await fetch(`${API_ENDPOINTS.EMAIL_AUTOMATION}/queue?page=${page}&size=${size}`, { headers: this.getHeaders() });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || 'The automatic emails could not be loaded.');
+    return data;
+  },
+
+  async retryAutomaticEmail(id) {
+    const response = await fetch(`${API_ENDPOINTS.EMAIL_AUTOMATION}/queue/${id}/retry`, { method: 'POST', headers: this.getHeaders() });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.message || 'The email could not be repeated.');
+    }
+  },
+
   /**
    * Saves automation configuration.
    */
@@ -325,26 +342,12 @@ export const emailService = {
     return data;
   },
 
-  /**
-   * Analyzes an uploaded ZIP archive or local path containing student HTML evaluation reports.
-   * Accepts FormData (with file) or a payload object { filePath: '...' }.
-   */
-  async parseZipReports(input) {
-    let headers;
-    let body;
-
-    if (input instanceof FormData) {
-      headers = this.getHeaders(true);
-      body = input;
-    } else {
-      headers = this.getHeaders(false);
-      body = JSON.stringify(input || {});
-    }
-
+  /** Lists the student reports in an uploaded ZIP (FormData with "file"). */
+  async parseZipReports(formData) {
     const response = await fetch(API_ENDPOINTS.EMAIL_REPORTS_ZIP_PARSE, {
       method: 'POST',
-      headers,
-      body,
+      headers: this.getHeaders(true),
+      body: formData,
     });
 
     const data = await response.json().catch(() => null);
@@ -383,7 +386,8 @@ export const emailService = {
       headers: this.getHeaders(false),
     });
     if (!response.ok) {
-      throw new Error(`Failed to generate Gmail OAuth URL: HTTP ${response.status}`);
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.message || `Failed to generate Gmail OAuth URL: HTTP ${response.status}`);
     }
     return await response.json();
   },
@@ -391,11 +395,11 @@ export const emailService = {
   /**
    * Exchanges authorization code for persistent Gmail API refresh token.
    */
-  async exchangeOAuthCode(code, redirectUri) {
+  async exchangeOAuthCode(code, redirectUri, state) {
     const response = await fetch(API_ENDPOINTS.EMAIL_OAUTH_EXCHANGE_CODE, {
       method: 'POST',
       headers: this.getHeaders(false),
-      body: JSON.stringify({ code, redirectUri }),
+      body: JSON.stringify({ code, redirectUri, state }),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {

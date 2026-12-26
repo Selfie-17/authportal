@@ -27,4 +27,12 @@ public class TeacherEvaluationRowDTO {
     private String sectionId;
     @Builder.Default
     private Map<String, EvaluationCellDTO> evaluations = new HashMap<>();
+
+    /** Further subjects of the same week. */
+    @Builder.Default
+    private Map<String, java.util.List<EvaluationCellDTO>> moreEvaluations = new HashMap<>();
+
+    /** Marks of lab submissions, on their own scale. */
+    @Builder.Default
+    private Map<String, java.util.List<com.selva.authportal.service.OfficialMarks.LabMark>> labMarks = new HashMap<>();
 }

@@ -28,12 +28,13 @@ public class TeacherSubmissionController {
      */
     @GetMapping("/submissions-page")
     public ResponseEntity<TeacherSubmissionPageResponse> getSubmissionsPage(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.selva.authportal.security.CustomUserDetails principal,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size,
             @RequestParam(value = "week", required = false) String week,
             @RequestParam(value = "search", required = false) String search
     ) {
-        TeacherSubmissionPageResponse response = submissionService.getPaginatedSubmissions(page, size, week, search);
+        TeacherSubmissionPageResponse response = submissionService.getPaginatedSubmissions(page, size, week, search, principal.getUser());
         return ResponseEntity.ok(response);
     }
 }

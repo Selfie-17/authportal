@@ -191,6 +191,7 @@ class ProfileServiceTest {
                 .section("Section 1")
                 .build();
 
+        localUser.setRole(Role.TEACHER);
         when(userRepository.findById(1L)).thenReturn(Optional.of(localUser));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -216,11 +217,11 @@ class ProfileServiceTest {
         when(passwordEncoder.matches("oldPass123!", "encodedOldPassword")).thenReturn(true);
         when(passwordEncoder.matches("newPass456!", "encodedOldPassword")).thenReturn(false);
         when(passwordEncoder.encode("newPass456!")).thenReturn("encodedNewPassword");
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         profileService.changePassword(localUser, request);
 
-        verify(userRepository).save(localUser);
+        verify(userRepository).saveAndFlush(localUser);
+        verify(userRepository).endSessions(1L);
         assertThat(localUser.getPassword()).isEqualTo("encodedNewPassword");
     }
 

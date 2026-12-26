@@ -1,6 +1,6 @@
 package com.selva.authportal.controller;
 
-import com.selva.authportal.dto.ApiResponse;
+import com.selva.authportal.security.JwtService;
 import com.selva.authportal.dto.ChangePasswordRequest;
 import com.selva.authportal.dto.UpdateProfileRequest;
 import com.selva.authportal.dto.UserResponse;
@@ -30,6 +30,7 @@ public class ProfileController {
 
     private final ProfileService profileService;
     private final UserRepository userRepository;
+    private final JwtService jwt;
 
     /**
      * Returns the authenticated user's profile details.
@@ -58,23 +59,28 @@ public class ProfileController {
      * Changes password for local accounts.
      */
     @PostMapping("/change-password")
-    public ResponseEntity<ApiResponse> changePassword(
+    public ResponseEntity<PasswordChanged> changePassword(
             @AuthenticationPrincipal UserDetails userDetails,
-            @Valid @RequestBody ChangePasswordRequest request
+            @Valid @RequestBody ChangePasswordRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
         User user = resolveCurrentUser(userDetails);
-        profileService.changePassword(user, request);
-        return ResponseEntity.ok(ApiResponse.builder()
-                .success(true)
-                .message("Password changed successfully.")
-                .build());
+        boolean verifiedEmail = authorization != null && authorization.startsWith("Bearer ")
+                && Boolean.TRUE.equals(jwt.extractAllClaims(authorization.substring(7)).get("verifiedEmail"));
+        User updated = profileService.changePassword(user, request);
+        // Every older token stopped working, so this browser needs a new one.
+        return ResponseEntity.ok(new PasswordChanged(true,
+                "Password changed successfully. Other devices have been signed out.",
+                jwt.generateToken(updated, verifiedEmail)));
     }
+
+    public record PasswordChanged(boolean success, String message, String token) {}
 
     private User resolveCurrentUser(UserDetails userDetails) {
         if (userDetails instanceof CustomUserDetails customUserDetails) {
             return customUserDetails.getUser();
         }
         return userRepository.findByEmail(userDetails.getUsername())
-                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userDetails.getUsername()));
+                .orElseThrow(() -> new ResourceNotFoundException("Your account was not found."));
     }
 }

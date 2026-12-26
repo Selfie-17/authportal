@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import { selfLearningService } from '../services/selfLearningService';
 import CourseOutlineSidebar from '../components/self-learning/CourseOutlineSidebar';
 import LessonCodeRunner from '../components/self-learning/LessonCodeRunner';
 import LessonAiTutor from '../components/self-learning/LessonAiTutor';
+import { COURSES } from '../data/selfLearningCourses';
 import '../styles/portal.css';
 import '../styles/self-learning.css';
 
@@ -11,7 +13,27 @@ function hasCompilerSupport(courseId) {
   return courseId === 'c' || courseId === 'oop' || courseId === 'dsa';
 }
 
+const LESSONS_PATH = '/student/self-learning';
+
+/** The lesson page's own address for a link such as /student/self-learning/c/5, or '' for the course list. */
+function lessonHash(courseId, topicNumber) {
+  const course = COURSES.find((item) => item.id === courseId);
+  const topic = topicNumber === undefined ? 1 : Number(topicNumber);
+  if (!course || !Number.isInteger(topic) || topic < 1 || topic > course.t.length) return '';
+  return `#${courseId}-${String(topic).padStart(2, '0')}`;
+}
+
 export default function SelfLearningPage() {
+  const params = useParams();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [frameSrc] = useState(() => `/self-learning/index.html?view=student&theme=student${lessonHash(params.courseId, params.topicNumber)}`);
+  const framePathRef = useRef(null);
+  const unsavedTicksRef = useRef(new Map());
+  const lastTicksRef = useRef(new Map());
+  const savedPartRef = useRef('');
+  const [progressError, setProgressError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const iframeRef = useRef(null);
   const splitRef = useRef(null);
 
@@ -36,29 +58,77 @@ export default function SelfLearningPage() {
   const [compilerWidthPct, setCompilerWidthPct] = useState(39);
   const dbProgressRef = useRef(null);
 
-  useEffect(() => {
-    let active = true;
-    selfLearningService
-      .getProgress()
-      .then((data) => {
-        if (!active || !data) return;
-        dbProgressRef.current = data;
-        setProgressTopics(Array.isArray(data.topics) ? data.topics : []);
-        iframeRef.current?.contentWindow?.postMessage(
-          {
-            type: 'sl:hydrate',
-            lang: data.preferredLanguage || 'en',
-            topics: data.topics || [],
-          },
-          '*',
-        );
-      })
-      .catch(() => {});
-    return () => { active = false; };
+  const sendProgress = useCallback(() => {
+    const data = dbProgressRef.current;
+    if (!data) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'sl:hydrate', lang: data.preferredLanguage || 'en', topics: data.topics || [] },
+      window.location.origin,
+    );
   }, []);
 
+  const loadProgress = useCallback(() => {
+    setProgressError('');
+    return selfLearningService.getProgress()
+      .then((data) => {
+        dbProgressRef.current = data;
+        setProgressTopics(Array.isArray(data.topics) ? data.topics : []);
+        sendProgress();
+      })
+      .catch(() => setProgressError('Your saved progress could not be loaded. You can keep reading, but new progress is not saved until it loads.'));
+  }, [sendProgress]);
+
+  useEffect(() => { loadProgress(); }, [loadProgress]);
+
+  // A link or the address bar asked for another lesson than the one that is open.
   useEffect(() => {
+    if (framePathRef.current === null || framePathRef.current === pathname) return;
+    const hash = lessonHash(params.courseId, params.topicNumber);
+    if (hash) {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'sl:navigate-topic', courseId: params.courseId, topicNumber: Number(params.topicNumber || 1) },
+        window.location.origin,
+      );
+    }
+  }, [pathname, params.courseId, params.topicNumber]);
+
+  useEffect(() => {
+    const send = (progress) => selfLearningService.saveProgress(progress)
+      .then((updated) => {
+        if (updated?.topics) setProgressTopics(updated.topics);
+        setSaveError('');
+      });
+    // A finished lesson is reported only once, so it waits here until it is really saved.
+    const resend = () => {
+      const [first] = unsavedTicksRef.current.values();
+      if (!first) return undefined;
+      return send(first).then(() => {
+        const key = `${first.courseId}/${first.topicNumber}`;
+        if (unsavedTicksRef.current.get(key) === first) unsavedTicksRef.current.delete(key);
+        return resend();
+      });
+    };
+    const save = (progress) => {
+      const key = `${progress.courseId}/${progress.topicNumber}`;
+      const tick = progress.completed || progress.undo;
+      // Only the student's last choice for a lesson counts, whatever order the answers arrive in.
+      if (tick) lastTicksRef.current.set(key, progress);
+      const isLast = () => tick && lastTicksRef.current.get(key) === progress;
+      return send(progress)
+        .then(() => {
+          if (isLast()) unsavedTicksRef.current.delete(key);
+          return resend();
+        })
+        .catch(() => {
+          if (isLast()) unsavedTicksRef.current.set(key, progress);
+          savedPartRef.current = '';
+          setSaveError('Your latest progress could not be saved. Check your connection; it is saved again when you continue.');
+        });
+    };
+
     const handleMessage = (ev) => {
+      // Only the lesson page inside our own frame may send messages.
+      if (ev.origin !== window.location.origin || ev.source !== iframeRef.current?.contentWindow) return;
       const data = ev.data;
       if (!data || typeof data !== 'object') return;
 
@@ -75,53 +145,24 @@ export default function SelfLearningPage() {
           currentPart: data.currentPart || '',
         }));
 
-        if (data.lang) {
-          selfLearningService.savePreferences(data.lang).catch(() => {});
+        const inLesson = data.view === 'study' && data.courseId && data.topicNumber;
+        const path = inLesson ? `${LESSONS_PATH}/${data.courseId}/${data.topicNumber}` : LESSONS_PATH;
+        if (framePathRef.current !== path) {
+          framePathRef.current = path;
+          navigate(path, { replace: true });
         }
-        if (data.view === 'study' && data.courseId && data.topicNumber) {
-          selfLearningService
-            .saveProgress({
-              courseId: data.courseId,
-              topicNumber: data.topicNumber,
-              completed: Boolean(data.completed),
-              unlockedPart: data.unlockedPart || 0,
-              completedActivities: '',
-            })
-            .then((updated) => {
-              if (updated?.topics) setProgressTopics(updated.topics);
-            })
-            .catch(() => {});
+        const part = `${path}:${data.unlockedPart || 0}`;
+        // Saved only once the student's own progress is loaded, and only when something changed.
+        if (data.ready && inLesson && savedPartRef.current !== part) {
+          savedPartRef.current = part;
+          save({ courseId: data.courseId, topicNumber: data.topicNumber, completed: false, unlockedPart: data.unlockedPart || 0 });
         }
-      } else if (data.type === 'sl:done-map' && data.done) {
-        const doneEntries = Object.entries(data.done);
-        setProgressTopics((prev) => {
-          const map = new Map(prev.map((t) => [`${t.courseId}:${t.topicNumber}`, { ...t }]));
-          doneEntries.forEach(([key, val]) => {
-            const [cId, idxStr] = key.split(':');
-            const tNum = Number(idxStr) + 1;
-            if (cId && tNum >= 1 && val) {
-              const existing = map.get(`${cId}:${tNum}`) || { courseId: cId, topicNumber: tNum };
-              map.set(`${cId}:${tNum}`, { ...existing, completed: true });
-            }
-          });
-          return Array.from(map.values());
-        });
-
-        doneEntries.forEach(([key, val]) => {
-          const [cId, idxStr] = key.split(':');
-          const tNum = Number(idxStr) + 1;
-          if (cId && tNum >= 1 && val) {
-            selfLearningService
-              .saveProgress({
-                courseId: cId,
-                topicNumber: tNum,
-                completed: true,
-                unlockedPart: 0,
-                completedActivities: '',
-              })
-              .catch(() => {});
-          }
-        });
+      } else if (data.type === 'sl:lang') {
+        selfLearningService.savePreferences(data.lang)
+          .then(() => setSaveError(''))
+          .catch(() => setSaveError('Your language choice could not be saved.'));
+      } else if (data.type === 'sl:done') {
+        save({ courseId: data.courseId, topicNumber: data.topicNumber, completed: Boolean(data.completed), undo: !data.completed });
       } else if (data.type === 'sl:try-in-compiler') {
         setRunnerCode(data.code || '');
         setRunnerVersion((v) => v + 1);
@@ -132,28 +173,20 @@ export default function SelfLearningPage() {
       }
     };
 
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, []);
+    const handleOnline = () => resend()?.catch(() => {});
 
-  const handleIframeLoad = () => {
-    const data = dbProgressRef.current;
-    if (data) {
-      iframeRef.current?.contentWindow?.postMessage(
-        {
-          type: 'sl:hydrate',
-          lang: data.preferredLanguage || 'en',
-          topics: data.topics || [],
-        },
-        '*',
-      );
-    }
-  };
+    window.addEventListener('message', handleMessage);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [navigate]);
 
   const handleSelectTopic = (cId, tNum) => {
     iframeRef.current?.contentWindow?.postMessage(
       { type: 'sl:navigate-topic', courseId: cId, topicNumber: tNum },
-      '*',
+      window.location.origin,
     );
     setMobileTab('lesson');
   };
@@ -182,6 +215,12 @@ export default function SelfLearningPage() {
     <div className="portal-layout sl-full-shell">
       <Navbar />
       <main className="sl-full-main">
+        {(progressError || saveError) && (
+          <div className="alert-message error" role="alert">
+            <div>{progressError || saveError}</div>
+            {progressError && <button type="button" className="btn-secondary" onClick={loadProgress}>Try again</button>}
+          </div>
+        )}
         {inStudyRoom && (
           <div className="sl-mobile-controls">
             <button
@@ -241,10 +280,10 @@ export default function SelfLearningPage() {
           <div className={`sl-iframe-pane ${showCompiler && mobileTab === 'compiler' ? 'sl-mobile-hidden' : ''}`}>
             <iframe
               ref={iframeRef}
-              src="/self-learning/index.html?view=student&theme=student"
+              src={frameSrc}
               title="Self-learning programming courses"
               className="sl-iframe"
-              onLoad={handleIframeLoad}
+              onLoad={sendProgress}
             />
           </div>
 

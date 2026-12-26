@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary';
 import { authService } from './services/authService';
 import './styles/index.css';
 import './styles/auth.css';
@@ -10,7 +11,8 @@ import './styles/admin-pages.css';
 
 // Route-level code splitting: lazy load pages on demand
 const LoginPage = lazy(() => import('./pages/LoginPage'));
-const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const CseCareerCompassPage = lazy(() => import('./pages/CseCareerCompassPage'));
 const CseCareerCompassAnalyticsPage = lazy(() => import('./pages/CseCareerCompassAnalyticsPage'));
 const TeacherSubmissionsPage = lazy(() => import('./pages/TeacherSubmissionsPage'));
@@ -90,17 +92,24 @@ function RootRedirect() {
   return <Navigate to="/student/labs" replace />;
 }
 
+function PageErrors({ children }) {
+  return <ErrorBoundary resetKey={useLocation().pathname}>{children}</ErrorBoundary>;
+}
+
 /**
  * Root Application component configuring client-side routing.
  */
 export default function App() {
   return (
     <BrowserRouter>
+      <PageErrors>
       <Suspense fallback={<PageLoadingFallback />}>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/register" element={<Navigate to="/login" replace />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/oauth2/callback" element={<OAuthCallbackPage />} />
 
           {/* Student Portal (redirect legacy /student directly to Assigned Labs) */}
@@ -218,6 +227,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
+      </PageErrors>
     </BrowserRouter>
   );
 }

@@ -1,5 +1,7 @@
 package com.selva.authportal.service;
 
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.jpa.domain.Specification;
 import com.selva.authportal.dto.*;
 import com.selva.authportal.exception.InvalidSubmissionException;
 import com.selva.authportal.exception.ResourceNotFoundException;
@@ -40,8 +42,24 @@ public class AdminService {
     private final PasswordEncoder passwordEncoder;
     private UserCacheService userCacheService;
 
+    /** Counts both submission systems the way the submissions list does. */
     @Autowired(required = false)
-    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
+    private AdminSubmissionService submissions;
+
+    @Autowired(required = false)
+    private AuditService audit;
+
+    private void audit(String action, String targetType, Object targetId, String details) {
+        if (audit != null) audit.done(action, targetType, targetId, details);
+    }
+
+    /** Refuses a change that would leave no administrator able to sign in. */
+    private void requireAnotherEnabledAdmin(User target, String message) {
+        if (target.getRole() != Role.ADMIN || !target.isEnabled()) return;
+        if (userRepository.lockEnabledAdminIds().stream().noneMatch(id -> !id.equals(target.getId()))) {
+            throw new InvalidSubmissionException(message);
+        }
+    }
 
     public AdminService(UserRepository userRepository,
                         SubmissionRepository submissionRepository,
@@ -111,19 +129,22 @@ public class AdminService {
             throw new UserAlreadyExistsException("An account with email " + normalizedEmail + " already exists.");
         }
 
+        PasswordRules.check(request.getPassword());
         String hashedPassword = passwordEncoder.encode(request.getPassword());
 
         User user = User.builder()
                 .name(request.getName().trim())
                 .email(normalizedEmail)
                 .password(hashedPassword)
+                .passwordConfirmed(true)
                 .role(request.getRole())
                 .authProvider(AuthProvider.LOCAL)
                 .enabled(true)
                 .build();
 
         User saved = userRepository.save(user);
-        log.info("Admin created new user {} with role {}", normalizedEmail, request.getRole());
+        audit("USER_CREATED", "USER", saved.getId(), "role=" + request.getRole());
+        log.info("user_created user_id={} role={}", saved.getId(), request.getRole());
         return UserResponse.fromEntity(saved);
     }
 
@@ -136,19 +157,21 @@ public class AdminService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
 
-        if (user.getRole() == Role.ADMIN && newRole != Role.ADMIN) {
-            long adminCount = userRepository.countByRole(Role.ADMIN);
-            if (adminCount <= 1) {
-                throw new InvalidSubmissionException("Cannot change role: this is the final remaining administrator in the system.");
-            }
+        if (newRole != Role.ADMIN) {
+            requireAnotherEnabledAdmin(user, "Cannot change role: this is the final remaining administrator in the system.");
         }
 
+        Role previous = user.getRole();
         user.setRole(newRole);
-        User updated = userRepository.save(user);
+        User updated = userRepository.saveAndFlush(user);
+        if (previous != newRole) {
+            userRepository.endSessions(userId);
+            audit("ROLE_CHANGED", "USER", userId, previous + " to " + newRole);
+        }
         if (userCacheService != null) {
             userCacheService.evict(user.getEmail());
         }
-        log.info("Admin {} updated role of user {} to {}", currentAdmin.getEmail(), user.getEmail(), newRole);
+        log.info("role_changed user_id={} from={} to={}", userId, previous, newRole);
         return UserResponse.fromEntity(updated);
     }
 
@@ -165,19 +188,21 @@ public class AdminService {
             throw new InvalidSubmissionException("Administrators cannot disable their own active account.");
         }
 
-        if (user.getRole() == Role.ADMIN && !enabled) {
-            long adminCount = userRepository.countByRole(Role.ADMIN);
-            if (adminCount <= 1) {
-                throw new InvalidSubmissionException("Cannot disable the final remaining administrator in the system.");
-            }
+        if (!enabled) {
+            requireAnotherEnabledAdmin(user, "Cannot disable the final remaining administrator in the system.");
         }
 
+        boolean previous = user.isEnabled();
         user.setEnabled(enabled);
-        User updated = userRepository.save(user);
+        User updated = userRepository.saveAndFlush(user);
+        if (previous != enabled) {
+            userRepository.endSessions(userId);
+            audit(enabled ? "USER_ENABLED" : "USER_DISABLED", "USER", userId, null);
+        }
         if (userCacheService != null) {
             userCacheService.evict(user.getEmail());
         }
-        log.info("Admin {} changed enabled status of user {} to {}", currentAdmin.getEmail(), user.getEmail(), enabled);
+        log.info("user_status_changed user_id={} enabled={}", userId, enabled);
         return UserResponse.fromEntity(updated);
     }
 
@@ -206,109 +231,47 @@ public class AdminService {
                 .collect(Collectors.toList());
     }
 
-    @Transactional(readOnly = true)
-    public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
-                                                     int page, int size) {
-        return getSubmissionsPage(week, year, section, studentId, null, null, null, page, size);
-    }
-
-    @Transactional(readOnly = true)
-    public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
-                                                     Integer semester, Integer sessionYear,
-                                                     int page, int size) {
-        return getSubmissionsPage(week, year, section, studentId, semester, sessionYear, null, page, size);
-    }
-
-    @Transactional(readOnly = true)
-    public SubmissionPageResponse getSubmissionsPage(Integer week, YearLevel year, Integer section, String studentId,
-                                                     Integer semester, Integer sessionYear, Long courseId,
-                                                     int page, int size) {
-        var request = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        var submissions = submissionRepository.findPageWithDetails(
-                SubmissionSpecification.withFilters(week, year, section, studentId, semester, sessionYear, courseId), request)
-                .map(SubmissionResponse::fromEntity);
-        return new SubmissionPageResponse(submissions.getContent(), submissions.getTotalElements());
-    }
-
-    @Transactional(readOnly = true)
-    public java.util.Map<String, Object> getSubmissionFilters() {
-        List<String> years = submissionRepository.findDistinctYears().stream()
-                .map(Enum::name)
-                .toList();
-        List<Integer> sections = submissionRepository.findDistinctSections();
-        List<java.util.Map<String, Object>> courses = jdbc != null
-                ? jdbc.queryForList("""
-                        SELECT id AS courseId, lab_name AS labName, branch, semester, session_year AS sessionYear
-                        FROM academic_lab_courses
-                        ORDER BY session_year DESC, semester DESC, lab_name, branch
-                        """, java.util.Map.of())
-                : List.of();
-        return java.util.Map.of("years", years, "sections", sections, "courses", courses);
-    }
-
-    /**
-     * Deletes a submission from the database and cleans up its physical directory on disk.
-     */
-    @Transactional
-    public void deleteSubmission(Long submissionId) {
-        Submission submission = submissionRepository.findById(submissionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Submission not found with id: " + submissionId));
-
-        // Clean up files in storage
-        if (submission.getStoragePath() != null && !submission.getStoragePath().trim().isEmpty()) {
-            try {
-                storageService.deletePrefix(submission.getStoragePath());
-            } catch (IOException e) {
-                log.warn("Failed to clean up storage for submission id {}: {}", submissionId, e.getMessage());
-            }
-        }
-
-        submissionRepository.delete(submission);
-        log.info("Deleted submission id {} for student {}", submissionId, submission.getStudentId());
-    }
-
     /**
      * Lists all teacher feedbacks with optional filters for studentId, week, teacherEmail, reviewed, and text query.
      */
     @Transactional(readOnly = true)
     public List<TeacherFeedbackResponse> getAllFeedbacks(String studentId, String week, String teacherEmail, Boolean reviewed, String query) {
-        return feedbackRepository.findAll().stream()
-                .filter(fb -> {
-                    if (studentId != null && !studentId.trim().isEmpty()) {
-                        if (fb.getStudentId() == null || !fb.getStudentId().equalsIgnoreCase(studentId.trim())) {
-                            return false;
-                        }
-                    }
-                    if (week != null && !week.trim().isEmpty()) {
-                        if (fb.getWeek() == null || !fb.getWeek().equalsIgnoreCase(week.trim())) {
-                            return false;
-                        }
-                    }
-                    if (teacherEmail != null && !teacherEmail.trim().isEmpty()) {
-                        if (fb.getTeacherEmail() == null || !fb.getTeacherEmail().toLowerCase().contains(teacherEmail.trim().toLowerCase())) {
-                            return false;
-                        }
-                    }
-                    if (reviewed != null) {
-                        if (fb.isReviewed() != reviewed) {
-                            return false;
-                        }
-                    }
-                    if (query != null && !query.trim().isEmpty()) {
-                        String q = query.trim().toLowerCase();
-                        boolean matchId = fb.getStudentId() != null && fb.getStudentId().toLowerCase().contains(q);
-                        boolean matchEmail = fb.getTeacherEmail() != null && fb.getTeacherEmail().toLowerCase().contains(q);
-                        boolean matchText = fb.getFeedbackText() != null && fb.getFeedbackText().toLowerCase().contains(q);
-                        boolean matchWeek = fb.getWeek() != null && fb.getWeek().toLowerCase().contains(q);
-                        if (!matchId && !matchEmail && !matchText && !matchWeek) {
-                            return false;
-                        }
-                    }
-                    return true;
-                })
-                .sorted(Comparator.comparing(TeacherFeedback::getUpdatedAt, Comparator.nullsLast(Comparator.naturalOrder())).reversed())
-                .map(TeacherFeedbackResponse::fromEntity)
-                .collect(Collectors.toList());
+        return feedbackRepository.findAll(matching(studentId, week, teacherEmail, reviewed, query), NEWEST).stream()
+                .map(TeacherFeedbackResponse::fromEntity).toList();
+    }
+
+    public record FeedbackPage(List<TeacherFeedbackResponse> feedbacks, long totalItems) {}
+
+    private static final Sort NEWEST = Sort.by(Sort.Direction.DESC, "updatedAt", "id");
+
+    @Transactional(readOnly = true)
+    public FeedbackPage getFeedbacksPage(String studentId, String week, String teacherEmail, Boolean reviewed, String query,
+                                         int page, int size) {
+        var found = feedbackRepository.findAll(matching(studentId, week, teacherEmail, reviewed, query), PageRequest.of(page, size, NEWEST));
+        return new FeedbackPage(found.map(TeacherFeedbackResponse::fromEntity).getContent(), found.getTotalElements());
+    }
+
+    private static Specification<TeacherFeedback> matching(String studentId, String week, String teacherEmail, Boolean reviewed, String query) {
+        return (root, q, cb) -> {
+            var parts = new java.util.ArrayList<Predicate>();
+            if (given(studentId)) parts.add(cb.equal(root.get("studentId"), studentId.trim()));
+            if (given(week)) parts.add(cb.equal(root.get("week"), week.trim()));
+            if (given(teacherEmail)) parts.add(cb.like(root.get("teacherEmail"), contains(teacherEmail), '\\'));
+            if (reviewed != null) parts.add(cb.equal(root.get("reviewed"), reviewed));
+            if (given(query)) {
+                parts.add(cb.or(java.util.stream.Stream.of("studentId", "teacherEmail", "feedbackText", "week")
+                        .map(field -> cb.like(root.get(field), contains(query), '\\')).toArray(Predicate[]::new)));
+            }
+            return cb.and(parts.toArray(Predicate[]::new));
+        };
+    }
+
+    private static boolean given(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static String contains(String value) {
+        return "%" + AcademicWorkService.literal(value.trim()) + "%";
     }
 
     /**
@@ -318,8 +281,13 @@ public class AdminService {
     public void deleteFeedback(Long feedbackId) {
         TeacherFeedback feedback = feedbackRepository.findById(feedbackId)
                 .orElseThrow(() -> new ResourceNotFoundException("Feedback not found with id: " + feedbackId));
+        if (feedback.isReviewed()) {
+            throw new com.selva.authportal.exception.ConflictException(
+                    "This feedback is part of a finished review. The teacher must mark it as not reviewed before it can be deleted.");
+        }
         feedbackRepository.delete(feedback);
-        log.info("Deleted teacher feedback id {} for student {} week {}", feedbackId, feedback.getStudentId(), feedback.getWeek());
+        audit("FEEDBACK_DELETED", "FEEDBACK", feedbackId, feedback.getWeek() + ", semester " + feedback.getSemester());
+        log.info("Deleted teacher feedback id={}", feedbackId);
     }
 
     /**
@@ -333,7 +301,7 @@ public class AdminService {
                 .studentCount(counts.getStudentCount())
                 .teacherCount(counts.getTeacherCount())
                 .adminCount(counts.getAdminCount())
-                .totalSubmissions(counts.getTotalSubmissions())
+                .totalSubmissions(submissions != null ? submissions.count() : counts.getTotalSubmissions())
                 .totalFeedbacks(counts.getTotalFeedbacks())
                 .build();
     }

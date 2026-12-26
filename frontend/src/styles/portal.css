@@ -1396,9 +1396,8 @@
   background: #fee2e2;
   border: 1px solid #fecaca;
   max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-radius: 8px;
+  white-space: normal;
 }
 
 .score-value {
@@ -3525,6 +3524,47 @@
   transform: scale(1.05);
 }
 
+.score-chip-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.score-chip-stack .score-chip-btn {
+  max-width: 100%;
+  font-size: 0.7rem;
+}
+
+.score-chip-conflict {
+  border: 1px dashed #b45309 !important;
+}
+
+.marks-conflict-note {
+  margin: 0 0 0.85rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.85rem;
+}
+
+.lab-mark-body p {
+  margin: 0 0 0.4rem;
+  color: #475569;
+  font-size: 0.85rem;
+}
+
+.lab-mark-feedback {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.expanded-week-card + .expanded-week-card {
+  margin-top: 0.75rem;
+}
+
 .score-chip-dash {
   color: #94a3b8;
   font-size: 0.85rem;
@@ -4781,7 +4821,7 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
   min-height: 42px;
   box-sizing: border-box;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 0.5rem;
   white-space: nowrap;
 }
@@ -4790,7 +4830,7 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
   flex-shrink: 1;
 }
@@ -6448,6 +6488,26 @@
   display: flex;
   flex-direction: column;
   padding-top: 0.35rem;
+}
+
+@media (max-width: 640px) {
+  .report-summary-banner {
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .report-score-box {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .report-assessment-box {
+    width: 100%;
+  }
+
+  .report-main-card {
+    padding: 1.25rem;
+  }
 }
 
 .assessment-label {

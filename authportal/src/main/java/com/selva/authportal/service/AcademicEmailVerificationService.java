@@ -3,7 +3,9 @@ package com.selva.authportal.service;
 import com.selva.authportal.dto.AuthResponse;
 import com.selva.authportal.dto.UserResponse;
 import com.selva.authportal.email.EmailService;
+import com.selva.authportal.exception.EmailDeliveryException;
 import com.selva.authportal.exception.InvalidCredentialsException;
+import com.selva.authportal.exception.TooManyRequestsException;
 import com.selva.authportal.model.User;
 import com.selva.authportal.security.JwtService;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,7 +51,7 @@ public class AcademicEmailVerificationService {
 
     public void send(User student, String sessionToken) {
         if (!email.isConfigured()) {
-            throw new IllegalArgumentException("Email verification is unavailable. Sign in using institutional Google instead.");
+            throw new EmailDeliveryException("Email verification is unavailable. Sign in using institutional Google instead.", null);
         }
         String code = String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
         byte[] digest = digest(sessionToken, code);
@@ -66,8 +68,10 @@ public class AcademicEmailVerificationService {
                     """, account).stream().findFirst().orElse(Map.of());
             boolean sameWindow = !previous.isEmpty() && now - ((Number) previous.get("first_sent_ms")).longValue() < SEND_WINDOW;
             int count = sameWindow ? ((Number) previous.get("sent_count")).intValue() : 0;
-            if (count >= MAX_SENDS || (!previous.isEmpty() && now - ((Number) previous.get("sent_ms")).longValue() < COOLDOWN)) {
-                throw new IllegalArgumentException("Please wait before requesting another verification code.");
+            long wait = count >= MAX_SENDS ? ((Number) previous.get("first_sent_ms")).longValue() + SEND_WINDOW - now
+                    : previous.isEmpty() ? 0 : ((Number) previous.get("sent_ms")).longValue() + COOLDOWN - now;
+            if (wait > 0) {
+                throw new TooManyRequestsException("Please wait before requesting another verification code.", wait / 1000 + 1);
             }
             long firstSent = sameWindow ? ((Number) previous.get("first_sent_ms")).longValue() : now;
             jdbc.update("""
@@ -88,7 +92,7 @@ public class AcademicEmailVerificationService {
         }
         jdbc.update("UPDATE academic_email_challenges SET attempts_left=0 WHERE user_id=:id AND challenge_hash=:hash",
                 Map.of("id", student.getId(), "hash", digest));
-        throw new IllegalArgumentException("Email delivery failed. Try again later or sign in using institutional Google.");
+        throw new EmailDeliveryException("Email delivery failed. Try again later or sign in using institutional Google.", null);
     }
 
     public AuthResponse verify(User student, String sessionToken, String code) {
@@ -105,6 +109,13 @@ public class AcademicEmailVerificationService {
             boolean matches = MessageDigest.isEqual((byte[]) challenge.get("challenge_hash"), digest);
             jdbc.update("UPDATE academic_email_challenges SET attempts_left=:attempts WHERE user_id=:id",
                     Map.of("id", student.getId(), "attempts", matches ? 0 : attempts - 1));
+            if (matches) {
+                // The person signed in with this password also reads the mailbox, so the password is theirs.
+                jdbc.update("""
+                        UPDATE users SET password_confirmed=TRUE
+                        WHERE id=:id AND password IS NOT NULL AND password_held=FALSE
+                        """, params);
+            }
             return matches;
         });
         if (!Boolean.TRUE.equals(verified)) throw new InvalidCredentialsException("The verification code is invalid or expired.");

@@ -104,23 +104,33 @@ export const adminService = {
    */
   async getSubmissions(params = {}) {
     const url = new URL(API_ENDPOINTS.ADMIN_SUBMISSIONS);
-    if (params.week) url.searchParams.set('week', params.week);
-    if (params.year) url.searchParams.set('year', params.year);
-    if (params.section) url.searchParams.set('section', params.section);
-    if (params.studentId) url.searchParams.set('studentId', params.studentId);
-    if (params.semester) url.searchParams.set('semester', params.semester);
-    if (params.sessionYear) url.searchParams.set('sessionYear', params.sessionYear);
-    if (params.courseId) url.searchParams.set('courseId', params.courseId);
-    if (params.page !== undefined) url.searchParams.set('page', params.page);
-    if (params.size !== undefined) url.searchParams.set('size', params.size);
+    const { signal, ...values } = params;
+    Object.entries(values).forEach(([name, value]) => {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.set(name, value);
+    });
 
     const res = await fetch(url.toString(), {
       headers: authService.getAuthHeaders(),
-      signal: params.signal,
+      signal,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Failed to fetch submissions.');
+    }
+    return res.json();
+  },
+
+  /** One page of the audit records, or with `path` '/options' the choices of its filters. */
+  async getAuditEvents(params = {}, path = '') {
+    const url = new URL(API_ENDPOINTS.ADMIN_AUDIT_EVENTS + path);
+    const { signal, ...values } = params;
+    Object.entries(values).forEach(([name, value]) => {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.set(name, value);
+    });
+    const res = await fetch(url.toString(), { headers: authService.getAuthHeaders(), signal });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || 'Failed to load the audit records.');
     }
     return res.json();
   },
@@ -142,8 +152,8 @@ export const adminService = {
   /**
    * Deletes a submission and purges its stored files.
    */
-  async deleteSubmission(id) {
-    const res = await fetch(API_ENDPOINTS.ADMIN_SUBMISSION_DELETE(id), {
+  async deleteSubmission(id, source) {
+    const res = await fetch(API_ENDPOINTS.ADMIN_SUBMISSION_DELETE(id, source), {
       method: 'DELETE',
       headers: authService.getAuthHeaders(),
     });
@@ -164,9 +174,12 @@ export const adminService = {
     if (params.teacherEmail) url.searchParams.set('teacherEmail', params.teacherEmail);
     if (params.reviewed !== undefined && params.reviewed !== '') url.searchParams.set('reviewed', params.reviewed);
     if (params.query) url.searchParams.set('query', params.query);
+    if (params.page !== undefined) url.searchParams.set('page', params.page);
+    if (params.size !== undefined) url.searchParams.set('size', params.size);
 
     const res = await fetch(url.toString(), {
       headers: authService.getAuthHeaders(),
+      signal: params.signal,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

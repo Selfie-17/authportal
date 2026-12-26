@@ -339,7 +339,14 @@ class EvaluationServiceTest {
         assertThat(evaluationService.getStudentReport("N210921", "Week 1")).isNotNull();
         assertThat(evaluationService.getStudentReport("N210921", "Week 2")).isNotNull();
 
-        // 1. Delete Week 1 report
+        // 1. A reviewed report is protected until it is marked as not reviewed
+        assertThatThrownBy(() -> evaluationService.deleteStudentReport("N210921", "Week 1"))
+                .isInstanceOf(com.selva.authportal.exception.ConflictException.class);
+        assertThatThrownBy(() -> evaluationService.deleteAllReportsForStudent("N210921"))
+                .isInstanceOf(com.selva.authportal.exception.ConflictException.class);
+        assertThat(evaluationService.getStudentReport("N210921", "Week 1").getFeedbackText()).isEqualTo("Initial feedback.");
+        evaluationService.saveFeedback(TeacherFeedbackRequest.builder().studentId("N210921").week("Week 1")
+                .reviewed(false).build(), "teacher@rguktn.ac.in");
         evaluationService.deleteStudentReport("N210921", "Week 1");
 
         // Week 1 should now throw ResourceNotFoundException
@@ -839,7 +846,7 @@ class EvaluationServiceTest {
     }
 
     @Test
-    @DisplayName("Semester 2+ scopes teacher dashboard to assigned enrollments while preserving Semester 1 and Admin")
+    @DisplayName("Both semesters show a teacher only assigned students; administrators see everyone")
     void semester2ScopesTeacherGridAndEnforcesAuthorization() throws IOException {
         User teacher = userRepository.save(User.builder()
                 .name("Assigned Teacher")
@@ -912,13 +919,17 @@ class EvaluationServiceTest {
                   }
                 }
                 """;
-        evaluationService.processJsonString(sem1Json, "gemini", 1);
-        evaluationService.processJsonString(sem2Json, "gemini", 2);
+        evaluationService.processJsonString(sem1Json, "gemini", 1, 2099, null);
+        evaluationService.processJsonString(sem2Json, "gemini", 2, 2099, null);
 
-        // 1. Semester 1 of 2099-2100 remains institution-wide for teacher
+        // 1. Without an assignment, Semester 1 records are not visible either
         TeacherEvaluationGridResponse sem1Grid = evaluationService.getEvaluationGrid(1, 2099, teacher);
-        assertThat(sem1Grid.isTeacherScoped()).isFalse();
-        assertThat(sem1Grid.getRows()).extracting(TeacherEvaluationRowDTO::getStudentId).contains("T990999");
+        assertThat(sem1Grid.isTeacherScoped()).isTrue();
+        assertThat(sem1Grid.getRows()).isEmpty();
+        assertThatThrownBy(() -> evaluationService.getStudentReport("T990999", "Week 1", "gemini", 1, 2099, teacher))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(evaluationService.getEvaluationGrid(1, 2099, admin).getRows())
+                .extracting(TeacherEvaluationRowDTO::getStudentId).contains("T990999");
 
         // 2. Semester 2 of 2099-2100 for teacher shows ONLY assigned students (including T990101 with no JSON report), deduplicated
         TeacherEvaluationGridResponse sem2Grid = evaluationService.getEvaluationGrid(2, 2099, teacher);
@@ -1006,10 +1017,10 @@ class EvaluationServiceTest {
         jt.update("INSERT INTO academic_enrollments (session_year, semester, student_id, section_id) VALUES (2098, 2, 'T991101', ?)", secId);
 
         evaluationRepository.save(StudentEvaluation.builder()
-                .studentId("T991101").week("Week 1").weekNumber(1).semester(2).courseId(courseAId)
+                .studentId("T991101").week("Week 1").weekNumber(1).semester(2).sessionYear(2098).courseId(courseAId)
                 .provider("gemini").finalScore("7.00 / 10").totalScore("7 / 10").build());
         evaluationRepository.save(StudentEvaluation.builder()
-                .studentId("T991101").week("Week 1").weekNumber(1).semester(2).courseId(courseBId)
+                .studentId("T991101").week("Week 1").weekNumber(1).semester(2).sessionYear(2098).courseId(courseBId)
                 .provider("gemini").finalScore("9.00 / 10").totalScore("9 / 10").build());
 
         // Teacher A sees only Course A in subjects dropdown and gets 403 on Course B
@@ -1049,5 +1060,265 @@ class EvaluationServiceTest {
         TeacherEvaluationGridResponse adminGrid = evaluationService.getEvaluationGrid(2, 2098, null, admin);
         assertThat(adminGrid.getSubjects()).extracting(TeacherEvaluationGridResponse.SubjectOption::getCourseId)
                 .contains(courseAId, courseBId);
+    }
+
+    @Test
+    @DisplayName("Imports: strict validation, exact identity, and teacher marks are never overwritten")
+    void importsAreValidatedAndNeverOverwriteTeacherMarks() throws Exception {
+        // Nothing is saved when one entry is bad, and every problem is explained.
+        assertThatThrownBy(() -> evaluationService.processJsonString("""
+                {"semester": 1, "week": "Week 2", "students": {
+                  "T993001": {"final_score": "8 / 10"}, "T993002": {"final_score": "14 / 10"}, "bad": {"final_score": "1 / 10"}}}
+                """, "gemini", null, 2097, null)).hasMessageContaining("2 of 3").hasMessageContaining("T993002").hasMessageContaining("BAD");
+        assertThat(evaluationRepository.count()).isZero();
+        for (String noWeek : java.util.List.of("{\"students\":{\"T993001\":{\"final_score\":\"8\"}}}",
+                "{\"week\":\"final exam\",\"students\":{\"T993001\":{\"final_score\":\"8\"}}}")) {
+            assertThatThrownBy(() -> evaluationService.processJsonString(noWeek, "gemini", 1, 2097, null)).hasMessageContaining("week");
+        }
+        String one = "{\"week\":\"Week 2\",\"students\":{\"T993001\":{\"final_score\":\"%s / 10\"}}}";
+        assertThatThrownBy(() -> evaluationService.processJsonString(one.formatted(8), "gemini", null, 2097, null)).hasMessageContaining("semester");
+        assertThatThrownBy(() -> evaluationService.processJsonString("{\"semester\":2," + one.formatted(8).substring(1), "gemini", 1, 2097, null))
+                .hasMessageContaining("semester 2 but 1");
+
+        // Another year, semester or AI model never replaces an existing evaluation.
+        evaluationService.processJsonString(one.formatted(5), "gemini", 1, 2096, null);
+        evaluationService.processJsonString(one.formatted(6), "gemini", 1, 2097, null);
+        evaluationService.processJsonString(one.formatted(7), "gemini", 2, 2097, null);
+        evaluationService.processJsonString(one.formatted(8), "ollama", 1, 2097, null);
+        assertThat(evaluationRepository.count()).isEqualTo(4);
+        evaluationService.processJsonString(one.formatted(9), "gemini", 1, 2097, null);
+        assertThat(evaluationRepository.count()).isEqualTo(4);
+        assertThat(evaluationService.getStudentReport("T993001", "Week 2", "gemini", 1, 2096, null).getFinalScore()).isEqualTo("5 / 10");
+        assertThat(evaluationService.getStudentReport("T993001", "Week 2", "gemini", 1, 2097, null).getFinalScore()).isEqualTo("9 / 10");
+
+        // Marks a teacher changed, or a reviewed report, survive a later import and are reported.
+        evaluationService.updateScore(ScoreUpdateRequest.builder().studentId("T993001").week("Week 2").semester(1)
+                .sessionYear(2097).finalScore("3 / 10").build(), "t@x");
+        EvaluationUploadResponse again = evaluationService.processJsonString(one.formatted(10), "gemini", 1, 2097, null);
+        assertThat(again.getProcessedCount()).isZero();
+        assertThat(again.getKeptStudents()).containsExactly("T993001");
+        assertThat(evaluationService.getStudentReport("T993001", "Week 2", "gemini", 1, 2097, null).getFinalScore()).isEqualTo("3 / 10");
+        evaluationService.saveFeedback(TeacherFeedbackRequest.builder().studentId("T993001").week("Week 2").semester(1)
+                .sessionYear(2096).reviewed(true).feedbackText("ok").build(), "t@x");
+        assertThat(evaluationService.processJsonString(one.formatted(1), "gemini", 1, 2096, null).getKeptStudents()).hasSize(1);
+        assertThat(evaluationService.getStudentReport("T993001", "Week 2", "gemini", 1, 2097, null).isReviewed()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Several subjects in one week stay separate for feedback, marks, deletion and the subject filter")
+    void severalSubjectsInOneWeekStaySeparate() throws Exception {
+        var jt = jdbc.getJdbcTemplate();
+        jt.update("INSERT INTO academic_sections(id,session_year,semester,branch,year_level,section_name) VALUES (9401,2097,2,'CSE','E2','1'),(9402,2097,2,'CSE','E2','2')");
+        jt.update("INSERT INTO academic_lab_courses(id,session_year,semester,branch,lab_name) VALUES (9411,2097,2,'CSE','A'),(9412,2097,2,'CSE','B')");
+        jt.update("INSERT INTO academic_labs(id,section_id,course_id) VALUES (9421,9401,9411),(9422,9401,9412),(9423,9402,9411)");
+        for (String[] s : new String[][]{{"T994001", "1", "9401"}, {"T994002", "2", "9402"}}) {
+            jt.update("INSERT INTO student_roster(student_id,name,email,branch,academic_year,section) VALUES (?,'S',?,'CSE','E2',?)",
+                    s[0], s[0].toLowerCase() + "@rguktn.ac.in", s[1]);
+            jt.update("INSERT INTO academic_enrollments(session_year,semester,student_id,section_id) VALUES (2097,2,?,?)", s[0], Long.valueOf(s[2]));
+        }
+        String json = "{\"week\":\"Week 3\",\"students\":{\"%s\":{\"final_score\":\"%s / 10\"}}}";
+
+        // A student with two subjects needs one named; a student with one subject gets it automatically.
+        assertThatThrownBy(() -> evaluationService.processJsonString(json.formatted("T994001", 5), "gemini", 2, 2097, null))
+                .hasMessageContaining("several subjects");
+        assertThatThrownBy(() -> evaluationService.processJsonString(json.formatted("T994002", 5), "gemini", 2, 2097, 9412L))
+                .hasMessageContaining("does not take this subject");
+        evaluationService.processJsonString(json.formatted("T994002", 6), "gemini", 2, 2097, null);
+        assertThat(evaluationRepository.findByStudentId("T994002").get(0).getCourseId()).isEqualTo(9411L);
+        evaluationService.processJsonString(json.formatted("T994001", 5), "gemini", 2, 2097, 9411L);
+        evaluationService.processJsonString(json.formatted("T994001", 7), "gemini", 2, 2097, 9412L);
+
+        for (long course : new long[]{9411, 9412}) {
+            evaluationService.saveFeedback(TeacherFeedbackRequest.builder().studentId("T994001").week("Week 3").semester(2)
+                    .sessionYear(2097).courseId(course).feedbackText("for " + course).build(), "t@x");
+        }
+        assertThat(evaluationService.getStudentReport("T994001", "Week 3", null, 2, 2097, 9412L, null).getFeedbackText()).isEqualTo("for 9412");
+        assertThatThrownBy(() -> evaluationService.getStudentReport("T994001", "Week 3", null, 2, 2097, null, null))
+                .hasMessageContaining("Choose a subject");
+
+        evaluationService.deleteStudentReport("T994001", "Week 3", null, 2, 2097, 9411L, null);
+        var left = evaluationService.getStudentReport("T994001", "Week 3", null, 2, 2097, 9412L, null);
+        assertThat(left.getFinalScore()).isEqualTo("7 / 10");
+        assertThat(left.getFeedbackText()).isEqualTo("for 9412");
+
+        // An older mark without a subject appears under a subject only when it is the student's only one.
+        for (String id : java.util.List.of("T994001", "T994002")) {
+            evaluationRepository.save(StudentEvaluation.builder().studentId(id).week("Week 4").weekNumber(4).semester(2)
+                    .sessionYear(2097).provider("gemini").finalScore("4 / 10").build());
+        }
+        User admin = User.builder().id(-1L).role(Role.ADMIN).build();
+        var rows = evaluationService.getEvaluationGrid(2, 2097, 9411L, admin).getRows();
+        assertThat(rows).filteredOn(r -> r.getStudentId().equals("T994002")).allMatch(r -> r.getEvaluations().containsKey("Week 4"));
+        assertThat(rows).filteredOn(r -> r.getStudentId().equals("T994001")).noneMatch(r -> r.getEvaluations().containsKey("Week 4"));
+        assertThat(evaluationService.getStudentReport("T994001", "Week 4", null, 2, 2097, null, null).getFinalScore()).isEqualTo("4 / 10");
+    }
+
+    /** One student with one subject (9511) and one with two (9511, 9512), in the given term. */
+    private void subjects(int semester) {
+        var jt = jdbc.getJdbcTemplate();
+        jt.update("INSERT INTO academic_sections(id,session_year,semester,branch,year_level,section_name) VALUES (9501,2097,?,'CSE','E2','1'),(9502,2097,?,'CSE','E2','2')", semester, semester);
+        jt.update("INSERT INTO academic_lab_courses(id,session_year,semester,branch,lab_name) VALUES (9511,2097,?,'CSE','A'),(9512,2097,?,'CSE','B')", semester, semester);
+        jt.update("INSERT INTO academic_labs(id,section_id,course_id) VALUES (9521,9501,9511),(9522,9502,9511),(9523,9502,9512)");
+        for (String[] s : new String[][]{{"T995001", "1", "9501"}, {"T995002", "2", "9502"}}) {
+            jt.update("INSERT INTO student_roster(student_id,name,email,branch,academic_year,section) VALUES (?,'S',?,'CSE','E2',?)",
+                    s[0], s[0].toLowerCase() + "@rguktn.ac.in", s[1]);
+            jt.update("INSERT INTO academic_enrollments(session_year,semester,student_id,section_id) VALUES (2097,?,?,?)", semester, s[0], Long.valueOf(s[2]));
+        }
+    }
+
+    private StudentEvaluation stored(String student, int semester, Long course, String mark) {
+        return evaluationRepository.save(StudentEvaluation.builder().studentId(student).week("Week 5").weekNumber(5).semester(semester)
+                .sessionYear(2097).courseId(course).provider("gemini").finalScore(mark).build());
+    }
+
+    @Test
+    @DisplayName("Importing again finds the stored report when only one of the two names the subject")
+    void importFindsReportWithOrWithoutSubject() throws Exception {
+        subjects(2);
+        String json = "{\"week\":\"Week 5\",\"students\":{\"T995001\":{\"final_score\":\"%s / 10\"}}}";
+        stored("T995001", 2, null, "4 / 10");
+        evaluationService.updateScore(ScoreUpdateRequest.builder().studentId("T995001").week("Week 5").semester(2)
+                .sessionYear(2097).finalScore("9 / 10").build(), "t@x");
+
+        assertThat(evaluationService.processJsonString(json.formatted(1), "gemini", 2, 2097, null).getKeptStudents()).containsExactly("T995001");
+        assertThat(evaluationRepository.findByStudentId("T995001")).singleElement()
+                .satisfies(e -> assertThat(e.getFinalScore()).isEqualTo("9 / 10"));
+
+        // Without a teacher's change the same record is updated, and it keeps its address.
+        evaluationRepository.deleteAll();
+        evaluationRepository.flush();
+        stored("T995001", 2, null, "4 / 10");
+        evaluationService.processJsonString(json.formatted(6), "gemini", 2, 2097, 9511L);
+        assertThat(evaluationRepository.findByStudentId("T995001")).singleElement().satisfies(e -> {
+            assertThat(e.getFinalScore()).isEqualTo("6 / 10");
+            assertThat(e.getCourseId()).isNull();
+        });
+
+        // With several subjects nobody can tell, so both records stay.
+        stored("T995002", 2, null, "4 / 10");
+        evaluationService.processJsonString(json.replace("T995001", "T995002").formatted(6), "gemini", 2, 2097, 9512L);
+        assertThat(evaluationRepository.findByStudentId("T995002")).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("Semester 1 reports of different subjects open, change and collect feedback separately")
+    void semesterOneSubjectsStaySeparate() {
+        subjects(1);
+        stored("T995002", 1, 9511L, "5 / 10");
+        stored("T995002", 1, 9512L, "7 / 10");
+        assertThat(evaluationService.getStudentReport("T995002", "Week 5", null, 1, 2097, 9512L, null).getFinalScore()).isEqualTo("7 / 10");
+        evaluationService.updateScore(ScoreUpdateRequest.builder().studentId("T995002").week("Week 5").semester(1).sessionYear(2097)
+                .courseId(9511L).finalScore("6 / 10").build(), "t@x");
+        evaluationService.saveFeedback(TeacherFeedbackRequest.builder().studentId("T995002").week("Week 5").semester(1).sessionYear(2097)
+                .courseId(9511L).feedbackText("A only").build(), "t@x");
+        var b = evaluationService.getStudentReport("T995002", "Week 5", null, 1, 2097, 9512L, null);
+        assertThat(b.getFinalScore()).isEqualTo("7 / 10");
+        assertThat(b.getFeedbackText()).isBlank();
+
+        // Older Semester 1 records without a subject still open when a subject is sent with the request.
+        stored("T995001", 1, null, "8 / 10");
+        assertThat(evaluationService.getStudentReport("T995001", "Week 5", null, 1, 2097, 9511L, null).getFinalScore()).isEqualTo("8 / 10");
+    }
+
+    @Test
+    @DisplayName("A teacher cannot write feedback for a Semester 1 subject of someone else, and early feedback stays with its report")
+    void semesterOneFeedbackBelongsToTheTeachersSubject() {
+        subjects(1);
+        var jt = jdbc.getJdbcTemplate();
+        jt.update("INSERT INTO users(id,email,name,role,auth_provider) VALUES (995900,'t995900@example.test','T','TEACHER','LOCAL')");
+        jt.update("INSERT INTO academic_lab_faculty(lab_id,faculty_id) VALUES (9522,995900)");
+        User teacher = User.builder().id(995900L).email("t995900@example.test").role(Role.TEACHER).enabled(true).build();
+        java.util.function.LongFunction<TeacherFeedbackRequest> to = course -> TeacherFeedbackRequest.builder().studentId("T995002")
+                .week("Week 5").semester(1).sessionYear(2097).courseId(course).reviewed(true).feedbackText("text " + course).build();
+        stored("T995002", 1, 9512L, "7 / 10");
+        evaluationService.saveFeedback(to.apply(9512), "other@x");
+
+        assertThatThrownBy(() -> evaluationService.saveFeedback(to.apply(9512), "t@x", teacher))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(evaluationService.getStudentReport("T995002", "Week 5", null, 1, 2097, 9512L, null).getFeedbackText()).isEqualTo("text 9512");
+
+        // Feedback first, marks without a subject later: both belong to one report.
+        evaluationService.saveFeedback(to.apply(9511), "t@x", teacher);
+        stored("T995002", 1, null, "8 / 10");
+        assertThat(evaluationService.getStudentReport("T995002", "Week 5", null, 1, 2097, 9511L, null).getFeedbackText()).isEqualTo("text 9511");
+    }
+
+    @Test
+    @DisplayName("Marks keep their scale, contradictions are refused, and saving unchanged marks is not an edit")
+    void marksKeepTheirScale() {
+        stored("T995009", 1, null, "15 / 20");
+        java.util.function.Function<String, ScoreUpdateRequest.ScoreUpdateRequestBuilder> to = mark -> ScoreUpdateRequest.builder()
+                .studentId("T995009").week("Week 5").semester(1).sessionYear(2097).finalScore(mark);
+        for (var bad : java.util.List.of(to.apply("12 / 10").numericScore(8.0), to.apply("8 / 5"), to.apply("12 / 10"),
+                to.apply("7 / 10").numericScore(9.0), to.apply("8 / ten"))) {
+            assertThatThrownBy(() -> evaluationService.updateScore(bad.build(), "t@x")).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(evaluationRepository.findByStudentId("T995009").get(0).getFinalScore()).isEqualTo("15 / 20");
+        evaluationService.updateScore(to.apply("16 / 20").numericScore(16.0).build(), "t@x");
+        assertThat(evaluationRepository.findByStudentId("T995009").get(0).getFinalScore()).isEqualTo("16 / 20");
+        assertThatThrownBy(() -> evaluationService.updateScore(to.apply("21 / 20").build(), "t@x")).isInstanceOf(IllegalArgumentException.class);
+
+        evaluationService.saveFeedback(TeacherFeedbackRequest.builder().studentId("T995009").week("Week 5").semester(1).sessionYear(2097)
+                .feedbackText("text only").build(), "t@x");
+        evaluationRepository.deleteAll();
+        evaluationRepository.flush();
+        stored("T995009", 1, null, "7.00 / 10");
+        evaluationService.saveFeedback(TeacherFeedbackRequest.builder().studentId("T995009").week("Week 5").semester(1).sessionYear(2097)
+                .feedbackText("same mark").finalScore("7 / 10").numericScore(7.0).build(), "t@x");
+        assertThat(evaluationRepository.findByStudentId("T995009").get(0).getScoreEditedAt()).isNull();
+        evaluationService.updateScore(to.apply("7.5 / 10").numericScore(7.5).build(), "t@x");
+        assertThat(evaluationRepository.findByStudentId("T995009").get(0).getScoreEditedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Every maximum is kept exactly, with decimals, zero and full marks, and is never exchanged for another")
+    void everyMaximumIsKept() {
+        for (String mark : java.util.List.of("7.5 / 10", "15.5 / 20", "23 / 25", "42.5 / 50", "87.5 / 100", "0 / 50", "25 / 25", "33.25 / 40")) {
+            evaluationRepository.deleteAll();
+            evaluationRepository.flush();
+            String max = mark.split(" / ")[1];
+            stored("T995010", 1, null, "1 / " + max);
+            java.util.function.Function<String, ScoreUpdateRequest> to = text -> ScoreUpdateRequest.builder().studentId("T995010")
+                    .week("Week 5").semester(1).sessionYear(2097).finalScore(text).numericScore(Double.valueOf(text.split(" / ")[0])).build();
+            evaluationService.updateScore(to.apply(mark), "t@x");
+            assertThat(evaluationService.getStudentReport("T995010", "Week 5", null, 1, 2097, null, null).getFinalScore()).isEqualTo(mark);
+            String otherMax = max.equals("10") ? "20" : "10";
+            for (String wrong : java.util.List.of("-1 / " + max, (Double.parseDouble(max) + 0.5) + " / " + max, "1 / " + otherMax, "1 / 0")) {
+                assertThatThrownBy(() -> evaluationService.updateScore(to.apply(wrong), "t@x")).as(wrong).isInstanceOf(IllegalArgumentException.class);
+            }
+            assertThat(evaluationRepository.findByStudentId("T995010").get(0).getFinalScore()).isEqualTo(mark);
+        }
+    }
+
+    @Test
+    @DisplayName("Section marks keep their maximum, and two models with different scales are reported instead of overwritten")
+    void sectionsAndModelsKeepTheirScale() {
+        stored("T995011", 1, null, "8 / 10");
+        var eval = evaluationRepository.findByStudentId("T995011").get(0);
+        eval.setLogicScore("6 / 8");
+        evaluationRepository.saveAndFlush(eval);
+        java.util.function.Function<String, ScoreUpdateRequest> logic = text -> ScoreUpdateRequest.builder().studentId("T995011")
+                .week("Week 5").semester(1).sessionYear(2097).finalScore("8.5 / 10").logicScore(text).build();
+        for (String wrong : java.util.List.of("9 / 8", "-1 / 8", "2 / 2", "many", "3")) {
+            assertThatThrownBy(() -> evaluationService.updateScore(logic.apply(wrong), "t@x")).as(wrong).isInstanceOf(IllegalArgumentException.class);
+        }
+        evaluationService.updateScore(logic.apply("6.5 / 8"), "t@x");
+        assertThat(evaluationRepository.findByStudentId("T995011").get(0).getLogicScore()).isEqualTo("6.5 / 8");
+        assertThat(evaluationRepository.findByStudentId("T995011").get(0).getObjectiveScore()).isEqualTo(eval.getObjectiveScore());
+
+        evaluationRepository.saveAndFlush(StudentEvaluation.builder().studentId("T995011").week("Week 5").weekNumber(5).semester(1)
+                .sessionYear(2097).provider("ollama").finalScore("15 / 20").build());
+        assertThatThrownBy(() -> evaluationService.updateScore(logic.apply("7 / 8"), "t@x")).hasMessageContaining("different maximum marks (10 and 20)");
+        assertThat(evaluationRepository.findByStudentId("T995011")).extracting(StudentEvaluation::getFinalScore)
+                .containsExactlyInAnyOrder("8.5 / 10", "15 / 20");
+    }
+
+    @Test
+    @DisplayName("Without a chosen year, Semester 2 work never lands in a term that has not begun")
+    void defaultSessionHasBegun() {
+        assertThat(AcademicScope.latestSessionYear(2, java.time.LocalDate.of(2026, 7, 1))).isEqualTo(2025);
+        assertThat(AcademicScope.latestSessionYear(1, java.time.LocalDate.of(2026, 7, 1))).isEqualTo(2026);
+        assertThat(AcademicScope.latestSessionYear(2, java.time.LocalDate.of(2026, 12, 1))).isEqualTo(2026);
+        assertThat(AcademicScope.latestSessionYear(1, java.time.LocalDate.of(2027, 3, 1))).isEqualTo(2026);
     }
 }

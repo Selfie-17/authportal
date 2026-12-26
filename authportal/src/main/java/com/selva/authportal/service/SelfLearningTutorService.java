@@ -1,5 +1,7 @@
 package com.selva.authportal.service;
 
+import com.selva.authportal.exception.TooManyRequestsException;
+import java.util.concurrent.Semaphore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -27,19 +29,29 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class SelfLearningTutorService {
 
+    private static final int MAX_TEXT = 2000;
+    private static final int MAX_HISTORY = 6;
+    private static final int MAX_ANSWER_TOKENS = 2048;
+
     private final ObjectMapper objectMapper;
+    private final TutorUsage usage;
+    /** Each answer holds a server thread, so only a few run together. */
+    private final Semaphore running = new Semaphore(10);
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
 
     @Value("${app.tutor.gemini-api-key:}")
-    private String geminiApiKey;
+    private String geminiApiKey = "";
+
+    @Value("${app.tutor.gemini-url:https://generativelanguage.googleapis.com}")
+    private String geminiUrl;
 
     @Value("${app.tutor.gemini-model:gemini-2.0-flash}")
     private String geminiModel;
 
     @Value("${app.tutor.ollama-url:}")
-    private String ollamaUrl;
+    private String ollamaUrl = "";
 
     @Value("${app.tutor.ollama-model:llama3.2}")
     private String ollamaModel;
@@ -58,39 +70,73 @@ public class SelfLearningTutorService {
 
     public record TutorResponse(boolean configured, String provider, String reply) {}
 
-    public TutorResponse ask(TutorRequest req) {
+    public TutorResponse ask(Long userId, TutorRequest req) {
         String lang = "te".equalsIgnoreCase(req.language()) ? "te" : "en";
         String question = req.question() == null ? "" : req.question().strip();
         if (question.isEmpty()) {
             throw new IllegalArgumentException("Question cannot be empty.");
         }
+        if (question.length() > MAX_TEXT) {
+            throw new IllegalArgumentException("Please shorten your question to " + MAX_TEXT + " characters.");
+        }
+        boolean configured = !geminiApiKey.isBlank() || !ollamaUrl.isBlank();
+        if (!configured) {
+            return new TutorResponse(false, "none", "te".equals(lang)
+                    ? "AI Tutor ప్రస్తుతం ఆఫ్‌లైన్‌లో ఉంది. మీ ప్రశ్నను నోట్‌బుక్‌లో రాసుకుని క్లాస్‌లో అడగండి."
+                    : "The AI Tutor is not configured on the server yet. Note your question in your notebook and bring it to class.");
+        }
+        usage.take(userId);
+        if (!running.tryAcquire()) {
+            throw new TooManyRequestsException("The AI Tutor is helping many students right now. Please try again in a moment.", 15);
+        }
+        try {
+            return answer(req, lang, question);
+        } finally {
+            running.release();
+        }
+    }
+
+    private TutorResponse answer(TutorRequest req, String lang, String question) {
+        List<ChatMessage> history = recent(req.history());
 
         String systemPrompt = buildSystemPrompt(req, lang);
 
-        if (geminiApiKey != null && !geminiApiKey.isBlank()) {
-            String reply = callGemini(systemPrompt, req.history(), question);
+        if (!geminiApiKey.isBlank()) {
+            String reply = callGemini(systemPrompt, history, question);
             if (reply != null) {
                 return new TutorResponse(true, "gemini", reply);
             }
         }
 
-        if (ollamaUrl != null && !ollamaUrl.isBlank()) {
-            String reply = callOllama(systemPrompt, req.history(), question);
+        if (!ollamaUrl.isBlank()) {
+            String reply = callOllama(systemPrompt, history, question);
             if (reply != null) {
                 return new TutorResponse(true, "ollama", reply);
             }
         }
 
-        String offlineMsg = "te".equals(lang)
-                ? "AI Tutor ప్రస్తుతం ఆఫ్‌లైన్‌లో ఉంది. మీ ప్రశ్నను నోట్‌బుక్‌లో రాసుకుని క్లాస్‌లో అడగండి."
-                : "The AI Tutor is not configured on the server yet. Note your question in your notebook and bring it to class.";
-        return new TutorResponse(false, "none", offlineMsg);
+        return new TutorResponse(true, "none", "te".equals(lang)
+                ? "ప్రస్తుతం సమాధానం రాలేదు. కాసేపటి తర్వాత మళ్ళీ ప్రయత్నించండి."
+                : "The AI Tutor could not answer right now. Please try again in a little while.");
+    }
+
+    /** Only the last few messages are sent, each shortened. */
+    private static List<ChatMessage> recent(List<ChatMessage> history) {
+        if (history == null) return List.of();
+        List<ChatMessage> usable = history.stream()
+                .filter(m -> m != null && m.content() != null && !m.content().isBlank()).toList();
+        return usable.subList(Math.max(0, usable.size() - MAX_HISTORY), usable.size()).stream()
+                .map(m -> new ChatMessage(m.role(), shorten(m.content().strip(), MAX_TEXT))).toList();
+    }
+
+    private static String shorten(String text, int max) {
+        return text == null ? "" : text.length() > max ? text.substring(0, max) : text;
     }
 
     private String buildSystemPrompt(TutorRequest req, String lang) {
-        String course = req.courseName() != null ? req.courseName() : "Programming";
-        String progLang = req.courseLang() != null ? req.courseLang() : "C";
-        String topic = req.topicTitle() != null ? req.topicTitle() : "";
+        String course = req.courseName() != null ? shorten(req.courseName(), 200) : "Programming";
+        String progLang = req.courseLang() != null ? shorten(req.courseLang(), 50) : "C";
+        String topic = shorten(req.topicTitle(), 200);
         String part = req.currentPart() != null ? req.currentPart() : "";
         if (part.length() > 6000) {
             part = part.substring(0, 6000);
@@ -121,15 +167,16 @@ public class SelfLearningTutorService {
             prompt.append("Student: ").append(question).append("\nTutor:");
 
             Map<String, Object> body = Map.of(
-                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt.toString()))))
+                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt.toString())))),
+                    "generationConfig", Map.of("maxOutputTokens", MAX_ANSWER_TOKENS)
             );
-            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
-                    + geminiModel + ":generateContent?key=" + geminiApiKey.trim();
+            String endpoint = geminiUrl + "/v1beta/models/" + geminiModel + ":generateContent";
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))
                     .timeout(Duration.ofSeconds(25))
                     .header("Content-Type", "application/json")
+                    .header("x-goog-api-key", geminiApiKey.trim())
                     .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                     .build();
 
@@ -144,7 +191,7 @@ public class SelfLearningTutorService {
                 log.warn("Gemini tutor returned status {}", response.statusCode());
             }
         } catch (Exception e) {
-            log.warn("Gemini tutor call failed: {}", e.getMessage());
+            log.warn("Gemini tutor call failed: {}", e.getClass().getSimpleName());
         }
         return null;
     }
@@ -166,6 +213,7 @@ public class SelfLearningTutorService {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("model", ollamaModel);
             body.put("stream", false);
+            body.put("options", Map.of("num_predict", MAX_ANSWER_TOKENS));
             body.put("messages", messages);
 
             String base = ollamaUrl.trim().replaceAll("/+$", "");
@@ -187,7 +235,7 @@ public class SelfLearningTutorService {
                 log.warn("Ollama tutor returned status {}", response.statusCode());
             }
         } catch (Exception e) {
-            log.warn("Ollama tutor call failed: {}", e.getMessage());
+            log.warn("Ollama tutor call failed: {}", e.getClass().getSimpleName());
         }
         return null;
     }

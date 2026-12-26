@@ -12,6 +12,8 @@ import {
   sessionLabel,
   useAcademicResource,
 } from '../components/academics/AcademicUI';
+import { WeekRulesEditor } from '../components/academics/WeekRules';
+import { rulesInput, rulesOf } from '../utils/weekRules';
 import '../styles/academics.css';
 
 const MATERIAL_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.c,.h,.cpp,.java,.py,.js,.html,.css,.txt,.md,.zip';
@@ -244,6 +246,7 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
   const replaceInputRef = useRef(null);
 
   const [title, setTitle] = useState(week.title || '');
+  const [rules, setRules] = useState(() => rulesOf(week));
   const [resources, setResources] = useState(initialResources || []);
   const [replacingId, setReplacingId] = useState(null);
   const [openMenuId, setOpenMenuId] = useState(null);
@@ -258,6 +261,8 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
     setResources(initialResources || []);
     setOpenMenuId(null);
   }, [week.id, week.title, week.version, initialResources]);
+
+  useEffect(() => { setRules(rulesOf(week)); }, [week.id, week.version]);
 
   useEffect(() => {
     if (openMenuId == null) return undefined;
@@ -327,10 +332,9 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
     setError('');
     setNotice('');
     try {
-      await academicData(`${ACADEMIC_API}/faculty/resources/${targetId}`, { method: 'DELETE' });
       const form = new FormData();
-      form.append('files', nextFile);
-      const updated = await sendAcademic(`${ACADEMIC_API}/faculty/weeks/${week.id}/resources`, form, 'POST');
+      form.append('file', nextFile);
+      const updated = await sendAcademic(`${ACADEMIC_API}/faculty/resources/${targetId}/replace`, form, 'POST');
       setResources(Array.isArray(updated) ? updated : []);
       setNotice(`Replaced material with ${nextFile.name}.`);
     } catch (failure) {
@@ -349,10 +353,10 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
     try {
       await sendAcademic(
         `${ACADEMIC_API}/faculty/labs/${lab.id}/weeks/${week.id}`,
-        { title, version: week.version },
+        { title, version: week.version, rules: rulesInput(rules, week) },
         'PATCH',
       );
-      setNotice('Draft saved.');
+      setNotice(isPublished ? 'Changes saved.' : 'Draft saved.');
       onReload();
     } catch (failure) {
       setError(failure.message);
@@ -378,7 +382,7 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
     try {
       await sendAcademic(
         `${ACADEMIC_API}/faculty/labs/${lab.id}/weeks/${week.id}/publish`,
-        { title: trimmed, version: week.version },
+        { title: trimmed, version: week.version, rules: rulesInput(rules, week) },
         'PUT',
       );
       setNotice(isPublished ? 'Changes published.' : 'Week published and now visible to students.');
@@ -600,6 +604,8 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
                 </p>
               )}
             </div>
+
+            <WeekRulesEditor rules={rules} onChange={setRules} disabled={busy} />
 
             {/* 4. Bottom Actions */}
             <div className="teacher-editor-footer-stacked">

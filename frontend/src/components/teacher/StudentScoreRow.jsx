@@ -1,6 +1,6 @@
 import React from 'react';
 import WeekScoreCell from './WeekScoreCell';
-import ExpandedWeekReport from './ExpandedWeekReport';
+import ExpandedWeekReport, { LabMarkReport } from './ExpandedWeekReport';
 import ProfileAvatar from '../ProfileAvatar';
 import { deriveEngineering, deriveSection } from '../../utils/studentDataHelper';
 
@@ -32,6 +32,8 @@ function StudentScoreRow({
 }) {
   const studentId = (row.studentId || '').toUpperCase();
   const evaluations = row.evaluations || {};
+  const moreEvaluations = row.moreEvaluations || {};
+  const labMarks = row.labMarks || {};
 
   // 1. Primary: Student ID
   // 2. Secondary: Clean Student Name (strip duplicated studentId prefix if present)
@@ -53,7 +55,7 @@ function StudentScoreRow({
 
   // List of all evaluated week keys for this student
   const evaluatedWeeks = Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`).filter(
-    (w) => !!evaluations[w]
+    (w) => !!evaluations[w] || !!labMarks[w]
   );
 
   const isAnyExpanded = !!expandedWeek;
@@ -76,7 +78,8 @@ function StudentScoreRow({
     onToggleWeek(studentId, targetWeek);
   }, [onToggleWeek, studentId]);
 
-  const activeEvaluation = expandedWeek ? evaluations[expandedWeek] : null;
+  const activeEvaluations = expandedWeek ? [evaluations[expandedWeek], ...(moreEvaluations[expandedWeek] || [])].filter(Boolean) : [];
+  const activeLabs = (expandedWeek && labMarks[expandedWeek]) || [];
 
   return (
     <>
@@ -110,6 +113,8 @@ function StudentScoreRow({
               key={weekName}
               weekName={weekName}
               evaluation={ev}
+              more={moreEvaluations[weekName]}
+              labs={labMarks[weekName]}
               isActive={isActive}
               onToggleWeek={handleToggleCell}
               providerFilter={providerFilter}
@@ -147,16 +152,20 @@ function StudentScoreRow({
       </tr>
 
       {/* Inline Expanded Detail Row */}
-      {isAnyExpanded && activeEvaluation && (
+      {isAnyExpanded && activeEvaluations.length + activeLabs.length > 0 && (
         <tr className="expanded-detail-tr">
           <td colSpan={15} className="expanded-detail-td">
-            <ExpandedWeekReport
-              studentId={studentId}
-              weekName={expandedWeek}
-              evaluation={activeEvaluation}
-              onViewReport={onViewReport}
-              onDeleteReport={onDeleteReport}
-            />
+            {activeEvaluations.map((evaluation) => (
+              <ExpandedWeekReport
+                key={evaluation.courseId ?? 'none'}
+                studentId={studentId}
+                weekName={expandedWeek}
+                evaluation={evaluation}
+                onViewReport={onViewReport}
+                onDeleteReport={onDeleteReport}
+              />
+            ))}
+            {activeLabs.map((mark) => <LabMarkReport key={mark.handinId} mark={mark} />)}
           </td>
         </tr>
       )}

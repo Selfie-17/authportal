@@ -28,8 +28,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class AcademicWorkControllerTest {
     private final AcademicWorkService service = mock(AcademicWorkService.class);
+    private final com.selva.authportal.service.AiDraftReviewService drafts = mock(com.selva.authportal.service.AiDraftReviewService.class);
     private final JwtService jwt = new JwtService("academic-test-key-that-is-more-than-32-characters", 60_000);
-    private final AcademicWorkController controller = new AcademicWorkController(service, mock(StorageService.class), jwt);
+    private final AcademicWorkController controller = new AcademicWorkController(service, mock(com.selva.authportal.service.OfficialMarks.class),
+            drafts, mock(StorageService.class), jwt);
     private final User student = User.builder().id(1L).email("n240001@rguktn.ac.in").role(Role.STUDENT)
             .authProvider(AuthProvider.LOCAL).build();
 
@@ -61,6 +63,24 @@ class AcademicWorkControllerTest {
     }
 
     @Test
+    void aDraftIsRejectedWithoutMarksOrConfirmation() throws Exception {
+        var principal = new CustomUserDetails(student);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        try {
+            MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler())
+                .setCustomArgumentResolvers(new org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver()).build()
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/academics/faculty/weeks/7/ai-drafts/N240001")
+                        .header("Authorization", "Bearer " + jwt.generateToken(student, true)).contentType("application/json")
+                        .content("{\"jobId\":\"j\",\"decision\":\"REJECTED\",\"note\":\"Page 2\"}"))
+                .andExpect(status().isNoContent());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        verify(drafts).decide(any(), eq(7L), eq("N240001"), argThat(d -> "REJECTED".equals(d.decision()) && "Page 2".equals(d.note())));
+    }
+
+    @Test
     void returnsHistoryForValidNumericWeekId() {
         when(service.history(student, 42L, null)).thenReturn(List.of());
         List<java.util.Map<String, Object>> result = controller.history(
@@ -76,7 +96,8 @@ class AcademicWorkControllerTest {
     @Test
     void downloadsAllWeekMaterialsAsZipWithOriginalFilenames() throws Exception {
         StorageService storage = mock(StorageService.class);
-        AcademicWorkController zipController = new AcademicWorkController(service, storage, jwt);
+        AcademicWorkController zipController = new AcademicWorkController(service, mock(com.selva.authportal.service.OfficialMarks.class),
+            mock(com.selva.authportal.service.AiDraftReviewService.class), storage, jwt);
         when(service.resourceZip(student, 10L)).thenReturn(List.of(
                 new AcademicWorkService.Download("key-1", "README.md"),
                 new AcademicWorkService.Download("key-2", "Week_1_OOPS_Lab_Manual.pdf")

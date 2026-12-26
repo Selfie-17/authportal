@@ -183,9 +183,12 @@ class SubmissionControllerTest {
 
         when(submissionService.loadFileForDownload(any(), eq(10L), eq(101L))).thenReturn(downloadable);
 
-        mockMvc.perform(get("/api/submissions/10/files/101"))
+        // The body is written on another thread, so the test waits for it before reading the content.
+        var started = mockMvc.perform(get("/api/submissions/10/files/101"))
+                .andExpect(request().asyncStarted()).andReturn();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(started))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", "attachment; filename=\"program.c\""))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"program.c\"; filename*=UTF-8''program.c"))
                 .andExpect(content().string("int main() {}"));
     }
 
@@ -200,7 +203,7 @@ class SubmissionControllerTest {
                 .section(2)
                 .build();
 
-        when(submissionService.filterSubmissionsForTeacher(1, YearLevel.E1, 2, "N210001"))
+        when(submissionService.filterSubmissionsForTeacher(eq(1), eq(YearLevel.E1), eq(2), eq("N210001"), any(), any()))
                 .thenReturn(List.of(response));
 
         mockMvc.perform(get("/api/submissions/teacher")
@@ -216,13 +219,16 @@ class SubmissionControllerTest {
     @Test
     @DisplayName("Should stream ZIP archive for teacher batch download")
     void shouldStreamZipArchive() throws Exception {
-        when(submissionService.getSubmissionsForZip(1, YearLevel.E1, 2)).thenReturn(List.of());
+        when(submissionService.getSubmissionsForZip(eq(1), eq(YearLevel.E1), eq(2), eq(2), eq(2026), eq(7L), any())).thenReturn(List.of());
         when(zipArchiveService.getArchiveFilename(1, 2)).thenReturn("week-1-sec-2.zip");
 
         mockMvc.perform(get("/api/submissions/teacher/download-zip")
                         .param("week", "1")
                         .param("year", "E1")
-                        .param("section", "2"))
+                        .param("section", "2")
+                        .param("semester", "2")
+                        .param("sessionYear", "2026")
+                        .param("courseId", "7"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"week-1-sec-2.zip\""))
                 .andExpect(header().string("Content-Type", "application/zip"))

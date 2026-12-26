@@ -63,21 +63,33 @@ export default function AdminCodingAnalyticsPage() {
   const [diffFile, setDiffFile] = useState('');
   const [playing, setPlaying] = useState(false);
 
-  const loadOverview = async () => {
+  // Paging and refreshing keep the filters that were applied, not those still being typed.
+  const appliedRef = React.useRef(filters);
+
+  const loadRef = React.useRef(0);
+
+  const loadOverview = async (page = 1) => {
+    const load = ++loadRef.current; // a slower answer to an earlier choice is ignored
     setLoading(true);
     setError('');
     try {
       const [data, status] = await Promise.all([
-        adminCodingAnalyticsService.getOverview(filters),
+        adminCodingAnalyticsService.getOverview({ ...appliedRef.current, page: page - 1, size: SESSION_PAGE_SIZE }),
         adminCodingAnalyticsService.getStatus(),
       ]);
+      if (load !== loadRef.current) return;
+      const lastPage = Math.max(1, Math.ceil((data?.totalSessions || 0) / SESSION_PAGE_SIZE));
+      if (page > lastPage) {
+        await loadOverview(lastPage);
+        return;
+      }
       setOverview(data);
-      setSessionPage(1);
+      setSessionPage(page);
       setTrackingEnabled(Boolean(status?.enabled ?? data?.trackingEnabled));
     } catch (err) {
-      setError(err.message || 'Failed to load coding analytics.');
+      if (load === loadRef.current) setError(err.message || 'Failed to load coding analytics.');
     } finally {
-      setLoading(false);
+      if (load === loadRef.current) setLoading(false);
     }
   };
 
@@ -152,7 +164,7 @@ export default function AdminCodingAnalyticsPage() {
         const firstPath = a?.activeFile || a?.files?.[0]?.path || '';
         setDiffFile((prev) => (a?.files?.some((f) => f.path === prev) ? prev : firstPath));
       })
-      .catch(() => {});
+      .catch((err) => { if (!cancelled) setError(err.message || 'The code snapshot could not be loaded.'); });
 
     return () => {
       cancelled = true;
@@ -238,7 +250,7 @@ export default function AdminCodingAnalyticsPage() {
                   ? 'Disable Tracking'
                   : 'Enable Tracking'}
             </button>
-            <button type="button" className="ide-btn" onClick={loadOverview}>
+            <button type="button" className="ide-btn" onClick={() => loadOverview(sessionPage)}>
               Refresh
             </button>
           </div>
@@ -320,7 +332,7 @@ export default function AdminCodingAnalyticsPage() {
 
         {/* Filters */}
         <section className="portal-card" style={{ marginBottom: 18, padding: 16 }}>
-          <form className="session-filters" onSubmit={(event) => { event.preventDefault(); loadOverview(); }}>
+          <form className="session-filters" onSubmit={(event) => { event.preventDefault(); appliedRef.current = filters; loadOverview(); }}>
             <div>
               <label htmlFor="session-studentId">ID or email</label>
               <input
@@ -392,7 +404,7 @@ export default function AdminCodingAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {overview.sessions.slice((sessionPage - 1) * SESSION_PAGE_SIZE, sessionPage * SESSION_PAGE_SIZE).map((s) => (
+                  {overview.sessions.map((s) => (
                     <tr key={s.sessionId}>
                       <td>
                         <strong>{s.userName}</strong>
@@ -417,10 +429,10 @@ export default function AdminCodingAnalyticsPage() {
                   ))}
                 </tbody>
               </table>
-              {overview.sessions.length > SESSION_PAGE_SIZE && (
-                <Pagination currentPage={sessionPage} totalItems={overview.sessions.length}
+              {overview.totalSessions > SESSION_PAGE_SIZE && (
+                <Pagination currentPage={sessionPage} totalItems={overview.totalSessions}
                   itemsPerPage={SESSION_PAGE_SIZE} onPageChange={(next) => {
-                    setSessionPage(next);
+                    loadOverview(next);
                     sessionsRef.current?.scrollIntoView({ block: 'start' });
                   }} />
               )}

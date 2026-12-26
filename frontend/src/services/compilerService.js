@@ -5,9 +5,9 @@ import { authService } from './authService';
  * Client service for compiling and executing C and Java workspaces.
  */
 export const compilerService = {
-  async run({ language, entryFile, files, stdin, signal }) {
+  async run({ language, entryFile, files, stdin, signal, codingSession }) {
     const token = authService.getAuthToken();
-    const res = await fetch(`${API_BASE_URL}/api/compiler/run`, {
+    const res = await fetch(`${API_BASE_URL}/api/compiler/run${codingSession ? `?session=${encodeURIComponent(codingSession)}` : ''}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

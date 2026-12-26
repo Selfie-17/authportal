@@ -21,7 +21,6 @@ public class ZipReportsSendRequest {
     private String section;
     private String facultyMessage;
     private String targetOverrideEmail;
-    private String sourceFilePath;
     @Builder.Default
     private List<String> selectedStudentIds = new ArrayList<>();
 }

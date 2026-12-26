@@ -11,14 +11,14 @@ import java.util.List;
  * Resolves the target frontend origin for OAuth2 redirects from the configured
  * allowed-origins list, matching the incoming request origin when possible.
  */
-final class OAuth2FrontendUrlResolver {
+public final class OAuth2FrontendUrlResolver {
 
     private static final String DEFAULT_ORIGIN = "http://localhost:5173";
 
     private OAuth2FrontendUrlResolver() {
     }
 
-    static List<String> parseOrigins(String configuredOrigins) {
+    public static List<String> parseOrigins(String configuredOrigins) {
         if (configuredOrigins == null || configuredOrigins.isBlank()) {
             return List.of(DEFAULT_ORIGIN);
         }

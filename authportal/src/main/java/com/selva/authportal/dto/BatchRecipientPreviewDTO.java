@@ -16,9 +16,14 @@ public class BatchRecipientPreviewDTO {
     private String section;
     private String year;
     private String branch;
+    private Long courseId;
+    private String subject;
+    private boolean conflict;
+    private Integer semester;
+    private Integer sessionYear;
     private boolean hasReport;
     private boolean hasEmail;
     private boolean alreadySent;
-    private String status; // "Ready", "Missing Report", "Missing Email", "Already Sent"
+    private String status; // "Ready", "Missing Report", "Missing Email", "Conflicting Marks", "Already Sent"
     private boolean eligible;
 }

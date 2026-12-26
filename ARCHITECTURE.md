@@ -102,7 +102,7 @@ The backend runs with a bounded HikariCP pool (default `5` in production config 
 [Admin] Assigns course + section + teacher(s)
    └─► AcademicAdminService auto-seeds Weeks 1..12 (Draft, published_ms = NULL)
          └─► [Teacher] /teacher/labs -> /teacher/labs/:labId -> /teacher/labs/:labId/weeks/:weekId
-                ├─► + Create Week adds sequential Draft weeks (Week 13+)
+                ├─► + Create Week adds the next Draft week (at most 12)
                 ├─► Edits Title + Uploads Lab Material (.pdf, .doc, .docx, .ppt, .pptx, code, .zip)
                 ├─► Publish -> validates non-blank title + >=1 resource + enrolled section
                 │              sets published_ms and populates academic_work_audience
@@ -158,7 +158,7 @@ Managed automatically on startup via `classpath:db/migration`:
 ## 5. Frontend SPA Architecture (`frontend/`)
 
 - **Router & Guards (`App.jsx`)**: Uses `React.lazy()` + `Suspense` route-level code splitting wrapped in `ProtectedRoute` checking JWT validity and `allowedRoles`:
-  - Public: `/login`, `/register`, `/oauth2/callback`, `/oauth/gmail-callback`
+  - Public: `/login`, `/oauth2/callback`, `/oauth/gmail-callback`
   - Shared Authenticated: `/profile`, `/compiler`
   - Student: `/student/labs`, `/student/labs/:labId`, `/student/labs/:labId/weeks/:weekId`, `/cse-career-compass`
   - Teacher: `/teacher`, `/teacher/labs`, `/teacher/labs/:labId`, `/teacher/labs/:labId/weeks/:weekId`, `/teacher/feedback`, `/email-reports`, `/email-tests`

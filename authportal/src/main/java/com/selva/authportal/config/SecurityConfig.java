@@ -73,8 +73,11 @@ public class SecurityConfig {
                             .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
                             .requestMatchers(
                                     "/health",
+                                    "/health/ready",
                                     "/api/auth/register",
                                     "/api/auth/login",
+                                    "/api/auth/password/forgot",
+                                    "/api/auth/password/reset",
                                     "/api/auth/oauth2/exchange",
                                     "/oauth2/**",
                                     "/login/oauth2/**",
@@ -93,12 +96,8 @@ public class SecurityConfig {
                     registry
                             .requestMatchers("/api/analysis-worker/**").access((authn, ctx) -> worker.authorize(ctx))
                             .requestMatchers("/api/academics/ai-evaluations", "/api/academics/ai-evaluations/**").hasRole("ADMIN")
-                            .requestMatchers("/api/test/student").hasRole("STUDENT")
-                            .requestMatchers("/api/test/teacher").hasRole("TEACHER")
-                            .requestMatchers("/api/test/admin").hasRole("ADMIN")
                             .requestMatchers("/api/admin/**").hasRole("ADMIN")
                             .requestMatchers("/api/career-compass/admin/**").hasRole("ADMIN")
-                            .requestMatchers("/api/test/authenticated").authenticated()
                             .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
                             .anyRequest().authenticated();
                 })
@@ -132,7 +131,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin"));
-        configuration.setExposedHeaders(List.of("Authorization", "Content-Disposition"));
+        configuration.setExposedHeaders(List.of("Authorization", "Content-Disposition", "X-Request-Id", "Retry-After"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

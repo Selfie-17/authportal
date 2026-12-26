@@ -59,11 +59,8 @@ class TeacherEvaluationControllerTest {
                                           ModelAndViewContainer mavContainer,
                                           NativeWebRequest webRequest,
                                           WebDataBinderFactory binderFactory) {
-                return org.springframework.security.core.userdetails.User
-                        .withUsername("teacher@rguktn.ac.in")
-                        .password("password")
-                        .roles("TEACHER")
-                        .build();
+                return new com.selva.authportal.security.CustomUserDetails(com.selva.authportal.model.User.builder()
+                        .id(1L).email("teacher@rguktn.ac.in").role(com.selva.authportal.model.Role.TEACHER).enabled(true).build());
             }
         };
 
@@ -80,7 +77,7 @@ class TeacherEvaluationControllerTest {
                 "file", "eval.json", "application/json", "{}".getBytes()
         );
 
-        when(evaluationService.processJsonUpload(any(), any())).thenReturn(
+        when(evaluationService.processJsonUpload(any(), any(), any(), any(), any())).thenReturn(
                 EvaluationUploadResponse.builder()
                         .success(true)
                         .processedCount(5)
@@ -117,7 +114,7 @@ class TeacherEvaluationControllerTest {
                 .totalStudents(1)
                 .build();
 
-        when(evaluationService.getEvaluationGrid()).thenReturn(grid);
+        when(evaluationService.getEvaluationGrid(any(), any(), any(), any())).thenReturn(grid);
 
         mockMvc.perform(get("/api/teacher/evaluations/grid"))
                 .andExpect(status().isOk())
@@ -141,7 +138,7 @@ class TeacherEvaluationControllerTest {
                 .feedbackText("Well done")
                 .build();
 
-        when(evaluationService.getStudentReport(eq("N210921"), eq("Week 1"), any())).thenReturn(report);
+        when(evaluationService.getStudentReport(eq("N210921"), eq("Week 1"), any(), any(), any(), any(), any())).thenReturn(report);
 
         mockMvc.perform(get("/api/teacher/evaluations/report")
                         .param("studentId", "N210921")
@@ -163,7 +160,7 @@ class TeacherEvaluationControllerTest {
                 .feedbackText("Excellent clarity.")
                 .build();
 
-        when(evaluationService.saveFeedback(any(TeacherFeedbackRequest.class), eq("teacher@rguktn.ac.in")))
+        when(evaluationService.saveFeedback(any(TeacherFeedbackRequest.class), eq("teacher@rguktn.ac.in"), any()))
                 .thenReturn(TeacherFeedbackResponse.builder()
                         .studentId("N210921")
                         .week("Week 1")
@@ -192,7 +189,7 @@ class TeacherEvaluationControllerTest {
                 .numericScore(8.5)
                 .build();
 
-        when(evaluationService.updateScore(any(ScoreUpdateRequest.class), eq("teacher@rguktn.ac.in")))
+        when(evaluationService.updateScore(any(ScoreUpdateRequest.class), eq("teacher@rguktn.ac.in"), any()))
                 .thenReturn(SingleStudentReportResponse.builder()
                         .studentId("N210921")
                         .week("Week 1")
@@ -216,13 +213,13 @@ class TeacherEvaluationControllerTest {
         com.selva.authportal.service.SubmissionService.DownloadableFile downloadable =
                 new com.selva.authportal.service.SubmissionService.DownloadableFile(dummyResource, "observation_report.pdf", "application/pdf");
 
-        when(evaluationService.loadStudentPdf(eq("N241003"), eq("Week 4"))).thenReturn(downloadable);
+        when(evaluationService.loadStudentPdf(eq("N241003"), eq("Week 4"), any(), any(), any(), any())).thenReturn(downloadable);
 
         org.springframework.test.web.servlet.MvcResult mvcResult = mockMvc.perform(get("/api/teacher/evaluations/pdf")
                         .param("studentId", "N241003")
                         .param("week", "Week 4"))
                 .andExpect(status().isOk())
-                .andExpect(header().string(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"observation_report.pdf\""))
+                .andExpect(header().string(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"observation_report.pdf\"; filename*=UTF-8''observation_report.pdf"))
                 .andExpect(header().string(org.springframework.http.HttpHeaders.CONTENT_TYPE, "application/pdf"))
                 .andReturn();
 

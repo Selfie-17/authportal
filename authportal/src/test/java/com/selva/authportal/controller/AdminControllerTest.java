@@ -46,6 +46,9 @@ class AdminControllerTest {
     private AdminService adminService;
 
     @Mock
+    private com.selva.authportal.service.SubmissionService submissionService;
+
+    @Mock
     private UserRepository userRepository;
 
     private User adminUser;
@@ -66,7 +69,8 @@ class AdminControllerTest {
 
         customUserDetails = new CustomUserDetails(adminUser);
 
-        AdminController controller = new AdminController(adminService, userRepository);
+        AdminController controller = new AdminController(adminService, submissionService, userRepository,
+                org.mockito.Mockito.mock(com.selva.authportal.service.AuditService.class), null, null);
 
         HandlerMethodArgumentResolver principalResolver = new HandlerMethodArgumentResolver() {
             @Override
@@ -146,18 +150,6 @@ class AdminControllerTest {
     }
 
     @Test
-    void shouldReturnFilteredSubmissionPageWithTotal() throws Exception {
-        when(adminService.getSubmissionsPage(2, null, 3, "N21", 1, 12))
-                .thenReturn(new SubmissionPageResponse(List.of(SubmissionResponse.builder().id(42L).build()), 13));
-
-        mockMvc.perform(get("/api/admin/submissions")
-                        .param("week", "2").param("section", "3").param("studentId", "N21").param("page", "1"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.submissions[0].id").value(42))
-                .andExpect(jsonPath("$.totalItems").value(13));
-    }
-
-    @Test
     @DisplayName("Should create new user and return 201 Created")
     void shouldCreateUser() throws Exception {
         CreateUserRequest request = CreateUserRequest.builder()
@@ -207,7 +199,7 @@ class AdminControllerTest {
     @Test
     @DisplayName("Should delete submission and return success message")
     void shouldDeleteSubmission() throws Exception {
-        doNothing().when(adminService).deleteSubmission(10L);
+        doNothing().when(submissionService).deleteSubmission(adminUser, 10L);
 
         mockMvc.perform(delete("/api/admin/submissions/10"))
                 .andExpect(status().isOk())

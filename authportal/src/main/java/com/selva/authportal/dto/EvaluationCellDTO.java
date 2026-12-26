@@ -22,6 +22,11 @@ public class EvaluationCellDTO {
     private String studentId;
     private String week;
     private Integer semester;
+    private Integer sessionYear;
+    private Long courseId;
+    private String subject;
+    /** A lab submission of this week has marks too, possibly for the same work. */
+    private boolean conflict;
     private String objectiveScore;
     private String problemUnderstandingScore;
     private String logicScore;

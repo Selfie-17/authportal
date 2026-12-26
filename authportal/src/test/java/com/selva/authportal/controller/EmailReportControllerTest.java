@@ -47,7 +47,7 @@ class EmailReportControllerTest {
 
     @Test
     void shouldReturnFilteredEmailHistoryPage() throws Exception {
-        when(emailBatchService.getEmailHistoryPage(1, 20, true, "student"))
+        when(emailBatchService.getEmailHistoryPage(1, 20, true, "student", USER.getUser()))
                 .thenReturn(new EmailHistoryPageResponse(List.of(EmailHistoryItemDTO.builder().id(42L).build()), 21));
 
         mockMvc.perform(get("/api/email/history").param("page", "1")
@@ -57,10 +57,11 @@ class EmailReportControllerTest {
                 .andExpect(jsonPath("$.totalItems").value(21));
     }
 
-    private MockMvc mockMvc;
+    private static final com.selva.authportal.security.CustomUserDetails USER = new com.selva.authportal.security.CustomUserDetails(
+            com.selva.authportal.model.User.builder().id(1L).email("teacher@rguktn.ac.in").enabled(true)
+                    .role(com.selva.authportal.model.Role.TEACHER).build());
 
-    @Mock
-    private EmailService emailService;
+    private MockMvc mockMvc;
 
     @Mock
     private ReportEmailService reportEmailService;
@@ -74,17 +75,14 @@ class EmailReportControllerTest {
     @Mock
     private com.selva.authportal.email.GmailRestApiService gmailRestApiService;
 
-    @Mock
-    private UserDetails userDetails;
-
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
         EmailReportController controller = new EmailReportController(
-                emailService,
                 reportEmailService,
                 emailBatchService,
+                org.mockito.Mockito.mock(com.selva.authportal.service.AutomaticEmails.class),
                 zipReportEmailService,
                 gmailRestApiService
         );
@@ -100,7 +98,7 @@ class EmailReportControllerTest {
                                           ModelAndViewContainer mavContainer,
                                           NativeWebRequest webRequest,
                                           WebDataBinderFactory binderFactory) {
-                return userDetails;
+                return USER;
             }
         };
 
@@ -144,23 +142,14 @@ class EmailReportControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/email/reports-zip/parse with JSON filePath succeeds")
-    void testParseZipReportsJson() throws Exception {
-        ZipReportsParseResponse mockResponse = ZipReportsParseResponse.builder()
-                .success(true)
-                .totalReports(2)
-                .detectedWeek("Week 4")
-                .reports(Collections.emptyList())
-                .build();
-
-        when(zipReportEmailService.parseZipReports(eq(null), eq("C:\\test\\sample.zip"))).thenReturn(mockResponse);
-
-        mockMvc.perform(post("/api/email/reports-zip/parse")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("filePath", "C:\\test\\sample.zip"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.totalReports").value(2));
+    @DisplayName("A path on the server is never accepted in place of an uploaded file")
+    void serverPathsAreRejected() throws Exception {
+        mockMvc.perform(post("/api/email/reports-zip/parse").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"filePath\":\"C:/secret.zip\"}")).andExpect(status().isUnsupportedMediaType());
+        mockMvc.perform(multipart("/api/email/reports-zip/parse").param("filePath", "C:/secret.zip")).andExpect(status().isBadRequest());
+        mockMvc.perform(multipart("/api/email/reports-zip/send").param("filePath", "C:/secret.zip").param("week", "1"))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(zipReportEmailService);
     }
 
     @Test
@@ -181,8 +170,7 @@ class EmailReportControllerTest {
                 .failedCount(0)
                 .build();
 
-        when(userDetails.getUsername()).thenReturn("teacher@rguktn.ac.in");
-        when(zipReportEmailService.sendZipReports(any(ZipReportsSendRequest.class), any(), any(), eq("teacher@rguktn.ac.in")))
+        when(zipReportEmailService.sendZipReports(any(ZipReportsSendRequest.class), any(), eq(USER.getUser())))
                 .thenReturn(mockResponse);
 
         mockMvc.perform(multipart("/api/email/reports-zip/send")

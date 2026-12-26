@@ -6,7 +6,7 @@ import com.selva.authportal.dto.UserResponse;
 import com.selva.authportal.exception.InvalidCredentialsException;
 import com.selva.authportal.exception.InvalidSubmissionException;
 import com.selva.authportal.exception.ResourceNotFoundException;
-import com.selva.authportal.model.AuthProvider;
+import com.selva.authportal.model.Role;
 import com.selva.authportal.model.User;
 import com.selva.authportal.repository.UserRepository;
 import com.selva.authportal.security.UserCacheService;
@@ -30,6 +30,12 @@ public class ProfileService {
     private final PasswordEncoder passwordEncoder;
     private final ProfileDatabaseLookupService profileDatabaseLookupService;
     private UserCacheService userCacheService;
+
+    /** Null only in unit tests. */
+    @Autowired(required = false)
+    private StudentRosterService roster;
+    @Autowired(required = false)
+    private AuditService audit;
 
     @Autowired
     public ProfileService(UserRepository userRepository,
@@ -60,13 +66,18 @@ public class ProfileService {
      */
     public UserResponse getProfile(User user) {
         if (isFullyPopulated(user)) {
-            return UserResponse.fromEntity(user);
+            return official(UserResponse.fromEntity(user));
         }
         if (user == null || user.getId() == null) {
             throw new ResourceNotFoundException("User not found with id: " + (user != null ? user.getId() : "null"));
         }
         User fresh = profileDatabaseLookupService.fetchUserById(user.getId());
-        return UserResponse.fromEntity(fresh);
+        return official(UserResponse.fromEntity(fresh));
+    }
+
+    /** Shows a student's name and class as the college recorded them. */
+    private UserResponse official(UserResponse profile) {
+        return roster != null && profile.getRole() == Role.STUDENT ? roster.applyVerifiedStudentProfile(profile) : profile;
     }
 
     private boolean isFullyPopulated(User user) {
@@ -83,19 +94,21 @@ public class ProfileService {
     @Transactional
     public UserResponse updateProfile(User user, UpdateProfileRequest request) {
         User existing = userRepository.findById(user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + user.getId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Your account was not found."));
 
         existing.setName(request.getName().trim());
         if (request.getProfilePicture() != null) {
             existing.setProfilePicture(request.getProfilePicture().trim());
         }
-        if (request.getBranch() != null) {
+        // A student's class comes from the college roster, never from the student.
+        boolean ownClass = existing.getRole() != Role.STUDENT;
+        if (ownClass && request.getBranch() != null) {
             existing.setBranch(request.getBranch().trim());
         }
-        if (request.getAcademicYear() != null) {
+        if (ownClass && request.getAcademicYear() != null) {
             existing.setAcademicYear(request.getAcademicYear().trim());
         }
-        if (request.getSection() != null) {
+        if (ownClass && request.getSection() != null) {
             existing.setSection(request.getSection().trim());
         }
 
@@ -103,21 +116,22 @@ public class ProfileService {
         if (userCacheService != null) {
             userCacheService.evict(saved.getEmail());
         }
-        log.info("Profile updated for user: {}", saved.getEmail());
-        return UserResponse.fromEntity(saved);
+        log.info("profile_updated user_id={}", saved.getId());
+        return official(UserResponse.fromEntity(saved));
     }
 
     /**
      * Changes password for local email/password authenticated accounts.
      * Throws an exception if user authenticated via Google OAuth.
+     * Ends every other session and returns the user for issuing a new one.
      */
     @Transactional
-    public void changePassword(User user, ChangePasswordRequest request) {
+    public User changePassword(User user, ChangePasswordRequest request) {
         User existing = userRepository.findById(user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + user.getId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Your account was not found."));
 
         // Google OAuth users cannot perform local password change
-        if (existing.getAuthProvider() == AuthProvider.GOOGLE || existing.getPassword() == null) {
+        if (existing.getPassword() == null) {
             throw new InvalidSubmissionException(
                     "Password cannot be changed for accounts authenticated via Google. Your credentials are managed by Google."
             );
@@ -138,11 +152,16 @@ public class ProfileService {
             throw new InvalidSubmissionException("New password cannot be identical to your current password.");
         }
 
+        PasswordRules.check(request.getNewPassword());
         existing.setPassword(passwordEncoder.encode(request.getNewPassword()));
-        userRepository.save(existing);
+        userRepository.saveAndFlush(existing);
+        userRepository.endSessions(existing.getId());
         if (userCacheService != null) {
             userCacheService.evict(existing.getEmail());
         }
-        log.info("Password successfully changed for user: {}", existing.getEmail());
+        existing.setTokenVersion(userRepository.tokenVersion(existing.getId()));
+        if (audit != null) audit.done("PASSWORD_CHANGED", "USER", existing.getId(), null);
+        log.info("password_changed user_id={}", existing.getId());
+        return existing;
     }
 }

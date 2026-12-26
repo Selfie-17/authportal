@@ -86,7 +86,16 @@ class LabEvaluationTest {
                     .header("X-Job-Lease",lease).contentType("application/json").content(body)).andExpect(status().is(code));
         }
         mvc.perform(get(url+"/"+id).with(user(principal))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canRetry").value(false)).andExpect(jsonPath("$.totalStudents").value(1))
                 .andExpect(jsonPath("$.results[0].studentId").value("DEMO")).andExpect(jsonPath("$.notification").value("SENT"));
+        mvc.perform(get(url+"/student-statuses?workId=42").with(user(principal)))
+                .andExpect(jsonPath("$.statuses.DEMO.status").value("EVALUATED")).andExpect(jsonPath("$.statuses.DEMO.marks[0]").value(90));
+        mvc.perform(get(url+"/student-statuses?workId=42").with(user(new CustomUserDetails(other))))
+                .andExpect(jsonPath("$.statuses.DEMO").doesNotExist());
+        mvc.perform(get(url).with(user(principal))).andExpect(jsonPath("$[0].results").doesNotExist())
+                .andExpect(jsonPath("$[0].reportCount").value(1));
+        // Finished work may be evaluated again on purpose.
+        mvc.perform(post(url).with(user(principal)).contentType("application/json").content(config)).andExpect(status().isAccepted());
         verify(email,times(1)).sendEmail(eq(admin.getEmail()),anyString(),argThat(text->!text.contains("DEMO")));
         verify(email).isConfigured();
         verifyNoMoreInteractions(email);
@@ -144,6 +153,14 @@ class LabEvaluationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_ACTIVE_EVALUATION"));
 
+        // Another administrator cannot queue the same work, and sees that it is busy without seeing the report
+        var second = new CustomUserDetails(account("lab-sel-second", Role.ADMIN));
+        mvc.perform(post("/api/academics/ai-evaluations").with(user(second))
+                .contentType("application/json").content(oneReq))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("S001")));
+        mvc.perform(get("/api/academics/ai-evaluations/student-statuses?workId=42").with(user(second)))
+                .andExpect(jsonPath("$.statuses.S001.status").value("QUEUED")).andExpect(jsonPath("$.statuses.S001.jobId").doesNotExist());
+
         // Student statuses endpoint shows S001 = QUEUED and does not include S002
         mvc.perform(get("/api/academics/ai-evaluations/student-statuses?workId=42").with(user(principal)))
                 .andExpect(status().isOk())
@@ -161,5 +178,14 @@ class LabEvaluationTest {
         assertThat(cap.getValue().studentsByWork().get(42L))
                 .extracting(AiExportService.StudentExportItem::studentId)
                 .containsExactly("S001");
+
+        // A failed job frees the student and can be retried
+        service.fail(jobId, lease, "Workstation stopped.");
+        mvc.perform(get("/api/academics/ai-evaluations/student-statuses?workId=42").with(user(principal)))
+                .andExpect(jsonPath("$.statuses.S001.status").value("FAILED"));
+        mvc.perform(get("/api/academics/ai-evaluations").with(user(principal)))
+                .andExpect(jsonPath("$[?(@.id=='" + jobId + "')].canRetry").value(true));
+        mvc.perform(post("/api/academics/ai-evaluations/" + jobId + "/retry-failed").with(user(principal)))
+                .andExpect(status().isAccepted());
     }
 }

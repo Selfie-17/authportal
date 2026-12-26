@@ -37,7 +37,7 @@ export default function StudentSubmissionPage() {
   const [section, setSection] = useState(1);
   const [branch, setBranch] = useState('CSE');
   const [files, setFiles] = useState([]);
-  const [trainingConsent, setTrainingConsent] = useState(true);
+  const [trainingConsent, setTrainingConsent] = useState(false);
 
   const [submissions, setSubmissions] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -126,7 +126,7 @@ export default function StudentSubmissionPage() {
         `Assignment successfully submitted for Week ${result.week}, ${result.year}, ${result.branch ? `${result.branch}-` : 'CSE-'}${String(result.section).padStart(2, '0')} (Revision ${result.version})!`
       );
       setFiles([]);
-      setTrainingConsent(true);
+      setTrainingConsent(false);
       await loadHistory();
     } catch (err) {
       setErrorMessage(err.message || 'Failed to submit assignment. Please try again.');
@@ -306,7 +306,7 @@ export default function StudentSubmissionPage() {
                 <span className="training-consent-text">
                   <strong>Allow use of my submitted code and files for training (Optional)</strong>
                   <span className="training-consent-subtext">
-                    I consent to my uploaded .c source code and .pdf files being collected and used for training. You may uncheck this box and still upload your assignment.
+                    I consent to my uploaded .c source code and .pdf files being collected and used for training. You can leave this box unticked and still upload your assignment.
                   </span>
                 </span>
               </label>

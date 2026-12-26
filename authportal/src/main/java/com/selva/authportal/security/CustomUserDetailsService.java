@@ -50,8 +50,9 @@ public class CustomUserDetailsService implements UserDetailsService {
             return cached;
         }
 
+        long stamp = userCacheService.stamp();
         UserDetails userDetails = userDatabaseLookupService.loadUserByEmail(normalizedEmail);
-        userCacheService.put(normalizedEmail, userDetails);
+        userCacheService.put(normalizedEmail, userDetails, stamp);
         return userDetails;
     }
 }

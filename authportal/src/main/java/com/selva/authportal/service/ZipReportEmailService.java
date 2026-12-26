@@ -7,448 +7,267 @@ import com.selva.authportal.dto.ZipReportsSendRequest;
 import com.selva.authportal.dto.ZipReportsSendResponse;
 import com.selva.authportal.email.EmailAttachment;
 import com.selva.authportal.email.EmailSendRequest;
-import com.selva.authportal.email.EmailSendResult;
-import com.selva.authportal.email.EmailService;
+import com.selva.authportal.exception.FileValidationException;
 import com.selva.authportal.model.EmailBatch;
 import com.selva.authportal.model.EmailBatchRecipient;
 import com.selva.authportal.model.User;
 import com.selva.authportal.repository.EmailBatchRecipientRepository;
-import com.selva.authportal.repository.EmailBatchRepository;
-import com.selva.authportal.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.*;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
-/**
- * Service responsible for analyzing ZIP archives containing evaluated student HTML reports
- * (such as lab_notebook_reports.zip), extracting student IDs, resolving emails,
- * and dispatching them via Gmail SMTP.
- */
+/** Reads an uploaded archive of HTML reports and emails each report to the student it names. */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ZipReportEmailService {
 
-    private final UserRepository userRepository;
-    private final EmailService emailService;
+    private static final Pattern STUDENT_ID = Pattern.compile("(?<![A-Za-z0-9])([A-Za-z]\\d{6})(?!\\d)");
+    private static final int MAX_ENTRIES = 1000;
+    private static final long MAX_ENTRY_BYTES = 10L * 1024 * 1024;
+    private static final long MAX_TOTAL_BYTES = 100L * 1024 * 1024;
+    private static final Set<String> TYPES = Set.of("html", "htm", "json");
+
     private final EmailReportHtmlTransformer htmlTransformer;
-    private final EmailBatchRepository batchRepository;
+    private final EmailRecipients recipients;
+    private final EmailDeliveries deliveries;
     private final EmailBatchRecipientRepository recipientRepository;
+    private final TeacherAccessService access;
+    private final AuditService audit;
+    private final Executor executor;
 
-    private static final Pattern STUDENT_ID_PATTERN = Pattern.compile("([A-Za-z]\\d{6})", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TITLE_ID_PATTERN = Pattern.compile("([A-Za-z]\\d{6})", Pattern.CASE_INSENSITIVE);
+    public ZipReportEmailService(EmailReportHtmlTransformer htmlTransformer, EmailRecipients recipients,
+                                 EmailDeliveries deliveries, EmailBatchRecipientRepository recipientRepository,
+                                 TeacherAccessService access, AuditService audit,
+                                 @Qualifier("emailBatchExecutor") Executor executor) {
+        this.htmlTransformer = htmlTransformer;
+        this.recipients = recipients;
+        this.deliveries = deliveries;
+        this.recipientRepository = recipientRepository;
+        this.access = access;
+        this.audit = audit;
+        this.executor = executor;
+    }
 
-    /**
-     * Represents an in-memory entry extracted from a ZIP file.
-     */
-    private record ExtractedEntry(String filename, byte[] bytes) {}
+    private record Entry(String filename, byte[] bytes) {
+    }
 
-    private static final int MAX_ZIP_ENTRIES = 1000;
-    private static final long MAX_ENTRY_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MB
-    private static final long MAX_TOTAL_UNCOMPRESSED_BYTES = 150 * 1024 * 1024; // 150 MB
+    private record Report(String studentId, Entry html, List<Entry> companions, EmailRecipients.Person person) {
+    }
 
-    /**
-     * Reads all entries from either a MultipartFile or a local filesystem path into memory.
-     */
-    private List<ExtractedEntry> extractZipEntries(MultipartFile file, String localPath) throws IOException {
-        InputStream is = null;
-        if (file != null && !file.isEmpty()) {
-            is = file.getInputStream();
-        } else if (localPath != null && !localPath.isBlank()) {
-            File f = new File(localPath.trim());
-            if (!f.exists() || !f.isFile()) {
-                throw new FileNotFoundException("Local ZIP file not found at path: " + localPath);
-            }
-            is = new FileInputStream(f);
-        } else {
-            throw new IllegalArgumentException("No ZIP file provided. Supply an uploaded file or valid local file path.");
+    private record Archive(List<Report> reports, int skipped) {
+    }
+
+    /** Only the uploaded file is read. Names and sizes are checked while unpacking, never trusted from the archive. */
+    private List<Entry> unpack(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new FileValidationException("Choose a ZIP file to upload.");
         }
-
-        List<ExtractedEntry> entries = new ArrayList<>();
-        long totalBytesRead = 0;
-        try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(is))) {
-            ZipEntry ze;
-            while ((ze = zis.getNextEntry()) != null) {
-                if (entries.size() >= MAX_ZIP_ENTRIES) {
-                    throw new SecurityException("ZIP archive exceeds maximum allowable entry count of " + MAX_ZIP_ENTRIES);
-                }
-                if (ze.isDirectory()) {
-                    continue;
-                }
-                String rawName = ze.getName();
-                // Explicit Zip Slip defense: reject path traversal indicators
-                if (rawName != null && (rawName.contains("..") || rawName.startsWith("/") || rawName.startsWith("\\"))) {
-                    log.warn("Blocked Zip Slip traversal entry: {}", rawName);
-                    continue;
-                }
-                String name = rawName;
-                // Normalize file path separators to extract plain filename
-                if (name.contains("/")) {
-                    name = name.substring(name.lastIndexOf('/') + 1);
-                }
-                if (name.contains("\\")) {
-                    name = name.substring(name.lastIndexOf('\\') + 1);
-                }
-                if (name.isBlank() || name.startsWith(".")) {
-                    continue;
-                }
-
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                int len;
-                long entryBytes = 0;
-                while ((len = zis.read(buffer)) > 0) {
-                    entryBytes += len;
-                    totalBytesRead += len;
-                    if (entryBytes > MAX_ENTRY_UNCOMPRESSED_BYTES) {
-                        throw new SecurityException("ZIP entry '" + name + "' exceeds maximum allowed size of 25MB");
+        List<Entry> entries = new ArrayList<>();
+        int seen = 0;
+        long total = 0;
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(file.getInputStream()))) {
+            byte[] buffer = new byte[8192];
+            for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                if (++seen > MAX_ENTRIES) throw new FileValidationException("The ZIP has more than " + MAX_ENTRIES + " files.");
+                String path = entry.getName().replace('\\', '/');
+                String name = path.substring(path.lastIndexOf('/') + 1);
+                String extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+                boolean wanted = !entry.isDirectory() && !path.startsWith("/") && !Arrays.asList(path.split("/")).contains("..")
+                        && !name.startsWith(".") && name.length() <= 200 && name.chars().noneMatch(Character::isISOControl)
+                        && TYPES.contains(extension);
+                ByteArrayOutputStream content = new ByteArrayOutputStream();
+                long size = 0;
+                for (int read = zip.read(buffer); read > 0; read = zip.read(buffer)) {
+                    size += read;
+                    total += read;
+                    if (size > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES) {
+                        throw new FileValidationException("The ZIP is too large when unpacked. Split it into smaller files.");
                     }
-                    if (totalBytesRead > MAX_TOTAL_UNCOMPRESSED_BYTES) {
-                        throw new SecurityException("Total uncompressed ZIP size exceeds limit of 150MB");
-                    }
-                    baos.write(buffer, 0, len);
+                    if (wanted) content.write(buffer, 0, read);
                 }
-                entries.add(new ExtractedEntry(name, baos.toByteArray()));
+                if (wanted && size > 0) entries.add(new Entry(name, content.toByteArray()));
             }
+        } catch (ZipException | IllegalArgumentException e) {
+            throw new FileValidationException("The ZIP file is damaged or not a ZIP file.");
+        } catch (IOException e) {
+            throw new FileValidationException("The ZIP file could not be read. Try uploading it again.");
         }
+        if (seen == 0) throw new FileValidationException("The file is empty or not a ZIP file.");
         return entries;
     }
 
-    /**
-     * Analyzes an uploaded ZIP archive and extracts all student HTML reports with companion files.
-     */
-    public ZipReportsParseResponse parseZipReports(MultipartFile file, String localPath) {
+    /** Matches files to students. Reports without a clear student, or outside a teacher's classes, are left out. */
+    private Archive read(MultipartFile file, User actor) {
+        boolean limited = TeacherAccessService.isLimited(actor);
+        Map<String, Entry> html = new TreeMap<>();
+        Map<String, List<Entry>> companions = new HashMap<>();
+        int skipped = 0;
+        for (Entry entry : unpack(file)) {
+            boolean page = !entry.filename().toLowerCase(Locale.ROOT).endsWith(".json");
+            Matcher matcher = STUDENT_ID.matcher(entry.filename());
+            boolean found = matcher.find();
+            if (!found && page) {
+                String text = new String(entry.bytes(), StandardCharsets.UTF_8);
+                matcher = STUDENT_ID.matcher(text);
+                found = matcher.find();
+                // A page naming several students could go to the wrong one.
+                String first = found ? matcher.group(1) : "";
+                while (found && matcher.find()) found = matcher.group(1).equalsIgnoreCase(first);
+                if (found) {
+                    matcher = STUDENT_ID.matcher(text);
+                    matcher.find();
+                }
+            }
+            if (!found) {
+                if (page) skipped++;
+                continue;
+            }
+            String id = matcher.group(1).toUpperCase(Locale.ROOT);
+            if (!page) {
+                companions.computeIfAbsent(id, key -> new ArrayList<>()).add(entry);
+            } else if (html.putIfAbsent(id, entry) != null) {
+                throw new FileValidationException("The ZIP has two reports for " + id + ". Keep only one report per student.");
+            }
+        }
+        if (limited) {
+            Set<String> own = access.students(actor.getId(), null, null, null).keySet();
+            int before = html.size();
+            html.keySet().removeIf(id -> !own.contains(id));
+            skipped += before - html.size();
+        }
+        var people = recipients.people(html.keySet(), AcademicScope.currentSessionYear(), AcademicScope.currentSemester());
+        return new Archive(html.entrySet().stream().map(e -> new Report(e.getKey(), e.getValue(),
+                companions.getOrDefault(e.getKey(), List.of()), people.get(e.getKey()))).toList(), skipped);
+    }
+
+    public ZipReportsParseResponse parseZipReports(MultipartFile file, User actor) {
+        Archive archive = read(file, actor);
+        String left = archive.skipped() == 0 ? "" : " " + archive.skipped()
+                + " files were left out because they name no student or a student outside your classes.";
+        if (archive.reports().isEmpty()) {
+            return ZipReportsParseResponse.builder().success(false).totalReports(0)
+                    .message("No student HTML reports were found in this ZIP." + left).build();
+        }
+        List<ZipReportItemDTO> items = archive.reports().stream().map(r -> ZipReportItemDTO.builder()
+                .studentId(r.studentId())
+                .email(r.person().email())
+                .studentName(r.person().name())
+                .htmlFileName(r.html().filename())
+                .htmlSize(r.html().bytes().length)
+                .htmlContent(new String(r.html().bytes(), StandardCharsets.UTF_8))
+                .companionFiles(r.companions().stream().map(Entry::filename).toList())
+                .build()).toList();
+        return ZipReportsParseResponse.builder().success(true).totalReports(items.size()).reports(items)
+                .sourceName(file.getOriginalFilename())
+                .message("Found " + items.size() + " student reports." + left).build();
+    }
+
+    /** Records the batch first, then sends in the background. Long batches are answered before they finish. */
+    public ZipReportsSendResponse sendZipReports(ZipReportsSendRequest request, MultipartFile file, User actor) {
+        if (request.getSelectedStudentIds() == null || request.getSelectedStudentIds().isEmpty()) {
+            throw new IllegalArgumentException("Select at least one student.");
+        }
+        String week = EvaluationService.normalizeWeek(request.getWeek()).displayName();
+        String override = request.getTargetOverrideEmail() == null || request.getTargetOverrideEmail().isBlank()
+                ? null : request.getTargetOverrideEmail().trim();
+        if (override != null && TeacherAccessService.isLimited(actor) && !override.equalsIgnoreCase(actor.getEmail())) {
+            throw new AccessDeniedException("Test emails can only be sent to your own address.");
+        }
+        Set<String> selected = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        request.getSelectedStudentIds().forEach(id -> selected.add(id.trim()));
+        List<Report> reports = read(file, actor).reports().stream().filter(r -> selected.contains(r.studentId())).toList();
+        if (reports.size() != selected.size()) {
+            throw new IllegalArgumentException("Some selected students have no report in this ZIP. Nothing was sent.");
+        }
+        long noAddress = override != null ? 0 : reports.stream().filter(r -> r.person().email() == null).count();
+        if (noAddress > 0) {
+            throw new IllegalArgumentException(noAddress + " selected students have no official email address. Nothing was sent.");
+        }
+
+        EmailBatch batch = deliveries.open(EmailDeliveries.batch(override == null ? "ZIP" : "ZIPTEST", actor,
+                                "ZIP HTML Reports - " + week + (override == null ? "" : " [TEST]"), week)
+                        .academicYear(request.getYear()).section(request.getSection())
+                        .customMessage(request.getFacultyMessage()).build(),
+                new ArrayList<>(reports.stream().map(r -> EmailBatchRecipient.builder().studentId(r.studentId())
+                        .email(override != null ? override : r.person().email()).build()).toList()), true);
+        audit.done("EMAIL_ZIP_STARTED", "EMAIL_BATCH", batch.getId(), "recipients " + reports.size());
+
+        List<Long> ids = batch.getRecipients().stream().map(EmailBatchRecipient::getId).toList();
+        CompletableFuture<Void> work = CompletableFuture.runAsync(() -> {
+            for (int i = 0; i < reports.size(); i++) {
+                Report report = reports.get(i);
+                String address = batch.getRecipients().get(i).getEmail();
+                try {
+                    deliveries.deliver(ids.get(i), () -> message(report, address, week, override != null, request.getFacultyMessage()));
+                } catch (RuntimeException e) {
+                    // Stored with its reason; the other students still get their reports.
+                }
+            }
+        }, executor);
+        boolean finished = true;
         try {
-            List<ExtractedEntry> entries = extractZipEntries(file, localPath);
-            if (entries.isEmpty()) {
-                return ZipReportsParseResponse.builder()
-                        .success(false)
-                        .totalReports(0)
-                        .message("The ZIP archive is empty or contains no valid files.")
-                        .build();
-            }
-
-            // Group entries: find all HTML reports and map companion files
-            Map<String, ExtractedEntry> htmlEntriesByStudentId = new LinkedHashMap<>();
-            Map<String, List<String>> companionsByStudentId = new LinkedHashMap<>();
-
-            for (ExtractedEntry entry : entries) {
-                String name = entry.filename();
-                String lowerName = name.toLowerCase();
-
-                Matcher m = STUDENT_ID_PATTERN.matcher(name);
-                String studentId = null;
-                if (m.find()) {
-                    studentId = m.group(1).toUpperCase();
-                }
-
-                if (lowerName.endsWith(".html") || lowerName.endsWith(".htm")) {
-                    if (studentId == null) {
-                        // Attempt to extract student ID from HTML title or content
-                        String text = new String(entry.bytes(), StandardCharsets.UTF_8);
-                        Matcher tm = TITLE_ID_PATTERN.matcher(text);
-                        if (tm.find()) {
-                            studentId = tm.group(1).toUpperCase();
-                        } else {
-                            studentId = "UNKNOWN_" + Math.abs(name.hashCode());
-                        }
-                    }
-                    htmlEntriesByStudentId.put(studentId, entry);
-                } else if (studentId != null) {
-                    // Companion file (e.g. N240035_analysis.json)
-                    companionsByStudentId.computeIfAbsent(studentId, k -> new ArrayList<>()).add(name);
-                }
-            }
-
-            if (htmlEntriesByStudentId.isEmpty()) {
-                return ZipReportsParseResponse.builder()
-                        .success(false)
-                        .totalReports(0)
-                        .message("No HTML evaluation reports were found in the uploaded ZIP file.")
-                        .build();
-            }
-
-            List<ZipReportItemDTO> reportList = new ArrayList<>();
-            for (Map.Entry<String, ExtractedEntry> mapEntry : htmlEntriesByStudentId.entrySet()) {
-                String studentId = mapEntry.getKey();
-                ExtractedEntry entry = mapEntry.getValue();
-                String htmlText = new String(entry.bytes(), StandardCharsets.UTF_8);
-
-                String email = resolveStudentEmail(studentId);
-                String studentName = resolveStudentName(studentId, email);
-
-                List<String> companions = companionsByStudentId.getOrDefault(studentId, Collections.emptyList());
-
-                reportList.add(ZipReportItemDTO.builder()
-                        .studentId(studentId)
-                        .email(email)
-                        .studentName(studentName)
-                        .htmlFileName(entry.filename())
-                        .htmlSize(entry.bytes().length)
-                        .htmlContent(htmlText)
-                        .companionFiles(companions)
-                        .build());
-            }
-
-            // Sort reportList by student ID
-            reportList.sort(Comparator.comparing(ZipReportItemDTO::getStudentId));
-
-            String sourceName = (file != null && !file.isEmpty()) ? file.getOriginalFilename() : localPath;
-
-            return ZipReportsParseResponse.builder()
-                    .success(true)
-                    .totalReports(reportList.size())
-                    .reports(reportList)
-                    .sourceName(sourceName)
-                    .detectedWeek("Week 4")
-                    .detectedYear("E2")
-                    .detectedSection("1")
-                    .message("Successfully analyzed ZIP archive. Detected " + reportList.size() + " HTML evaluation reports.")
-                    .build();
-
-        } catch (Exception e) {
-            log.error("Failed to parse ZIP reports: {}", e.getMessage(), e);
-            return ZipReportsParseResponse.builder()
-                    .success(false)
-                    .totalReports(0)
-                    .errorMessage("Failed to analyze ZIP archive: " + e.getMessage())
-                    .build();
+            work.get(45, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            finished = false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            finished = false;
+        } catch (ExecutionException e) {
+            log.error("zip_email_failed batchId={}", batch.getId(), e.getCause());
         }
+        return result(batch.getId(), override, finished);
     }
 
-    /**
-     * Dispatches HTML reports extracted from a ZIP archive.
-     * Supports both real student delivery and safe testing mode (targetOverrideEmail).
-     */
-    @Transactional
-    public ZipReportsSendResponse sendZipReports(
-            ZipReportsSendRequest request,
-            MultipartFile file,
-            String localPath,
-            String senderUsername
-    ) {
-        try {
-            List<ExtractedEntry> entries = extractZipEntries(file, localPath != null ? localPath : request.getSourceFilePath());
-            if (entries.isEmpty()) {
-                throw new IllegalArgumentException("The ZIP archive is empty or could not be read.");
-            }
-
-            // Group entries into HTML files and companions
-            Map<String, ExtractedEntry> htmlEntries = new LinkedHashMap<>();
-            Map<String, List<ExtractedEntry>> companions = new LinkedHashMap<>();
-
-            for (ExtractedEntry entry : entries) {
-                String name = entry.filename();
-                String lowerName = name.toLowerCase();
-
-                Matcher m = STUDENT_ID_PATTERN.matcher(name);
-                String studentId = null;
-                if (m.find()) {
-                    studentId = m.group(1).toUpperCase();
-                }
-
-                if (lowerName.endsWith(".html") || lowerName.endsWith(".htm")) {
-                    if (studentId == null) {
-                        String text = new String(entry.bytes(), StandardCharsets.UTF_8);
-                        Matcher tm = TITLE_ID_PATTERN.matcher(text);
-                        if (tm.find()) {
-                            studentId = tm.group(1).toUpperCase();
-                        } else {
-                            studentId = "UNKNOWN_" + Math.abs(name.hashCode());
-                        }
-                    }
-                    htmlEntries.put(studentId, entry);
-                } else if (studentId != null) {
-                    companions.computeIfAbsent(studentId, k -> new ArrayList<>()).add(entry);
-                }
-            }
-
-            // Filter if selectedStudentIds is provided
-            Set<String> selectedFilter = (request.getSelectedStudentIds() != null && !request.getSelectedStudentIds().isEmpty())
-                    ? new HashSet<>(request.getSelectedStudentIds())
-                    : null;
-
-            List<String> targetStudentIds = new ArrayList<>();
-            for (String sId : htmlEntries.keySet()) {
-                if (selectedFilter == null || selectedFilter.contains(sId)) {
-                    targetStudentIds.add(sId);
-                }
-            }
-
-            if (targetStudentIds.isEmpty()) {
-                throw new IllegalArgumentException("No matching student reports selected for transmission.");
-            }
-
-            boolean isTestMode = request.getTargetOverrideEmail() != null && !request.getTargetOverrideEmail().trim().isEmpty();
-            String testEmail = isTestMode ? request.getTargetOverrideEmail().trim() : null;
-
-            String weekDisplay = (request.getWeek() != null && !request.getWeek().isBlank())
-                    ? (request.getWeek().toLowerCase().startsWith("week") ? request.getWeek() : "Week " + request.getWeek())
-                    : "Lab Evaluation";
-
-            // Create Batch Entity in Database for audit and tracking
-            EmailBatch batch = EmailBatch.builder()
-                    .subject("ZIP HTML Reports - " + weekDisplay + (isTestMode ? " [TEST: " + testEmail + "]" : ""))
-                    .week(request.getWeek() != null ? request.getWeek() : "Week 4")
-                    .academicYear(request.getYear() != null ? request.getYear() : "E2")
-                    .section(request.getSection() != null ? request.getSection() : "1")
-                    .reportFormat("html")
-                    .customMessage(request.getFacultyMessage())
-                    .totalRecipients(targetStudentIds.size())
-                    .sentCount(0)
-                    .failedCount(0)
-                    .pendingCount(targetStudentIds.size())
-                    .status("IN_PROGRESS")
-                    .createdBy(senderUsername != null ? senderUsername : "SYSTEM")
-                    .createdAt(Instant.now())
-                    .build();
-
-            batch = batchRepository.save(batch);
-
-            List<EmailBatchRecipient> batchRecipients = new ArrayList<>();
-            List<EmailBatchRecipientDTO> resultDTOs = new ArrayList<>();
-            int successCount = 0;
-            int failedCount = 0;
-
-            for (String studentId : targetStudentIds) {
-                ExtractedEntry htmlEntry = htmlEntries.get(studentId);
-                String rawHtml = new String(htmlEntry.bytes(), StandardCharsets.UTF_8);
-
-                String destinationEmail = isTestMode ? testEmail : resolveStudentEmail(studentId);
-
-                // Build subject
-                String subject;
-                if (isTestMode) {
-                    subject = "[TEST REPORT - " + studentId + "] " + weekDisplay + " Evaluation Report";
-                } else {
-                    subject = "RGUKT Academic Portal - " + weekDisplay + " Evaluation Report (" + studentId + ")";
-                }
-
-                // Transform HTML report for email compatibility with faculty message banner
-                String emailBody = htmlTransformer.transformToEmailSafeHtml(rawHtml, request.getFacultyMessage());
-
-                // Build attachments: original HTML + companion JSONs
-                List<EmailAttachment> attachments = new ArrayList<>();
-                attachments.add(EmailAttachment.builder()
-                        .name(htmlEntry.filename())
-                        .content(htmlEntry.bytes())
-                        .contentType("text/html; charset=UTF-8")
-                        .build());
-
-                List<ExtractedEntry> compList = companions.getOrDefault(studentId, Collections.emptyList());
-                for (ExtractedEntry comp : compList) {
-                    attachments.add(EmailAttachment.builder()
-                            .name(comp.filename())
-                            .content(comp.bytes())
-                            .contentType("application/json; charset=UTF-8")
-                            .build());
-                }
-
-                EmailSendRequest sendReq = EmailSendRequest.builder()
-                        .to(destinationEmail)
-                        .subject(subject)
-                        .body(emailBody)
-                        .html(true)
-                        .attachments(attachments)
-                        .build();
-
-                EmailSendResult sendResult = emailService.sendEmail(sendReq);
-
-                String status = sendResult.isSuccess() ? "SENT" : "FAILED";
-                if (sendResult.isSuccess()) {
-                    successCount++;
-                } else {
-                    failedCount++;
-                }
-
-                EmailBatchRecipient recipientRecord = EmailBatchRecipient.builder()
-                        .batch(batch)
-                        .studentId(studentId)
-                        .email(destinationEmail)
-                        .status(status)
-                        .messageId(sendResult.getMessageId())
-                        .errorMessage(sendResult.getErrorMessage())
-                        .sentAt(Instant.now())
-                        .retryCount(0)
-                        .build();
-
-                batchRecipients.add(recipientRecord);
-
-                resultDTOs.add(EmailBatchRecipientDTO.builder()
-                        .studentId(studentId)
-                        .email(destinationEmail)
-                        .status(status)
-                        .messageId(sendResult.getMessageId())
-                        .errorMessage(sendResult.getErrorMessage())
-                        .sentAt(Instant.now())
-                        .retryCount(0)
-                        .build());
-            }
-
-            recipientRepository.saveAll(batchRecipients);
-
-            batch.setSentCount(successCount);
-            batch.setFailedCount(failedCount);
-            batch.setPendingCount(0);
-            batch.setStatus(failedCount == 0 ? "COMPLETED" : (successCount > 0 ? "PARTIALLY_FAILED" : "FAILED"));
-            batch.setCompletedAt(Instant.now());
-            batchRepository.save(batch);
-
-            String summaryMessage = isTestMode
-                    ? String.format("Test dispatch complete: %d report(s) sent to %s (%d successful, %d failed).",
-                    targetStudentIds.size(), testEmail, successCount, failedCount)
-                    : String.format("Report distribution complete: %d of %d emails sent successfully via Gmail SMTP.",
-                    successCount, targetStudentIds.size());
-
-            return ZipReportsSendResponse.builder()
-                    .success(successCount > 0)
-                    .batchId(batch.getId())
-                    .totalProcessed(targetStudentIds.size())
-                    .successfulCount(successCount)
-                    .failedCount(failedCount)
-                    .targetOverrideEmail(testEmail)
-                    .results(resultDTOs)
-                    .message(summaryMessage)
-                    .build();
-
-        } catch (Exception e) {
-            log.error("Failed to execute ZIP reports dispatch: {}", e.getMessage(), e);
-            throw new RuntimeException("Failed to send ZIP reports: " + e.getMessage(), e);
-        }
+    private ZipReportsSendResponse result(Long batchId, String override, boolean finished) {
+        List<EmailBatchRecipient> rows = recipientRepository.findByBatchIdOrderByIdAsc(batchId);
+        int sent = (int) rows.stream().filter(r -> EmailDeliveries.SENT.equals(r.getStatus())).count();
+        int failed = (int) rows.stream().filter(r -> EmailDeliveries.FAILED.equals(r.getStatus())).count();
+        return ZipReportsSendResponse.builder()
+                .success(sent > 0 || !finished)
+                .batchId(batchId)
+                .totalProcessed(rows.size())
+                .successfulCount(sent)
+                .failedCount(failed)
+                .targetOverrideEmail(override)
+                .results(rows.stream().map(r -> EmailBatchRecipientDTO.builder().id(r.getId()).studentId(r.getStudentId())
+                        .email(r.getEmail()).status(EmailDeliveries.SENDING.equals(r.getStatus()) ? EmailDeliveries.PENDING : r.getStatus())
+                        .messageId(r.getMessageId()).errorMessage(r.getErrorMessage()).sentAt(r.getSentAt())
+                        .retryCount(r.getRetryCount()).build()).toList())
+                .message(finished ? sent + " of " + rows.size() + " emails were sent."
+                        : "Sending continues in the background. Check the email history for the result.")
+                .build();
     }
 
-    /**
-     * Resolves student email from database User record or standard RGUKT institutional pattern.
-     */
-    public String resolveStudentEmail(String studentId) {
-        if (studentId == null || studentId.isBlank()) {
-            return "student@rguktn.ac.in";
+    private EmailSendRequest message(Report report, String address, String week, boolean test, String note) {
+        List<EmailAttachment> attachments = new ArrayList<>();
+        attachments.add(EmailAttachment.builder().name(report.html().filename()).content(report.html().bytes())
+                .contentType("text/html; charset=UTF-8").build());
+        for (Entry extra : report.companions()) {
+            attachments.add(EmailAttachment.builder().name(extra.filename()).content(extra.bytes())
+                    .contentType("application/json; charset=UTF-8").build());
         }
-        String cleanId = studentId.trim().toLowerCase();
-        return userRepository.findByEmail(cleanId + "@rguktn.ac.in")
-                .map(User::getEmail)
-                .orElse(cleanId + "@rguktn.ac.in");
-    }
-
-    /**
-     * Resolves student display name from database User record if available.
-     */
-    public String resolveStudentName(String studentId, String email) {
-        Optional<User> uOpt = userRepository.findByEmail(email);
-        if (uOpt.isPresent() && uOpt.get().getName() != null && !uOpt.get().getName().isBlank()) {
-            return uOpt.get().getName();
-        }
-        return studentId.toUpperCase();
+        return EmailSendRequest.builder().to(address)
+                .subject(test ? "[TEST REPORT - " + report.studentId() + "] " + week + " Evaluation Report"
+                        : "RGUKT Academic Portal - " + week + " Evaluation Report (" + report.studentId() + ")")
+                .body(htmlTransformer.transformToEmailSafeHtml(new String(report.html().bytes(), StandardCharsets.UTF_8), note))
+                .html(true).attachments(attachments).build();
     }
 }

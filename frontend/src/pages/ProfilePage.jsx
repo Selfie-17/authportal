@@ -60,7 +60,7 @@ export function normalizeSection(val, branch) {
 export default function ProfilePage() {
   const [user, setUser] = useState(authService.getUser() || {});
   const [name, setName] = useState(user.name || '');
-  const [branch, setBranch] = useState(user.branch || (user.role === 'STUDENT' ? 'CSE' : ''));
+  const [branch, setBranch] = useState(user.branch || '');
   const [academicYear, setAcademicYear] = useState(user.academicYear || '');
   const [section, setSection] = useState(normalizeSection(user.section, user.branch));
   const [profileMsg, setProfileMsg] = useState(null);
@@ -80,12 +80,12 @@ export default function ProfilePage() {
       .then((data) => {
         setUser(data);
         setName(data.name || '');
-        const currentBranch = data.branch || (data.role === 'STUDENT' ? 'CSE' : '');
+        const currentBranch = data.branch || '';
         setBranch(currentBranch);
         setAcademicYear(data.academicYear || '');
         setSection(normalizeSection(data.section, currentBranch));
       })
-      .catch(() => {});
+      .catch((err) => setProfileErr(err.message || 'Your profile could not be loaded.'));
   }, []);
 
   const handleBranchChange = (newBranch) => {
@@ -107,9 +107,11 @@ export default function ProfilePage() {
     }
   };
 
+  const isGoogleUser = user.authProvider === 'GOOGLE';
+  const isStudent = user.role === 'STUDENT';
   const isFormDirty =
     name.trim() !== (user.name || '').trim() ||
-    branch !== (user.branch || (user.role === 'STUDENT' ? 'CSE' : '')) ||
+    branch !== (user.branch || '') ||
     academicYear !== (user.academicYear || '') ||
     normalizeSection(section, branch) !== normalizeSection(user.section, user.branch);
 
@@ -131,13 +133,11 @@ export default function ProfilePage() {
     try {
       const updated = await profileService.updateProfile({
         name: name.trim(),
-        branch: branch || null,
-        academicYear: academicYear || null,
-        section: finalSection,
+        ...(isStudent ? {} : { branch: branch || null, academicYear: academicYear || null, section: finalSection }),
       });
       setUser(updated);
       setName(updated.name || '');
-      const updatedBranch = updated.branch || (updated.role === 'STUDENT' ? 'CSE' : '');
+      const updatedBranch = updated.branch || '';
       setBranch(updatedBranch);
       setAcademicYear(updated.academicYear || '');
       setSection(normalizeSection(updated.section, updatedBranch));
@@ -178,7 +178,7 @@ export default function ProfilePage() {
         newPassword,
         confirmPassword,
       });
-      setPwdMsg('Password updated successfully.');
+      setPwdMsg('Password updated. Other devices have been signed out.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -189,8 +189,6 @@ export default function ProfilePage() {
     }
   };
 
-  const isGoogleUser = user.authProvider === 'GOOGLE';
-  const isStudent = user.role === 'STUDENT';
 
   return (
     <div className="portal-layout">
@@ -299,9 +297,11 @@ export default function ProfilePage() {
                   <output id="profile-email" className="profile-form-input profile-input-readonly">
                     {user.email}
                   </output>
-                  <span className="profile-verified-badge">
-                    ✓ Verified
-                  </span>
+                  {(user.emailVerified || authService.hasVerifiedEmail()) && (
+                    <span className="profile-verified-badge">
+                      ✓ Verified
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -313,6 +313,8 @@ export default function ProfilePage() {
                   id="profile-branch"
                   className="profile-form-select"
                   value={branch}
+                  disabled={isStudent}
+                  title={isStudent ? 'Set from the college roster' : undefined}
                   onChange={(e) => handleBranchChange(e.target.value)}
                 >
                   <option value="">-- Select Branch --</option>
@@ -334,6 +336,7 @@ export default function ProfilePage() {
                     id="profile-year"
                     className="profile-form-select"
                     value={academicYear}
+                    disabled={isStudent}
                     onChange={(e) => setAcademicYear(e.target.value)}
                   >
                     <option value="">-- Select Year --</option>
@@ -361,6 +364,7 @@ export default function ProfilePage() {
                       type="text"
                       className="profile-form-input"
                       value={section}
+                      disabled={isStudent}
                       onChange={(e) => setSection(e.target.value.toUpperCase())}
                       placeholder="e.g. G 10, F 1, S 4, T 9"
                       maxLength={10}
@@ -371,6 +375,7 @@ export default function ProfilePage() {
                       id="profile-section"
                       className="profile-form-select"
                       value={section}
+                      disabled={isStudent}
                       onChange={(e) => setSection(e.target.value)}
                     >
                       <option value="">-- Select Section --</option>

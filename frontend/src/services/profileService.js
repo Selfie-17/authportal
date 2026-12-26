@@ -65,6 +65,9 @@ export const profileService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.message || 'Failed to change password.');
     }
-    return res.json();
+    const result = await res.json();
+    // The old token stopped working together with the old password.
+    authService.saveAuth({ token: result.token });
+    return result;
   },
 };

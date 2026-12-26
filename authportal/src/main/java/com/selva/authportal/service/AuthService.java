@@ -1,14 +1,14 @@
 package com.selva.authportal.service;
 
+import org.springframework.beans.factory.annotation.Value;
+import com.selva.authportal.exception.PasswordConfirmationRequiredException;
+import com.selva.authportal.exception.TooManyRequestsException;
 import com.selva.authportal.dto.AuthResponse;
 import com.selva.authportal.dto.LoginRequest;
-import com.selva.authportal.dto.RegisterRequest;
 import com.selva.authportal.dto.UserResponse;
 import com.selva.authportal.exception.InvalidCredentialsException;
 import com.selva.authportal.exception.ResourceNotFoundException;
-import com.selva.authportal.exception.UserAlreadyExistsException;
 import com.selva.authportal.exception.UserDisabledException;
-import com.selva.authportal.model.AuthProvider;
 import com.selva.authportal.model.Role;
 import com.selva.authportal.model.User;
 import com.selva.authportal.repository.UserRepository;
@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
- * Service orchestrating user registration, local authentication, and session token issuance.
+ * Service orchestrating local authentication, and session token issuance.
  */
 @Slf4j
 @Service
@@ -44,6 +44,12 @@ public class AuthService {
     private LoginRateLimiter loginRateLimiter;
     private UserCacheService userCacheService;
 
+    /** Asks for email proof before accepting any password that predates verified accounts. */
+    @Value("${app.auth.require-confirmed-passwords:false}")
+    private boolean requireConfirmedPasswords;
+    /** Hash of a random value nobody knows. */
+    private final String unknownAccountHash;
+
     @Autowired
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
@@ -55,6 +61,7 @@ public class AuthService {
                        UserCacheService userCacheService,
                        StudentRosterService studentRosterService) {
         this.userRepository = userRepository;
+        this.unknownAccountHash = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
         this.passwordEncoder = passwordEncoder;
         this.emailRoleResolver = emailRoleResolver;
         this.jwtService = jwtService;
@@ -87,55 +94,6 @@ public class AuthService {
     }
 
     /**
-     * Registers a new user with local email/password credentials.
-     * The role is strictly determined server-side from the institutional email.
-     */
-    @Transactional
-    public AuthResponse register(RegisterRequest request) {
-        String normalizedEmail = request.getEmail().trim().toLowerCase();
-
-        // 1. Determine role server-side (throws InvalidInstitutionalEmailException if invalid)
-        Role assignedRole = emailRoleResolver.resolveRole(normalizedEmail);
-
-        // 2. Check for duplicate account
-        if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new UserAlreadyExistsException("An account with this email address already exists.");
-        }
-
-        // 3. Hash password
-        String hashedPassword = passwordEncoder.encode(request.getPassword());
-
-        User.UserBuilder userBuilder = User.builder()
-                .name(request.getName().trim())
-                .email(normalizedEmail)
-                .password(hashedPassword)
-                .role(assignedRole)
-                .authProvider(AuthProvider.LOCAL)
-                .enabled(true);
-
-        if (assignedRole == Role.STUDENT) {
-            userBuilder.branch("CSE");
-        }
-
-        User user = userBuilder.build();
-        User savedUser = userRepository.save(user);
-        if (userCacheService != null) {
-            userCacheService.put(normalizedEmail, new CustomUserDetails(savedUser));
-        }
-        log.info("Successfully registered local user with email: {} and role: {}", normalizedEmail, assignedRole);
-
-        // 5. Generate application JWT
-        String token = jwtService.generateToken(savedUser);
-
-        return AuthResponse.builder()
-                .token(token)
-                .tokenType("Bearer")
-                .expiresIn(jwtService.getExpirationMs() / 1000)
-                .user(UserResponse.fromEntity(savedUser))
-                .build();
-    }
-
-    /**
      * Authenticates a user using local email and password.
      * Transaction-free at the orchestrator level: User lookup executes in an isolated,
      * short read-only transaction through UserDatabaseLookupService and immediately releases
@@ -143,42 +101,57 @@ public class AuthService {
      * and JWT generation execute.
      */
     public AuthResponse login(LoginRequest request) {
+        return login(request, "");
+    }
+
+    public AuthResponse login(LoginRequest request, String clientAddress) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
         // 0. Brute-force & rate-limiting check (zero DB)
-        if (loginRateLimiter != null && loginRateLimiter.isBlocked(normalizedEmail)) {
-            throw new InvalidCredentialsException("Too many failed login attempts. Please wait 15 minutes before trying again.");
+        long wait = loginRateLimiter.retryAfterSeconds(normalizedEmail, clientAddress);
+        if (wait > 0) {
+            log.warn("login result=failed reason=too_many_attempts");
+            throw new TooManyRequestsException("Too many failed sign-in attempts. Please try again in "
+                    + (wait <= 60 ? "one minute." : (wait + 59) / 60 + " minutes."), wait);
         }
 
         // 1. Locate user via isolated transactional query; connection is checked out for findByEmail
         // and released immediately when UserDatabaseLookupService returns.
+        long stamp = userCacheService == null ? 0 : userCacheService.stamp();
         User user = timeLoginStep("database lookup", () ->
                 userDatabaseLookupService.findUserByEmail(normalizedEmail).orElse(null));
 
         // 2. Verify password (CPU-bound BCrypt execution occurs with ZERO database connections held)
         if (user == null || user.getPassword() == null || !timeLoginStep("password verification", () ->
                 passwordEncoder.matches(request.getPassword(), user.getPassword()))) {
-            if (loginRateLimiter != null) {
-                loginRateLimiter.recordFailure(normalizedEmail);
+            if (user == null || user.getPassword() == null) {
+                // Take as long as a wrong password would, so timing does not reveal which accounts exist.
+                passwordEncoder.matches(request.getPassword(), unknownAccountHash);
             }
+            loginRateLimiter.recordFailure(normalizedEmail, clientAddress);
+            log.info("login result=failed reason={} user_id={}", user == null ? "unknown_account"
+                    : user.getPassword() == null ? "no_password" : "wrong_password", user == null ? "none" : user.getId());
             throw new InvalidCredentialsException("Invalid email or password.");
         }
 
         // 3. Check account enabled status
         if (!user.isEnabled()) {
+            log.info("login result=failed reason=account_disabled user_id={}", user.getId());
             throw new UserDisabledException("Your account is disabled. Please contact administration.");
         }
 
-        // Clear failed attempts upon successful login
-        if (loginRateLimiter != null) {
-            loginRateLimiter.recordSuccess(normalizedEmail);
+        // A password that may have been set by someone else needs proof from the address's owner.
+        if (user.isPasswordHeld() || (requireConfirmedPasswords && !user.isPasswordConfirmed())) {
+            log.info("login result=password_unconfirmed user_id={}", user.getId());
+            throw new PasswordConfirmationRequiredException();
         }
 
-        log.info("User logged in successfully: {}", normalizedEmail);
+        loginRateLimiter.recordSuccess(normalizedEmail, clientAddress);
+        log.info("login result=success method=password user_id={} role={}", user.getId(), user.getRole());
 
         // Warm user cache immediately to avoid DB round-trips on subsequent authenticated requests
         if (userCacheService != null) {
-            userCacheService.put(normalizedEmail, new CustomUserDetails(user));
+            userCacheService.put(normalizedEmail, new CustomUserDetails(user), stamp);
         }
 
         // 4. Generate JWT (in-memory CPU work with zero DB connection held)
@@ -210,8 +183,18 @@ public class AuthService {
     @Transactional(readOnly = true)
     public UserResponse getCurrentUser(String email) {
         User user = userRepository.findByEmail(email.trim().toLowerCase())
-                .orElseThrow(() -> new ResourceNotFoundException("User not found for email: " + email));
-        return UserResponse.fromEntity(user);
+                .orElseThrow(() -> new ResourceNotFoundException("Your account was not found."));
+        UserResponse profile = UserResponse.fromEntity(user);
+        return studentRosterService != null && user.getRole() == Role.STUDENT
+                ? studentRosterService.applyVerifiedStudentProfile(profile) : profile;
+    }
+
+    /** Ends every session of this user, on all devices. */
+    @Transactional
+    public void logout(User user) {
+        userRepository.endSessions(user.getId());
+        userCacheService.evict(user.getEmail());
+        log.info("logout user_id={}", user.getId());
     }
 
     /**
@@ -224,14 +207,14 @@ public class AuthService {
         String email = payload.email();
 
         User user = userDatabaseLookupService.findUserByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found for email: " + email));
+                .orElseThrow(() -> new ResourceNotFoundException("Your account was not found."));
 
         if (!user.isEnabled()) {
             throw new UserDisabledException("Your account is disabled. Please contact administration.");
         }
 
         String token = jwtService.generateToken(user, payload.verifiedEmail());
-        log.info("Successfully exchanged one-time code for JWT for user: {}", email);
+        log.info("login result=success method=google user_id={} role={}", user.getId(), user.getRole());
         UserResponse profile = UserResponse.fromEntity(user);
         if (payload.verifiedEmail() && user.getRole() == Role.STUDENT && studentRosterService != null) {
             profile = studentRosterService.applyVerifiedStudentProfile(profile);

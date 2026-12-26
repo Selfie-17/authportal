@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import Navbar from '../components/Navbar';
 import ReportFilters from '../components/teacher/ReportFilters';
 import StudentScoreTable from '../components/teacher/StudentScoreTable';
@@ -43,6 +43,8 @@ export default function TeacherSubmissionsPage() {
     loadGrid(false, null, null, null);
   }, []);
 
+  const loadRef = useRef(0);
+
   const loadGrid = async (
     forceRefresh = false,
     targetSemester = selectedSemester,
@@ -53,6 +55,7 @@ export default function TeacherSubmissionsPage() {
     const cacheKey = targetSemester != null || targetSessionYear != null || normalizedCourseId != null
       ? `${targetSemester ?? 'def'}:${targetSessionYear ?? 'def'}:${normalizedCourseId ?? 'all'}`
       : null;
+    const load = ++loadRef.current;
     const cached = forceRefresh ? null : evaluationService.gridCache.get(cacheKey);
     if (cached) {
       setGridData(cached);
@@ -67,6 +70,7 @@ export default function TeacherSubmissionsPage() {
     }
     try {
       const data = await evaluationService.getGrid(forceRefresh, targetSemester, targetSessionYear, normalizedCourseId);
+      if (load !== loadRef.current) return; // another selection was made meanwhile
       setGridData(data);
       if (targetSemester == null && data?.selectedSemester != null) {
         setSelectedSemester(data.selectedSemester);
@@ -79,9 +83,12 @@ export default function TeacherSubmissionsPage() {
       }
     } catch (err) {
       console.error('Failed to load evaluation grid:', err);
+      if (load !== loadRef.current) return;
+      // Rows of the previous selection must not stand under the new one.
+      if (!cached && !forceRefresh) setGridData((prev) => ({ ...prev, weeks: [], rows: [], totalStudents: 0 }));
       setPageAlert({ type: 'error', message: err.message || 'Failed to load evaluation grid.' });
     } finally {
-      setGridLoading(false);
+      if (load === loadRef.current) setGridLoading(false);
     }
   };
 
@@ -115,7 +122,7 @@ export default function TeacherSubmissionsPage() {
     loadGrid(false, activeSemester, activeSessionYear, numericId);
   };
 
-  const handleFeedbackUpdated = (sId, w, reviewed, text, scoreInfo) => {
+  const handleFeedbackUpdated = (courseId, sId, w, reviewed, text, scoreInfo) => {
     // Extract formatted and numeric score safely
     let formattedScore;
     let numericScore;
@@ -134,26 +141,26 @@ export default function TeacherSubmissionsPage() {
     // In-place update in gridData to reflect immediate review status and marks change without full refetch
     setGridData((prev) => {
       const updatedRows = (prev.rows || []).map((row) => {
-        if (row.studentId === sId && row.evaluations && row.evaluations[w]) {
-          const currentEval = row.evaluations[w];
+        if (row.studentId === sId && row.evaluations?.[w]) {
+          // Only the subject whose report was changed.
+          const update = (currentEval) => ((currentEval.courseId ?? null) !== (courseId ?? null) ? currentEval : {
+            ...currentEval,
+            reviewed: reviewed !== undefined ? reviewed : currentEval.reviewed,
+            feedbackText: text !== undefined ? text : currentEval.feedbackText,
+            finalScore: formattedScore || currentEval.finalScore,
+            numericScore: numericScore !== undefined && !isNaN(numericScore) ? numericScore : currentEval.numericScore,
+            totalScore: (scoreInfo && scoreInfo.totalScore) || currentEval.totalScore,
+            objectiveScore: (scoreInfo && scoreInfo.objectiveScore) || currentEval.objectiveScore,
+            problemUnderstandingScore: (scoreInfo && scoreInfo.problemUnderstandingScore) || currentEval.problemUnderstandingScore,
+            logicScore: (scoreInfo && scoreInfo.logicScore) || currentEval.logicScore,
+            variablesScore: (scoreInfo && scoreInfo.variablesScore) || currentEval.variablesScore,
+            observationScore: (scoreInfo && scoreInfo.observationScore) || currentEval.observationScore,
+          });
+          const more = row.moreEvaluations?.[w];
           return {
             ...row,
-            evaluations: {
-              ...row.evaluations,
-              [w]: {
-                ...currentEval,
-                reviewed: reviewed !== undefined ? reviewed : currentEval.reviewed,
-                feedbackText: text !== undefined ? text : currentEval.feedbackText,
-                finalScore: formattedScore || currentEval.finalScore,
-                numericScore: numericScore !== undefined && !isNaN(numericScore) ? numericScore : currentEval.numericScore,
-                totalScore: (scoreInfo && scoreInfo.totalScore) || currentEval.totalScore,
-                objectiveScore: (scoreInfo && scoreInfo.objectiveScore) || currentEval.objectiveScore,
-                problemUnderstandingScore: (scoreInfo && scoreInfo.problemUnderstandingScore) || currentEval.problemUnderstandingScore,
-                logicScore: (scoreInfo && scoreInfo.logicScore) || currentEval.logicScore,
-                variablesScore: (scoreInfo && scoreInfo.variablesScore) || currentEval.variablesScore,
-                observationScore: (scoreInfo && scoreInfo.observationScore) || currentEval.observationScore,
-              },
-            },
+            evaluations: { ...row.evaluations, [w]: update(row.evaluations[w]) },
+            ...(more && { moreEvaluations: { ...row.moreEvaluations, [w]: more.map(update) } }),
           };
         }
         return row;
@@ -162,11 +169,14 @@ export default function TeacherSubmissionsPage() {
     });
   };
 
+  // The chosen subject, or the subject of the opened record.
+  const reportCourseId = (courseId) => (selectedCourseId !== 'ALL' ? Number(selectedCourseId) : courseId ?? null);
+
   /**
    * Deletes a student's evaluation report for a given week.
    * Prompts for confirmation, calls backend API, shows notification, and refreshes the grid.
    */
-  const handleDeleteReport = async ({ studentId, week }) => {
+  const handleDeleteReport = async ({ studentId, week, courseId }) => {
     const semLabel = activeSemester ? ` (Semester ${activeSemester})` : '';
     const confirmDelete = window.confirm(
       `Are you sure you want to delete the ${week}${semLabel} evaluation report for student ${studentId}?\n\nThis action cannot be undone.`
@@ -175,7 +185,7 @@ export default function TeacherSubmissionsPage() {
 
     try {
       setGridLoading(true);
-      await evaluationService.deleteStudentReport(studentId, week, null, activeSemester);
+      await evaluationService.deleteStudentReport(studentId, week, null, activeSemester, activeSessionYear, reportCourseId(courseId));
       setPageAlert({
         type: 'success',
         message: `Successfully deleted ${week}${semLabel} evaluation report for ${studentId}.`,
@@ -319,11 +329,11 @@ export default function TeacherSubmissionsPage() {
               week={selectedReport.week}
               semester={activeSemester}
               sessionYear={activeSessionYear}
-              courseId={selectedCourseId !== 'ALL' ? Number(selectedCourseId) : null}
+              courseId={reportCourseId(selectedReport.courseId)}
               initialProvider={selectedReport.provider}
               unavailable={Boolean(selectedReport.unavailable)}
               onBack={() => setSelectedReport(null)}
-              onFeedbackUpdated={handleFeedbackUpdated}
+              onFeedbackUpdated={(...change) => handleFeedbackUpdated(selectedReport.courseId, ...change)}
               onReportDeleted={handleReportDeletedFromView}
             />
           </Suspense>

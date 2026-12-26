@@ -1,6 +1,7 @@
 import React from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
+import { escapeHtml } from './safeHtml';
 
 /**
  * Common HTML entities and special characters mapping for mathematical notation.
@@ -91,7 +92,7 @@ export function renderKatexToString(tex, displayMode = false) {
     return rendered;
   } catch (err) {
     console.warn('KaTeX render error:', err);
-    return `<span class="katex-error" title="${err.message}">${tex}</span>`;
+    return `<span class="katex-error" title="${escapeHtml(err.message)}">${escapeHtml(tex)}</span>`;
   }
 }
 

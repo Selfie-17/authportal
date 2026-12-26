@@ -9,7 +9,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 
 import java.util.List;
@@ -95,7 +94,7 @@ class GmailEmailServiceTest {
     void testSendEmailFailure() {
         MimeMessage mimeMessage = new MimeMessage((Session) null);
         when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
-        doThrow(new MailSendException("535 5.7.8 Username and Password not accepted"))
+        doThrow(new org.springframework.mail.MailAuthenticationException("535 5.7.8 Username and Password not accepted"))
                 .when(mailSender).send(any(MimeMessage.class));
 
         EmailSendRequest request = EmailSendRequest.builder()
@@ -105,8 +104,27 @@ class GmailEmailServiceTest {
                 .build();
 
         assertThatThrownBy(() -> gmailEmailService.sendEmail(request))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessageContaining("Gmail SMTP error")
-                .hasMessageContaining("Username and Password not accepted");
+                .isInstanceOf(com.selva.authportal.exception.EmailDeliveryException.class)
+                .hasMessageContaining("Gmail refused the sign-in")
+                .hasMessageNotContaining("535");
+    }
+
+    @Test
+    @DisplayName("Only a failure that certainly happened before sending may be repeated automatically")
+    void testTemporaryFailures() {
+        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+        var request = EmailSendRequest.builder().to("student@rguktn.ac.in").subject("Test").body("Hello").build();
+        java.util.Map<Exception, Boolean> failures = java.util.Map.of(
+                new java.net.ConnectException(), true,
+                org.springframework.web.client.HttpClientErrorException.create(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "", null, null, null), true,
+                org.springframework.web.client.HttpServerErrorException.create(org.springframework.http.HttpStatus.GATEWAY_TIMEOUT, "", null, null, null), false,
+                new java.net.SocketTimeoutException(), false);
+        failures.forEach((failure, temporary) -> {
+            reset(mailSender);
+            when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+            doThrow(new org.springframework.mail.MailSendException("failed", failure)).when(mailSender).send(any(MimeMessage.class));
+            assertThatThrownBy(() -> gmailEmailService.sendEmail(request)).isInstanceOfSatisfying(com.selva.authportal.exception.EmailDeliveryException.class,
+                    e -> assertThat(e.isTemporary()).as(failure.getClass().getSimpleName()).isEqualTo(temporary));
+        });
     }
 }

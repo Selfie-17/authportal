@@ -1,6 +1,5 @@
 package com.selva.authportal.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.dto.EmailStatusResponse;
 import com.selva.authportal.dto.SingleStudentReportResponse;
 import com.selva.authportal.dto.StudentReportEmailRequest;
@@ -12,19 +11,15 @@ import com.selva.authportal.model.EmailBatch;
 import com.selva.authportal.model.EmailBatchRecipient;
 import com.selva.authportal.model.StudentEvaluation;
 import com.selva.authportal.model.User;
-import com.selva.authportal.repository.EmailBatchRecipientRepository;
-import com.selva.authportal.repository.EmailBatchRepository;
-import com.selva.authportal.repository.StudentEvaluationRepository;
-import com.selva.authportal.repository.UserRepository;
+import com.selva.authportal.exception.ConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.*;
 
 /**
@@ -38,12 +33,14 @@ public class ReportEmailService {
 
     private final EmailService emailService;
     private final EvaluationService evaluationService;
-    private final StudentEvaluationRepository evaluationRepository;
-    private final UserRepository userRepository;
-    private final EmailBatchRepository batchRepository;
-    private final EmailBatchRecipientRepository recipientRepository;
-    private final ObjectMapper objectMapper;
+    private final EmailRecipients recipients;
+    private final EmailDeliveries deliveries;
     private final EmailReportHtmlTransformer htmlTransformer;
+    private final AuditService audit;
+
+    /** A finished message and the exact report it carries. */
+    public record Prepared(SingleStudentReportResponse report, EmailSendRequest message) {
+    }
 
     /**
      * Retrieves current Gmail SMTP integration status.
@@ -74,35 +71,62 @@ public class ReportEmailService {
                 .build();
     }
 
-    /**
-     * Sends an evaluated student report (visual HTML report, Gemini JSON, Ollama JSON, or all)
-     * to the student or specified recipient email via Gmail SMTP.
-     */
-    @Transactional
-    public EmailSendResult sendStudentReportEmail(StudentReportEmailRequest request) {
-        String studentId = request.getStudentId().trim().toUpperCase();
-        EvaluationService.WeekInfo weekInfo = EvaluationService.normalizeWeek(request.getWeek());
-        String week = weekInfo.displayName();
-
-        // 1. Duplicate protection check
-        boolean alreadySent = recipientRepository.hasSentReportToStudentForWeek(studentId, week);
-        if (alreadySent && !request.isForceResend()) {
-            throw new IllegalStateException("Report already sent to student " + studentId + " for " + week + ". Enable force resend if you wish to re-dispatch.");
+    /** Sends one report. The email is recorded first, so a failure stays visible in the history. */
+    public EmailSendResult sendStudentReportEmail(StudentReportEmailRequest request, User actor) {
+        String studentId = request.getStudentId().trim().toUpperCase(Locale.ROOT);
+        EmailRecipients.Person student = recipients.person(studentId);
+        String requested = request.getRecipientEmail() == null ? "" : request.getRecipientEmail().trim();
+        String address = requested.isEmpty() ? student.email() : requested;
+        if (address == null) {
+            throw new IllegalArgumentException("No official email address is known for " + studentId
+                    + ". Add the student to the college roster first.");
         }
-
-        // 2. Fetch full SingleStudentReportResponse
-        SingleStudentReportResponse report = evaluationService.getStudentReport(studentId, week, request.getProvider());
-
-        // 3. Resolve recipient email address
-        String recipientEmail = request.getRecipientEmail();
-        if (recipientEmail == null || recipientEmail.trim().isEmpty()) {
-            recipientEmail = resolveStudentEmail(studentId);
-        } else {
-            recipientEmail = recipientEmail.trim();
+        boolean toStudent = address.equalsIgnoreCase(student.email());
+        if (!toStudent && actor != null && TeacherAccessService.isLimited(actor) && !address.equalsIgnoreCase(actor.getEmail())) {
+            throw new AccessDeniedException("A report can only be sent to the student it belongs to, or to yourself.");
         }
+        return send(request, student, address, toStudent ? "REPORT" : "TEST", actor);
+    }
+
+    EmailSendResult send(StudentReportEmailRequest request, EmailRecipients.Person student, String address, String kind, User actor) {
+        Prepared prepared = prepare(request, address, actor);
+        SingleStudentReportResponse report = prepared.report();
+        if ("REPORT".equals(kind) && !request.isForceResend() && recipients.alreadySent(student.studentId(), report.getWeek(),
+                report.getSessionYear(), report.getSemester(), report.getCourseId())) {
+            throw new ConflictException("This report was already sent to " + student.studentId() + " for " + report.getWeek()
+                    + ". Confirm that you want to send it again.");
+        }
+        EmailBatch batch = EmailDeliveries.batch(kind, actor, prepared.message().getSubject(), report.getWeek())
+                .provider(request.getProvider() == null || request.getProvider().isBlank() ? "all" : request.getProvider().trim())
+                .reportFormat(request.getReportFormat() == null ? "html" : request.getReportFormat().trim())
+                .customMessage(request.getCustomMessage())
+                .branch(student.branch()).academicYear(student.year()).section(student.section())
+                .sessionYear(report.getSessionYear()).semester(report.getSemester()).courseId(report.getCourseId()).build();
+        return deliverNow(batch, student.studentId(), report.getCourseId(), prepared.message(), "EMAIL_REPORT_SENT", request.isForceResend());
+    }
+
+    private EmailSendResult deliverNow(EmailBatch batch, String studentId, Long courseId, EmailSendRequest message, String action, boolean repeat) {
+        EmailBatch stored = deliveries.open(batch, new ArrayList<>(List.of(EmailBatchRecipient.builder()
+                .studentId(studentId).courseId(courseId).email(message.getTo()).build())), repeat);
+        try {
+            EmailSendResult result = deliveries.deliver(stored.getRecipients().get(0).getId(), () -> message);
+            audit.done(action, "EMAIL_BATCH", stored.getId(), "kind " + batch.getKind());
+            return result;
+        } catch (RuntimeException e) {
+            audit.failed(action, "EMAIL_BATCH", stored.getId(), "kind " + batch.getKind());
+            throw e;
+        }
+    }
+
+    /** Builds the message. A teacher can only prepare reports of students in the teacher's own classes. */
+    public Prepared prepare(StudentReportEmailRequest request, String recipientEmail, User actor) {
+        String studentId = request.getStudentId().trim().toUpperCase(Locale.ROOT);
+        SingleStudentReportResponse report = evaluationService.getOfficialReport(studentId, request.getWeek(), request.getProvider(),
+                request.getSemester(), request.getSessionYear(), request.getCourseId(), actor);
+        String week = report.getWeek();
 
         // 4. Fetch all evaluation records for this student and week (for raw Gemini and Ollama JSONs)
-        List<StudentEvaluation> evals = evaluationRepository.findAllByStudentIdAndWeek(studentId, week);
+        List<StudentEvaluation> evals = evaluationService.reportRecords(report);
 
         // 5. Build Attachments according to requested reportFormat
         List<EmailAttachment> attachments = new ArrayList<>();
@@ -153,14 +177,8 @@ public class ReportEmailService {
         // 6. Generate Email Subject & Rich Academic HTML Body
         String subject = String.format("[RGUKT Lab Portal] %s Evaluation Report - %s", week, studentId);
 
-        // Resolve student name
-        String studentName = studentId;
-        try {
-            Optional<User> uOpt = userRepository.findByEmail(studentId.toLowerCase() + "@rguktn.ac.in");
-            if (uOpt.isPresent() && uOpt.get().getName() != null && !uOpt.get().getName().isBlank()) {
-                studentName = uOpt.get().getName();
-            }
-        } catch (Exception ignored) {}
+        String name = recipients.person(studentId).name();
+        String studentName = name == null || name.isBlank() ? studentId : name;
 
         // When an HTML report exists, render the report directly as the EMAIL BODY using email-safe HTML/CSS
         String emailHtmlBody;
@@ -181,31 +199,18 @@ public class ReportEmailService {
                 .attachments(attachments)
                 .build();
 
-        EmailSendResult result;
-        try {
-            result = emailService.sendEmail(sendReq);
-
-            // 8. Record successful dispatch in history
-            recordIndividualSendHistory(studentId, recipientEmail, subject, week, "SENT", result.getMessageId(), null);
-
-            return result;
-        } catch (Exception e) {
-            log.error("Failed to dispatch student report to {}: {}", recipientEmail, e.getMessage());
-            // Record failed dispatch in history
-            recordIndividualSendHistory(studentId, recipientEmail, subject, week, "FAILED", null, e.getMessage());
-            throw e;
-        }
+        return new Prepared(report, sendReq);
     }
 
     /**
      * Uploads and emails any arbitrary HTML file or JSON evaluation report directly to any recipient.
      */
-    @Transactional
     public EmailSendResult sendCustomReportEmail(
             MultipartFile file,
             String recipientEmail,
             String subject,
-            String customMessage
+            String customMessage,
+            User actor
     ) throws IOException {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Attached report file cannot be empty.");
@@ -213,6 +218,7 @@ public class ReportEmailService {
         if (recipientEmail == null || recipientEmail.trim().isEmpty()) {
             throw new IllegalArgumentException("Recipient email address is required.");
         }
+        recipients.requireAllowedAddress(actor, recipientEmail);
 
         String filename = file.getOriginalFilename();
         if (filename == null || filename.isBlank()) {
@@ -251,26 +257,19 @@ public class ReportEmailService {
                 .attachments(attachments)
                 .build();
 
-        try {
-            EmailSendResult result = emailService.sendEmail(sendReq);
-            recordIndividualSendHistory("CUSTOM", recipientEmail.trim(), emailSubject, "Custom", "SENT", result.getMessageId(), null);
-            return result;
-        } catch (Exception e) {
-            recordIndividualSendHistory("CUSTOM", recipientEmail.trim(), emailSubject, "Custom", "FAILED", null, e.getMessage());
-            throw e;
-        }
+        return sendFile(sendReq, actor);
     }
 
     /**
      * Sends raw content (HTML or JSON string) as an attached email document.
      */
-    @Transactional
     public EmailSendResult sendRawContentEmail(
             String recipientEmail,
             String subject,
             String filename,
             String content,
-            String customMessage
+            String customMessage,
+            User actor
     ) {
         if (content == null || content.isBlank()) {
             throw new IllegalArgumentException("Report content cannot be empty.");
@@ -278,6 +277,7 @@ public class ReportEmailService {
         if (recipientEmail == null || recipientEmail.trim().isEmpty()) {
             throw new IllegalArgumentException("Recipient email address is required.");
         }
+        recipients.requireAllowedAddress(actor, recipientEmail);
 
         String safeFilename = (filename != null && !filename.isBlank()) ? filename.trim() : "report.html";
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
@@ -310,72 +310,18 @@ public class ReportEmailService {
                 .attachments(attachments)
                 .build();
 
-        try {
-            EmailSendResult result = emailService.sendEmail(sendReq);
-            recordIndividualSendHistory("RAW", recipientEmail.trim(), emailSubject, "Raw", "SENT", result.getMessageId(), null);
-            return result;
-        } catch (Exception e) {
-            recordIndividualSendHistory("RAW", recipientEmail.trim(), emailSubject, "Raw", "FAILED", null, e.getMessage());
-            throw e;
-        }
+        return sendFile(sendReq, actor);
     }
 
-    /**
-     * Records an individual report send operation in EmailBatch and EmailBatchRecipient.
-     * Guarantees that duplicate protection and history tables capture single as well as batch sends.
-     */
-    private void recordIndividualSendHistory(
-            String studentId,
-            String email,
-            String subject,
-            String week,
-            String status,
-            String messageId,
-            String errorMessage
-    ) {
-        try {
-            EmailBatch batch = EmailBatch.builder()
-                    .week(week != null ? week : "Week")
-                    .subject(subject)
-                    .provider("single")
-                    .reportFormat("html")
-                    .totalRecipients(1)
-                    .sentCount("SENT".equalsIgnoreCase(status) ? 1 : 0)
-                    .failedCount("FAILED".equalsIgnoreCase(status) ? 1 : 0)
-                    .pendingCount(0)
-                    .status("SENT".equalsIgnoreCase(status) ? "COMPLETED" : "FAILED")
-                    .createdBy("SYSTEM")
-                    .completedAt(Instant.now())
-                    .build();
-
-            EmailBatchRecipient rec = EmailBatchRecipient.builder()
-                    .batch(batch)
-                    .studentId(studentId)
-                    .email(email)
-                    .status(status)
-                    .messageId(messageId)
-                    .errorMessage(errorMessage)
-                    .sentAt(Instant.now())
-                    .retryCount(0)
-                    .build();
-
-            batch.setRecipients(List.of(rec));
-            batchRepository.save(batch);
-        } catch (Exception e) {
-            log.warn("Could not save email history record for {}: {}", studentId, e.getMessage());
+    /** A message that is not a stored report: a file, pasted content or an administrator's own text. */
+    public EmailSendResult sendFile(EmailSendRequest message, User actor) {
+        if (message.getTo() == null || message.getTo().isBlank()) {
+            throw new IllegalArgumentException("Recipient email address is required.");
         }
-    }
-
-    /**
-     * Resolves student email from database User record or RGUKT institutional pattern.
-     */
-    public String resolveStudentEmail(String studentId) {
-        String email = studentId.toLowerCase() + "@rguktn.ac.in";
-        Optional<User> userOpt = userRepository.findByEmail(email);
-        if (userOpt.isPresent()) {
-            return userOpt.get().getEmail();
-        }
-        return email;
+        recipients.requireAllowedAddress(actor, message.getTo());
+        String subject = message.getSubject() == null || message.getSubject().isBlank() ? "(No Subject)" : message.getSubject().trim();
+        return deliverNow(EmailDeliveries.batch("FILE", actor, subject, "Custom").provider("single").build(),
+                "CUSTOM", null, message, "EMAIL_FILE_SENT", true);
     }
 
     /**
@@ -471,7 +417,7 @@ public class ReportEmailService {
         String finalScore = report.getFinalScore() != null ? report.getFinalScore() : "N/A";
         String grade = report.getGrade() != null ? report.getGrade() : "-";
         String status = report.getStatus() != null ? report.getStatus() : "Evaluated";
-        String provider = report.getProvider() != null ? report.getProvider().toUpperCase() : "AI";
+        String provider = report.isLabMarks() ? "Faculty" : report.getProvider() != null ? report.getProvider().toUpperCase() : "AI";
         String modelName = report.getModelName() != null ? " (" + report.getModelName() + ")" : "";
         String assessment = report.getAssessment() != null ? report.getAssessment() : "No assessment summary available.";
         String feedback = report.getFeedbackText() != null ? report.getFeedbackText() : "";
@@ -509,20 +455,22 @@ public class ReportEmailService {
         sb.append("<div style=\"font-size:12px; font-weight:700; text-transform:uppercase; color:#64748b;\">Awarded Marks</div>\n");
         sb.append("<div style=\"font-size:32px; font-weight:800; color:#2563eb; margin:4px 0;\">").append(escapeHtml(finalScore)).append("</div>\n");
         sb.append("<div>");
-        sb.append("<span style=\"background:#dbeafe; color:#1e40af; padding:3px 10px; border-radius:12px; font-size:12px; font-weight:700; margin-right:6px;\">Grade: ").append(escapeHtml(grade)).append("</span>");
+        if (!report.isLabMarks()) sb.append("<span style=\"background:#dbeafe; color:#1e40af; padding:3px 10px; border-radius:12px; font-size:12px; font-weight:700; margin-right:6px;\">Grade: ").append(escapeHtml(grade)).append("</span>");
         sb.append("<span style=\"background:#dcfce7; color:#166534; padding:3px 10px; border-radius:12px; font-size:12px; font-weight:700; margin-right:6px;\">").append(escapeHtml(status)).append("</span>");
         sb.append("<span style=\"background:#f3e8ff; color:#6b21a8; padding:3px 10px; border-radius:12px; font-size:12px; font-weight:700;\">").append(escapeHtml(provider)).append(escapeHtml(modelName)).append("</span>");
         sb.append("</div></td></tr></table>\n");
 
-        // Rubric Breakdown
-        sb.append("<div style=\"font-size:15px; font-weight:700; color:#0f172a; margin-bottom:8px;\">Criteria Breakdown</div>\n");
-        sb.append("<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse; font-size:13px; margin-bottom:20px;\">\n");
-        if (report.getObjectiveScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Objective</td><td align=\"right\"><strong>").append(report.getObjectiveScore()).append("</strong></td></tr>\n");
-        if (report.getProblemUnderstandingScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Problem Understanding</td><td align=\"right\"><strong>").append(report.getProblemUnderstandingScore()).append("</strong></td></tr>\n");
-        if (report.getLogicScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Logic & Approach</td><td align=\"right\"><strong>").append(report.getLogicScore()).append("</strong></td></tr>\n");
-        if (report.getVariablesScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Variables & Purpose</td><td align=\"right\"><strong>").append(report.getVariablesScore()).append("</strong></td></tr>\n");
-        if (report.getObservationScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Observations / Output</td><td align=\"right\"><strong>").append(report.getObservationScore()).append("</strong></td></tr>\n");
-        sb.append("</table>\n");
+        // Marks of a lab submission have no criteria and no AI assessment.
+        if (!report.isLabMarks()) {
+            sb.append("<div style=\"font-size:15px; font-weight:700; color:#0f172a; margin-bottom:8px;\">Criteria Breakdown</div>\n");
+            sb.append("<table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse; font-size:13px; margin-bottom:20px;\">\n");
+            if (report.getObjectiveScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Objective</td><td align=\"right\"><strong>").append(escapeHtml(report.getObjectiveScore())).append("</strong></td></tr>\n");
+            if (report.getProblemUnderstandingScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Problem Understanding</td><td align=\"right\"><strong>").append(escapeHtml(report.getProblemUnderstandingScore())).append("</strong></td></tr>\n");
+            if (report.getLogicScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Logic & Approach</td><td align=\"right\"><strong>").append(escapeHtml(report.getLogicScore())).append("</strong></td></tr>\n");
+            if (report.getVariablesScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Variables & Purpose</td><td align=\"right\"><strong>").append(escapeHtml(report.getVariablesScore())).append("</strong></td></tr>\n");
+            if (report.getObservationScore() != null) sb.append("<tr style=\"border-bottom:1px solid #f1f5f9;\"><td style=\"color:#475569;\">Observations / Output</td><td align=\"right\"><strong>").append(escapeHtml(report.getObservationScore())).append("</strong></td></tr>\n");
+            sb.append("</table>\n");
+        }
 
         // Teacher Feedback if present
         if (report.isReviewed() && !feedback.isBlank()) {
@@ -531,8 +479,8 @@ public class ReportEmailService {
         }
 
         // Assessment
-        sb.append("<div style=\"font-size:15px; font-weight:700; color:#0f172a; margin-bottom:6px;\">Assessment Summary</div>\n");
-        sb.append("<p style=\"font-size:14px; line-height:1.6; color:#334155; margin-bottom:20px;\">").append(escapeHtml(assessment)).append("</p>\n");
+        if (!report.isLabMarks()) sb.append("<div style=\"font-size:15px; font-weight:700; color:#0f172a; margin-bottom:6px;\">Assessment Summary</div>\n");
+        if (!report.isLabMarks()) sb.append("<p style=\"font-size:14px; line-height:1.6; color:#334155; margin-bottom:20px;\">").append(escapeHtml(assessment)).append("</p>\n");
 
         sb.append("<hr style=\"border:none; border-top:1px solid #e2e8f0; margin:20px 0 16px 0;\" />\n");
         sb.append("<p style=\"margin:0; font-size:14px; color:#334155;\">Regards,<br/><strong>RGUKT Academic Portal</strong></p>\n");
@@ -591,7 +539,7 @@ public class ReportEmailService {
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html>\n<html lang='en'>\n<head>\n<meta charset='UTF-8'>\n");
         sb.append("<meta name='viewport' content='width=device-width, initial-scale=1.0'>\n");
-        sb.append("<title>Evaluation Report - ").append(report.getStudentId()).append(" - ").append(report.getWeek()).append("</title>\n");
+        sb.append("<title>Evaluation Report - ").append(escapeHtml(report.getStudentId())).append(" - ").append(escapeHtml(report.getWeek())).append("</title>\n");
         sb.append("<style>\n");
         sb.append(":root { --primary: #2563eb; --primary-dark: #1d4ed8; --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; }\n");
         sb.append("body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 2rem 1rem; }\n");
@@ -620,38 +568,41 @@ public class ReportEmailService {
         sb.append("<div class='report-wrapper'>\n");
         sb.append("<div class='banner'>\n");
         sb.append("<h1>RGUKT Academic C-Program Lab Portal</h1>\n");
-        sb.append("<p>Laboratory Evaluation Report • ").append(report.getWeek()).append("</p>\n");
+        sb.append("<p>Laboratory Evaluation Report • ").append(escapeHtml(report.getWeek())).append("</p>\n");
         sb.append("<div class='badges'>\n");
-        sb.append("<span class='badge badge-blue'>Student: ").append(report.getStudentId()).append("</span>\n");
-        if (report.getGrade() != null) sb.append("<span class='badge badge-green'>Grade: ").append(report.getGrade()).append("</span>\n");
-        if (report.getProvider() != null) sb.append("<span class='badge badge-purple'>Provider: ").append(report.getProvider().toUpperCase()).append("</span>\n");
+        sb.append("<span class='badge badge-blue'>Student: ").append(escapeHtml(report.getStudentId())).append("</span>\n");
+        if (report.getSubject() != null) sb.append("<span class='badge badge-blue'>Subject: ").append(escapeHtml(report.getSubject())).append("</span>\n");
+        if (report.getGrade() != null) sb.append("<span class='badge badge-green'>Grade: ").append(escapeHtml(report.getGrade())).append("</span>\n");
+        if (report.getProvider() != null) sb.append("<span class='badge badge-purple'>Provider: ").append(escapeHtml(report.getProvider().toUpperCase())).append("</span>\n");
         if (report.isReviewed()) sb.append("<span class='badge badge-green'>Reviewed by Faculty ✓</span>\n");
         sb.append("</div>\n</div>\n");
 
         sb.append("<div class='body'>\n");
         sb.append("<div class='score-grid'>\n");
-        sb.append("<div class='score-box'><div class='score-lbl'>Final Score</div><div class='score-val'>").append(report.getFinalScore() != null ? report.getFinalScore() : "-").append("</div></div>\n");
-        sb.append("<div class='score-box'><div class='score-lbl'>Grade</div><div class='score-val' style='color:#166534;'>").append(report.getGrade() != null ? report.getGrade() : "-").append("</div></div>\n");
-        sb.append("<div class='score-box'><div class='score-lbl'>Status</div><div class='score-val' style='font-size:1.15rem; color:#0f172a; margin-top:0.6rem;'>").append(report.getStatus() != null ? report.getStatus() : "-").append("</div></div>\n");
+        sb.append("<div class='score-box'><div class='score-lbl'>Final Score</div><div class='score-val'>").append(escapeHtml(report.getFinalScore() != null ? report.getFinalScore() : "-")).append("</div></div>\n");
+        if (!report.isLabMarks()) sb.append("<div class='score-box'><div class='score-lbl'>Grade</div><div class='score-val' style='color:#166534;'>").append(escapeHtml(report.getGrade() != null ? report.getGrade() : "-")).append("</div></div>\n");
+        sb.append("<div class='score-box'><div class='score-lbl'>Status</div><div class='score-val' style='font-size:1.15rem; color:#0f172a; margin-top:0.6rem;'>").append(escapeHtml(report.getStatus() != null ? report.getStatus() : "-")).append("</div></div>\n");
         sb.append("</div>\n");
 
-        sb.append("<h3>Rubric & Criteria Breakdown</h3>\n");
-        sb.append("<div class='table-wrap'><table><thead><tr><th>Criterion</th><th>Awarded Score</th></tr></thead><tbody>\n");
-        if (report.getObjectiveScore() != null) sb.append("<tr><td>Objective of the Lab</td><td><strong>").append(report.getObjectiveScore()).append("</strong></td></tr>\n");
-        if (report.getProblemUnderstandingScore() != null) sb.append("<tr><td>Problem Understanding</td><td><strong>").append(report.getProblemUnderstandingScore()).append("</strong></td></tr>\n");
-        if (report.getLogicScore() != null) sb.append("<tr><td>Logic / Approach Used</td><td><strong>").append(report.getLogicScore()).append("</strong></td></tr>\n");
-        if (report.getVariablesScore() != null) sb.append("<tr><td>Important Variables</td><td><strong>").append(report.getVariablesScore()).append("</strong></td></tr>\n");
-        if (report.getObservationScore() != null) sb.append("<tr><td>What I Observed</td><td><strong>").append(report.getObservationScore()).append("</strong></td></tr>\n");
-        if (report.getTotalScore() != null) sb.append("<tr><td><strong>Total Score</strong></td><td><strong>").append(report.getTotalScore()).append("</strong></td></tr>\n");
-        sb.append("</tbody></table></div>\n");
+        if (!report.isLabMarks()) {
+            sb.append("<h3>Rubric & Criteria Breakdown</h3>\n");
+            sb.append("<div class='table-wrap'><table><thead><tr><th>Criterion</th><th>Awarded Score</th></tr></thead><tbody>\n");
+            if (report.getObjectiveScore() != null) sb.append("<tr><td>Objective of the Lab</td><td><strong>").append(escapeHtml(report.getObjectiveScore())).append("</strong></td></tr>\n");
+            if (report.getProblemUnderstandingScore() != null) sb.append("<tr><td>Problem Understanding</td><td><strong>").append(escapeHtml(report.getProblemUnderstandingScore())).append("</strong></td></tr>\n");
+            if (report.getLogicScore() != null) sb.append("<tr><td>Logic / Approach Used</td><td><strong>").append(escapeHtml(report.getLogicScore())).append("</strong></td></tr>\n");
+            if (report.getVariablesScore() != null) sb.append("<tr><td>Important Variables</td><td><strong>").append(escapeHtml(report.getVariablesScore())).append("</strong></td></tr>\n");
+            if (report.getObservationScore() != null) sb.append("<tr><td>What I Observed</td><td><strong>").append(escapeHtml(report.getObservationScore())).append("</strong></td></tr>\n");
+            if (report.getTotalScore() != null) sb.append("<tr><td><strong>Total Score</strong></td><td><strong>").append(escapeHtml(report.getTotalScore())).append("</strong></td></tr>\n");
+            sb.append("</tbody></table></div>\n");
+        }
 
         if (report.isReviewed() && report.getFeedbackText() != null && !report.getFeedbackText().isBlank()) {
             sb.append("<h3>Faculty Feedback</h3>\n");
             sb.append("<div class='box-blue'>").append(escapeHtml(report.getFeedbackText())).append("</div>\n");
         }
 
-        sb.append("<h3>Overall Assessment</h3>\n");
-        sb.append("<p style='line-height:1.6;'>").append(escapeHtml(report.getAssessment() != null ? report.getAssessment() : "No assessment provided.")).append("</p>\n");
+        if (!report.isLabMarks()) sb.append("<h3>Overall Assessment</h3>\n");
+        if (!report.isLabMarks()) sb.append("<p style='line-height:1.6;'>").append(escapeHtml(report.getAssessment() != null ? report.getAssessment() : "No assessment provided.")).append("</p>\n");
 
         if (report.getStrengths() != null && !report.getStrengths().isEmpty()) {
             sb.append("<h3>Strengths</h3><ul>\n");

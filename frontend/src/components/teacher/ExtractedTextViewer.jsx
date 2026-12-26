@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { renderMathNodes, renderMathInHtml } from '../../utils/mathRenderer';
+import { safeHtml } from '../../utils/safeHtml';
 
 /**
  * Helper to render math formulas ($...$, $$...$$, LaTeX) and special characters,
@@ -19,31 +20,13 @@ function containsHtml(str) {
 }
 
 /**
- * Sanitizes dirty HTML strings using browser DOMParser and highlights search query matches.
- * Strips script, iframe, embed, and inline event handlers to prevent XSS.
+ * Highlights search matches and renders formulas, then sanitizes the final HTML.
  */
 function sanitizeAndHighlightHtml(dirtyHtml, query) {
   if (!dirtyHtml) return '';
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(dirtyHtml, 'text/html');
-
-    // Strip dangerous tags
-    const forbidden = doc.querySelectorAll('script, iframe, object, embed, base, link, meta, style, applet');
-    forbidden.forEach((el) => el.remove());
-
-    // Strip dangerous attributes (on*, javascript: URIs)
-    const allElements = doc.body.querySelectorAll('*');
-    allElements.forEach((el) => {
-      for (let i = el.attributes.length - 1; i >= 0; i--) {
-        const attr = el.attributes[i];
-        const name = attr.name.toLowerCase();
-        const val = attr.value.toLowerCase().trim();
-        if (name.startsWith('on') || val.startsWith('javascript:') || val.startsWith('data:text/html')) {
-          el.removeAttribute(attr.name);
-        }
-      }
-    });
 
     // Highlight search keywords inside text nodes
     if (query && query.trim()) {
@@ -76,10 +59,10 @@ function sanitizeAndHighlightHtml(dirtyHtml, query) {
       });
     }
 
-    return renderMathInHtml(doc.body.innerHTML);
+    return safeHtml(renderMathInHtml(doc.body.innerHTML));
   } catch (err) {
     console.warn('HTML sanitization error:', err);
-    return renderMathInHtml(dirtyHtml);
+    return safeHtml(dirtyHtml);
   }
 }
 

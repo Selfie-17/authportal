@@ -13,6 +13,8 @@ import java.util.Optional;
 @Repository
 public interface SubmissionFileRepository extends JpaRepository<SubmissionFile, Long> {
 
+    boolean existsByStorageKey(String storageKey);
+
     List<SubmissionFile> findBySubmissionId(Long submissionId);
 
     Optional<SubmissionFile> findByIdAndSubmissionId(Long id, Long submissionId);

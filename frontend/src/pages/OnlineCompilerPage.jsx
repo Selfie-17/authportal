@@ -524,9 +524,6 @@ export default function OnlineCompilerPage() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    trackerRef.current?.enqueue('COMPILE_ATTEMPT', validEntry, language);
-    trackerRef.current?.enqueue('EXECUTION_ATTEMPT', validEntry, language);
-
     try {
       const res = await compilerService.run({
         language,
@@ -534,6 +531,7 @@ export default function OnlineCompilerPage() {
         files: filesRef.current.map((f) => ({ path: f.path, content: f.content })),
         stdin,
         signal: controller.signal,
+        codingSession: trackerRef.current?.sessionId, // the server records the result
       });
       const nowStr = new Date().toLocaleTimeString();
       setLastRunAt(nowStr);
@@ -551,29 +549,8 @@ export default function OnlineCompilerPage() {
         ...prev.slice(0, 9),
       ]);
 
-      if (res.status === 'COMPILATION_ERROR') {
-        trackerRef.current?.enqueue('COMPILE_FAILURE', validEntry, language, {
-          errorCategory: 'COMPILATION_ERROR',
-          problemCount: res.problems?.length || 0,
-        });
-        if (res.problems?.length > 0) {
-          setBottomTab('problems');
-        }
-      } else {
-        trackerRef.current?.enqueue('COMPILE_SUCCESS', validEntry, language, {
-          executionTimeMs: res.executionTimeMs,
-        });
-        if (res.status === 'TIME_LIMIT_EXCEEDED') {
-          trackerRef.current?.enqueue('TIMEOUT', validEntry, language, {
-            errorCategory: 'TIMEOUT',
-            executionTimeMs: res.executionTimeMs,
-          });
-        } else if (res.status !== 'SUCCESS') {
-          trackerRef.current?.enqueue('RUNTIME_ERROR', validEntry, language, {
-            errorCategory: res.errorCategory || res.status,
-            exitCode: res.exitCode,
-          });
-        }
+      if (res.status === 'COMPILATION_ERROR' && res.problems?.length > 0) {
+        setBottomTab('problems');
       }
 
       trackerRef.current?.snapshot({

@@ -1,5 +1,7 @@
 package com.selva.authportal.service.storage;
 
+import com.selva.authportal.exception.StorageUnavailableException;
+import java.util.UUID;
 import com.selva.authportal.service.StorageService;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -44,11 +46,19 @@ public class LocalStorageService implements StorageService {
     public String storeFile(InputStream inputStream, String storageKey, String contentType, long sizeBytes) throws IOException {
         Path destinationPath = resolveAndValidate(storageKey);
 
-        if (destinationPath.getParent() != null) {
+        // Written beside the target first, so a broken upload never leaves half a file under its real name.
+        Path partial = destinationPath.resolveSibling(destinationPath.getFileName() + "." + UUID.randomUUID() + ".part");
+        try {
             Files.createDirectories(destinationPath.getParent());
+            long written = Files.copy(inputStream, partial);
+            if (sizeBytes >= 0 && written != sizeBytes) {
+                throw new IOException("Expected " + sizeBytes + " bytes but received " + written);
+            }
+            Files.move(partial, destinationPath, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            Files.deleteIfExists(partial);
+            throw new StorageUnavailableException("A file could not be stored.", e);
         }
-
-        Files.copy(inputStream, destinationPath, StandardCopyOption.REPLACE_EXISTING);
         log.debug("Stored file locally at: {}", destinationPath);
         return storageKey;
     }
@@ -61,7 +71,7 @@ public class LocalStorageService implements StorageService {
             throw new FileNotFoundException("Local file not found: " + storageKey);
         }
 
-        return Files.newInputStream(filePath);
+        return new StoredFileStream(Files.newInputStream(filePath));
     }
 
     @Override
@@ -94,14 +104,7 @@ public class LocalStorageService implements StorageService {
 
         if (Files.isDirectory(targetPath)) {
             try (Stream<Path> stream = Files.walk(targetPath)) {
-                stream.sorted(Comparator.reverseOrder())
-                        .forEach(p -> {
-                            try {
-                                Files.delete(p);
-                            } catch (IOException e) {
-                                log.warn("Failed to delete path during directory purge: {}", p, e);
-                            }
-                        });
+                for (Path p : stream.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
             }
             log.info("Purged local directory: {}", targetPath);
         } else {

@@ -41,6 +41,15 @@ public class EmailAutomationConfig {
     @Column(name = "week", length = 32)
     private String week;
 
+    @Column(name = "session_year")
+    private Integer sessionYear;
+
+    @Column(columnDefinition = "TINYINT")
+    private Integer semester;
+
+    @Column(name = "course_id")
+    private Long courseId;
+
     @Column(name = "report_format", nullable = false, length = 32)
     @Builder.Default
     private String reportFormat = "html";
@@ -49,7 +58,7 @@ public class EmailAutomationConfig {
     @Builder.Default
     private String provider = "all";
 
-    @Column(name = "gmail_refresh_token", length = 512)
+    @Column(name = "gmail_refresh_token", length = 1024)
     private String gmailRefreshToken;
 
     @Column(name = "gmail_connected_email", length = 255)

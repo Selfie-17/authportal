@@ -19,6 +19,7 @@ public interface EmailBatchRecipientRepository extends JpaRepository<EmailBatchR
     @Query("""
             SELECT r FROM EmailBatchRecipient r
             WHERE (:failedOnly = false OR r.status = 'FAILED')
+              AND (:sender IS NULL OR r.batch.createdBy = :sender)
               AND (:term = '' OR LOCATE(:term, LOWER(r.studentId)) > 0
                 OR LOCATE(:term, LOWER(r.email)) > 0
                 OR EXISTS (SELECT 1 FROM User u
@@ -26,16 +27,10 @@ public interface EmailBatchRecipientRepository extends JpaRepository<EmailBatchR
                       AND LOCATE(:term, LOWER(u.name)) > 0))
             ORDER BY r.sentAt DESC, r.id DESC
             """)
-    Page<EmailBatchRecipient> findHistoryPage(@Param("failedOnly") boolean failedOnly,
+    Page<EmailBatchRecipient> findHistoryPage(@Param("sender") String sender, @Param("failedOnly") boolean failedOnly,
                                               @Param("term") String term, Pageable pageable);
 
     List<EmailBatchRecipient> findByBatchIdOrderByIdAsc(Long batchId);
 
     List<EmailBatchRecipient> findByBatchIdAndStatus(Long batchId, String status);
-
-    @Query("SELECT COUNT(r) FROM EmailBatchRecipient r WHERE r.sentAt >= :since AND r.status = 'SENT'")
-    long countSentSince(@Param("since") Instant since);
-
-    @Query("SELECT COUNT(r) > 0 FROM EmailBatchRecipient r JOIN r.batch b WHERE r.studentId = :studentId AND b.week = :week AND r.status = 'SENT'")
-    boolean hasSentReportToStudentForWeek(@Param("studentId") String studentId, @Param("week") String week);
 }

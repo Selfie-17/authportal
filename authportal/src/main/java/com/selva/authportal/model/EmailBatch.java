@@ -30,6 +30,20 @@ public class EmailBatch {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** REPORT = to the student, TEST = a copy to somebody else, FILE = a single file, ZIP = uploaded reports. */
+    @Column(nullable = false, length = 16)
+    @Builder.Default
+    private String kind = "REPORT";
+
+    @Column(name = "session_year")
+    private Integer sessionYear;
+
+    @Column(columnDefinition = "TINYINT")
+    private Integer semester;
+
+    @Column(name = "course_id")
+    private Long courseId;
+
     @Column(name = "academic_year", length = 32)
     private String academicYear;
 

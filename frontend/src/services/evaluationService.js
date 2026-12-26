@@ -1,3 +1,4 @@
+import { openPdfTab, showPdfTabError } from '../utils/pdfTab';
 import { API_ENDPOINTS } from '../config/api';
 import { authService } from './authService';
 import { reportCache } from './cache/reportCache';
@@ -13,6 +14,17 @@ const pendingRequests = new Map();
  * Supports multi-provider AI evaluations (Gemini, Ollama), client-side memoization,
  * and instant 0ms report/PDF switching.
  */
+// Marks that are being saved. A report is read only afterwards, or it would show the marks from before.
+const runningSaves = new Set();
+let reportGeneration = 0;
+
+/** Forgets loaded reports, and also those still on their way, which may hold older marks. */
+function forgetReports() {
+  reportCache.clear();
+  reportGeneration += 1;
+  [...pendingRequests.keys()].filter((key) => key.startsWith('report:')).forEach((key) => pendingRequests.delete(key));
+}
+
 export const evaluationService = {
   // Re-export cache instances for explicit invalidation when needed
   reportCache,
@@ -90,7 +102,7 @@ export const evaluationService = {
   /**
    * Uploads an evaluation JSON file (multipart/form-data) with optional provider and semester.
    */
-  async uploadJsonFile(file, provider = null, semester = null) {
+  async uploadJsonFile(file, provider = null, semester = null, sessionYear = null, courseId = null) {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -103,6 +115,8 @@ export const evaluationService = {
     const params = new URLSearchParams();
     if (provider) params.append('provider', provider);
     if (semester != null) params.append('semester', String(semester));
+    if (sessionYear != null) params.append('sessionYear', String(sessionYear));
+    if (courseId) params.append('courseId', String(courseId));
     const qs = params.toString();
     const url = qs
       ? `${API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD}?${qs}`
@@ -120,7 +134,16 @@ export const evaluationService = {
     }
     // Invalidate grid and report caches on new upload
     gridCache.invalidate();
-    reportCache.clear();
+    forgetReports();
+    return data;
+  },
+
+  /** Subjects of one term, for the import form. */
+  async getSubjects(sessionYear, semester) {
+    const response = await fetch(`${API_ENDPOINTS.TEACHER_EVALUATIONS_UPLOAD.replace(/upload$/, 'subjects')}?sessionYear=${sessionYear}&semester=${semester}`,
+      { headers: this.getHeaders() });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data?.message || 'The subjects could not be loaded.');
     return data;
   },
 
@@ -148,8 +171,14 @@ export const evaluationService = {
     }
     // Invalidate grid and report caches on new upload
     gridCache.invalidate();
-    reportCache.clear();
+    forgetReports();
     return data;
+  },
+
+  /** Lets later readers wait for a save that is running or queued. */
+  trackSave(save) {
+    runningSaves.add(save);
+    save.finally(() => runningSaves.delete(save));
   },
 
   /**
@@ -165,8 +194,11 @@ export const evaluationService = {
     const normWeek = week.trim();
     const cacheParts = [normWeek];
     if (semester != null) cacheParts.push(`sem${semester}`);
+    if (sessionYear != null) cacheParts.push(`session${sessionYear}`);
     if (courseId != null) cacheParts.push(`course${courseId}`);
     const cacheWeek = cacheParts.join('::');
+
+    while (runningSaves.size) await Promise.allSettled([...runningSaves]);
 
     // 1. Check in-memory report cache (0ms instant return)
 
@@ -175,6 +207,7 @@ export const evaluationService = {
       if (provider && cached.reports && cached.reports[provider.toLowerCase()]) {
         return {
           ...cached.reports[provider.toLowerCase()],
+          studentEmail: cached.studentEmail,
           reports: cached.reports,
           availableProviders: cached.availableProviders || Object.keys(cached.reports),
         };
@@ -188,6 +221,7 @@ export const evaluationService = {
       return pendingRequests.get(reqKey);
     }
 
+    const generation = reportGeneration;
     const fetchPromise = (async () => {
       try {
         const params = new URLSearchParams({ studentId: normId, week: normWeek });
@@ -217,13 +251,10 @@ export const evaluationService = {
         const data = await response.json();
 
         // Cache the multi-provider response
-        reportCache.set(normId, cacheWeek, data);
-        if (semester == null && data?.semester != null) {
-          reportCache.set(normId, `${normWeek}::sem${data.semester}`, data);
-        }
+        if (generation === reportGeneration) reportCache.set(normId, cacheWeek, data);
         return data;
       } finally {
-        pendingRequests.delete(reqKey);
+        if (pendingRequests.get(reqKey) === fetchPromise) pendingRequests.delete(reqKey);
       }
     })();
 
@@ -243,30 +274,12 @@ export const evaluationService = {
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.message || 'Failed to save teacher feedback.');
+      throw Object.assign(new Error(data.message || 'Failed to save teacher feedback.'), { status: response.status });
     }
 
-    // Update in-memory cache with new feedback state
-    if (payload.studentId && payload.week) {
-      const targetKeys = [
-        payload.week,
-        payload.semester != null ? `${payload.week}::sem${payload.semester}` : null,
-      ].filter(Boolean);
-      targetKeys.forEach((wk) => {
-        if (reportCache.has(payload.studentId, wk)) {
-          const cached = reportCache.get(payload.studentId, wk);
-          cached.reviewed = payload.reviewed;
-          cached.feedbackText = payload.feedbackText;
-          if (cached.reports) {
-            Object.values(cached.reports).forEach((r) => {
-              r.reviewed = payload.reviewed;
-              r.feedbackText = payload.feedbackText;
-            });
-          }
-          reportCache.set(payload.studentId, wk, cached);
-        }
-      });
-    }
+    // The next opening must show what is stored now.
+    gridCache.invalidate();
+    forgetReports();
 
     return data;
   },
@@ -277,17 +290,19 @@ export const evaluationService = {
   async updateScore(payload) {
     const response = await fetch(API_ENDPOINTS.TEACHER_EVALUATIONS_SCORE, {
       method: 'PATCH',
+      keepalive: true, // a change made just before the page closes still arrives
       headers: this.getHeaders(),
       body: JSON.stringify(payload),
     });
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.message || 'Failed to update marks.');
+      throw Object.assign(new Error(data.message || 'Failed to update marks.'), { status: response.status });
     }
 
-    // Invalidate grid cache so table updates on next review
+    // The table and a reopened report must show the new marks.
     gridCache.invalidate();
+    forgetReports();
 
     return data;
   },
@@ -295,12 +310,13 @@ export const evaluationService = {
   /**
    * Deletes a student's evaluation report for a specific week (optionally provider-scoped), or all reports if week is omitted.
    */
-  async deleteStudentReport(studentId, week, provider = null, semester = null, sessionYear = null) {
+  async deleteStudentReport(studentId, week, provider = null, semester = null, sessionYear = null, courseId = null) {
     const params = new URLSearchParams({ studentId });
     if (week) params.append('week', week);
     if (provider) params.append('provider', provider);
     if (semester != null) params.append('semester', String(semester));
     if (sessionYear != null) params.append('sessionYear', String(sessionYear));
+    if (courseId != null) params.append('courseId', String(courseId));
     const url = `${API_ENDPOINTS.TEACHER_EVALUATIONS_REPORT}?${params.toString()}`;
 
     const response = await fetch(url, {
@@ -314,29 +330,26 @@ export const evaluationService = {
     }
 
     // Invalidate caches
-    if (studentId && week) {
-      reportCache.invalidate(studentId, week);
-      if (semester != null) {
-        reportCache.invalidate(studentId, `${week}::sem${semester}`);
-      }
-      pdfCache.revoke(studentId, week);
-    } else {
-      reportCache.clear();
-      pdfCache.clear();
-    }
+    forgetReports();
+    pdfCache.clear();
     gridCache.invalidate();
 
     return await response.json();
+  },
+
+  /** A PDF belongs to one term and subject, so the cache must keep them apart. */
+  pdfCacheWeek(week, { semester, sessionYear, courseId } = {}) {
+    return [week, semester ?? '', sessionYear ?? '', courseId ?? ''].join('::');
   },
 
   /**
    * Fetches the student's uploaded PDF report as both a secure Blob URL and Uint8Array data.
    * Memoizes in pdfCache to completely eliminate repeated multi-MB downloads from cloud storage.
    */
-  async getStudentPdfData(studentId, week, forceRefresh = false, semester = null) {
+  async getStudentPdfData(studentId, week, forceRefresh = false, scope = {}) {
     const normId = (studentId || '').trim().toUpperCase();
     const normWeek = (week || '').trim();
-    const cacheWeek = semester != null ? `${normWeek}::sem${semester}` : normWeek;
+    const cacheWeek = this.pdfCacheWeek(normWeek, scope);
 
     // 1. Check in-memory PDF cache
     if (!forceRefresh && pdfCache.has(normId, cacheWeek)) {
@@ -356,7 +369,7 @@ export const evaluationService = {
 
     const fetchPromise = (async () => {
       try {
-        const url = API_ENDPOINTS.TEACHER_EVALUATIONS_PDF(normId, normWeek, semester);
+        const url = API_ENDPOINTS.TEACHER_EVALUATIONS_PDF(normId, normWeek, scope);
         const headers = this.getHeaders();
         headers['Accept'] = 'application/pdf, */*';
 
@@ -409,16 +422,16 @@ export const evaluationService = {
   /**
    * Fetches the student's uploaded PDF report as a secure Blob URL for inline viewing.
    */
-  async getStudentPdfBlobUrl(studentId, week, forceRefresh = false, semester = null) {
-    const data = await this.getStudentPdfData(studentId, week, forceRefresh, semester);
+  async getStudentPdfBlobUrl(studentId, week, forceRefresh = false, scope = {}) {
+    const data = await this.getStudentPdfData(studentId, week, forceRefresh, scope);
     return data.blobUrl;
   },
 
   /**
    * Downloads the student's uploaded PDF report.
    */
-  async downloadStudentPdf(studentId, week, filename = 'observation_report.pdf', semester = null) {
-    const blobUrl = await this.getStudentPdfBlobUrl(studentId, week, false, semester);
+  async downloadStudentPdf(studentId, week, filename = 'observation_report.pdf', scope = {}) {
+    const blobUrl = await this.getStudentPdfBlobUrl(studentId, week, false, scope);
     const link = document.createElement('a');
     link.href = blobUrl;
     link.download = filename;
@@ -431,29 +444,22 @@ export const evaluationService = {
    * Opens the student's uploaded PDF report in a new browser tab.
    * Handles pre-opening a blank tab to bypass browser popup blockers.
    */
-  async openStudentPdfInNewTab(studentId, week, semester = null) {
+  async openStudentPdfInNewTab(studentId, week, scope = {}) {
     if (!studentId || !week) {
       throw new Error('Student ID and week are required to open PDF.');
     }
 
-    const newTab = window.open('about:blank', '_blank');
-    if (newTab) {
-      newTab.document.write(
-        `<!DOCTYPE html><html><head><title>Loading PDF - ${studentId} ${week}...</title><style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f8fafc;color:#334155;}</style></head><body><div style="text-align:center;"><div style="font-size:2.5rem;margin-bottom:1rem;">📄</div><h3 style="margin:0 0 0.5rem;">Loading Student PDF Report...</h3><p style="color:#64748b;font-size:0.9rem;margin:0;">Streaming securely from storage...</p></div></body></html>`
-      );
-    }
+    const newTab = openPdfTab(`PDF - ${studentId} ${week}`);
 
     try {
-      const data = await this.getStudentPdfData(studentId, week, false, semester);
+      const data = await this.getStudentPdfData(studentId, week, false, scope);
       if (newTab && !newTab.closed) {
         newTab.location.href = data.blobUrl;
       } else {
         window.open(data.blobUrl, '_blank');
       }
     } catch (err) {
-      if (newTab && !newTab.closed) {
-        newTab.document.body.innerHTML = `<div style="text-align:center;padding:2rem;font-family:system-ui,sans-serif;color:#dc2626;"><h3>Failed to Load PDF</h3><p>${err.message}</p></div>`;
-      }
+      showPdfTabError(newTab, err.message);
       throw err;
     }
   },

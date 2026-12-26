@@ -67,7 +67,8 @@ class ProfileControllerTest {
 
         customUserDetails = new CustomUserDetails(studentUser);
 
-        ProfileController controller = new ProfileController(profileService, userRepository);
+        ProfileController controller = new ProfileController(profileService, userRepository,
+                new com.selva.authportal.security.JwtService("test-key-that-is-long-enough-for-hs256-signing", 60_000));
 
         HandlerMethodArgumentResolver principalResolver = new HandlerMethodArgumentResolver() {
             @Override
@@ -149,13 +150,14 @@ class ProfileControllerTest {
                 .confirmPassword("newPass456!")
                 .build();
 
-        doNothing().when(profileService).changePassword(any(), any(ChangePasswordRequest.class));
+        when(profileService.changePassword(any(), any(ChangePasswordRequest.class))).thenReturn(studentUser);
 
         mockMvc.perform(post("/api/profile/change-password")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value("Password changed successfully."));
+                .andExpect(jsonPath("$.message").value("Password changed successfully. Other devices have been signed out."))
+                .andExpect(jsonPath("$.token").isNotEmpty());
     }
 }

@@ -357,7 +357,9 @@ public class AiExportService {
         Set<String> distinctStudents = new HashSet<>();
         long totalSubmitted = 0, totalMissing = 0, totalLate = 0, totalFiles = 0, totalBytes = 0;
 
-        try (ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8)) {
+        // Not closed after an error: closing would complete the archive, and a partial export would look whole.
+        ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
+        {
             for (WorkRow w : snap.works()) {
                 String batchDir = w.batchDir();
                 List<MaterialRow> mats = snap.materialsByWork().getOrDefault(w.workId(), List.of());
@@ -561,6 +563,7 @@ public class AiExportService {
             ));
             manifest.put("batches", manifestBatches);
             writeJsonEntry(zip, "manifest.json", manifest);
+            zip.close();
         }
     }
 
@@ -637,11 +640,10 @@ public class AiExportService {
         // Batch load audience
         Map<Long, List<String>> audienceByWork = new HashMap<>();
         var audRows = jdbc.queryForList("""
-                SELECT work_id, UPPER(student_id) AS student_id
-                FROM academic_work_audience
-                WHERE work_id IN (:workIds)
-                ORDER BY work_id, student_id
-                """, wp);
+                SELECT a.work_id, UPPER(a.student_id) AS student_id
+                FROM academic_work_audience a JOIN academic_work w ON w.id = a.work_id
+                WHERE a.work_id IN (:workIds) AND
+                """ + AcademicWorkService.STILL_ASSIGNED + " ORDER BY a.work_id, a.student_id", wp);
         for (var r : audRows) {
             long wid = ((Number) r.get("work_id")).longValue();
             audienceByWork.computeIfAbsent(wid, k -> new ArrayList<>()).add(str(r.get("student_id")));

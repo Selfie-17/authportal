@@ -37,6 +37,13 @@ public class EmailBatchRecipient {
     @Column(name = "student_id", nullable = false, length = 32)
     private String studentId;
 
+    @Column(name = "course_id")
+    private Long courseId;
+
+    /** Filled while waiting or sending; unique, so one report is never sent twice at the same time. */
+    @Column(name = "claim_key", length = 160)
+    private String claimKey;
+
     @Column(name = "email", nullable = false, length = 255)
     private String email;
 

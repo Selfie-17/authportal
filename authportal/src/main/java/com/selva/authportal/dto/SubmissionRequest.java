@@ -44,6 +44,6 @@ public class SubmissionRequest {
 
     private Integer sessionYear;
 
-    @Builder.Default
-    private Boolean trainingConsent = Boolean.TRUE;
+    /** Only an explicit "true" counts as consent. */
+    private Boolean trainingConsent;
 }

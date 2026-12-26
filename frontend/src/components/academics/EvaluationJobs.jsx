@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ACADEMIC_API, academicData, sendAcademic } from '../../services/academicsService';
+import { pollJobs } from '../../utils/pollJobs';
 import { AcademicTable, Field, Notice, Panel, Status, istTime } from './AcademicUI';
 
 const endpoint = `${ACADEMIC_API}/ai-evaluations`;
@@ -87,8 +88,8 @@ export function Draft({ data }) {
   const student = data.student_view;
   return <div className="academic-detail" style={{ overflowWrap: 'anywhere' }}>
     <strong>Private draft · Verify marks and source evidence before use.</strong>
-    {faculty.attention_flags.map((flag, i) => <Notice key={i} error>{flag}</Notice>)}
-    {faculty.inconsistencies.map(item => <p key={item.id}><b>{item.id}</b> {item.description}</p>)}
+    {(faculty.attention_flags || []).map((flag, i) => <Notice key={i} error>{flag}</Notice>)}
+    {(faculty.inconsistencies || []).map(item => <p key={item.id}><b>{item.id}</b> {item.description}</p>)}
     {faculty.experiments.map(exp => <div className="academic-detail" key={exp.experiment_id}>
       <strong>{exp.experiment_id} · {exp.title} · {exp.marks.total}/100</strong>
       <span>{exp.feedback}</span>
@@ -113,7 +114,7 @@ export function Draft({ data }) {
       {[['Strengths', student.did_well], ['Improvements', student.improve], ['Next steps', student.next_steps]].map(([label, items]) =>
         <div key={label}><strong>{label}</strong><ul>{items.map((text, i) => <li key={i}>{text}</li>)}</ul></div>)}
     </details>
-    {faculty.limitations.map((note, i) => <small key={i}>{note}</small>)}
+    {(faculty.limitations || []).map((note, i) => <small key={i}>{note}</small>)}
   </div>;
 }
 
@@ -154,23 +155,12 @@ export function EvaluationJobs({ revision }) {
   const [selected, select] = useState(null);
   const [error, setError] = useState('');
   const [reload, refresh] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer;
-    async function poll() {
-      try {
-        const data = await academicData(endpoint, { signal: controller.signal, cache: 'no-store' });
-        if (controller.signal.aborted) return;
-        setError('');
-        setJobs(data);
-        if (data.some(job => active(job) || job.notification === 'PENDING')) timer = setTimeout(poll, 10000);
-      } catch (e) {
-        if (!controller.signal.aborted) setError(e.message);
-      }
-    }
-    poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [revision, reload]);
+  useEffect(() => pollJobs({
+    load: signal => academicData(endpoint, { signal, cache: 'no-store' }),
+    isRunning: job => active(job) || job.notification === 'PENDING',
+    onData: data => { setError(''); setJobs(data); },
+    onError: e => setError(`${e.message} Trying again shortly.`),
+  }), [revision, reload]);
   return <Panel title="Private evaluation reports" badge={jobs.length}
     actions={<button type="button" className="btn-secondary" onClick={() => refresh(n => n + 1)}>Refresh reports</button>}>
     <Notice error>{error}</Notice>

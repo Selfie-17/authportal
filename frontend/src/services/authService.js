@@ -3,46 +3,42 @@ import { API_ENDPOINTS } from '../config/api';
 const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'auth_user';
 
+async function postPublic(url, body, fallback) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    const error = new Error('Unable to connect to the portal. Please check your connection and try again.');
+    error.status = 0;
+    throw error;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.message || fallback);
+    error.status = response.status;
+    error.code = data.code;
+    error.errors = data.errors || null;
+    throw error;
+  }
+  return data;
+}
+
 /**
  * Authentication service handling communication with Spring Boot backend endpoints.
  */
 export const authService = {
-  /**
-   * Register a new user with name, email, and password.
-   * Note: Role is strictly determined server-side from institutional email.
-   * @param {Object} credentials { name, email, password }
-   * @returns {Promise<Object>} AuthResponse { token, tokenType, expiresIn, user }
-   */
-  async register({ name, email, password }) {
-    try {
-      const response = await fetch(API_ENDPOINTS.REGISTER, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ name, email, password }),
-      });
+  /** Asks for a password reset link. The answer never says whether the account exists. */
+  requestPasswordReset(email) {
+    return postPublic(API_ENDPOINTS.PASSWORD_FORGOT, { email }, 'The request could not be sent.');
+  },
 
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        const error = new Error(data.message || 'Registration failed');
-        error.status = response.status;
-        error.code = data.code;
-        error.errors = data.errors || null;
-        throw error;
-      }
-
-      return data;
-    } catch (err) {
-      if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        const netErr = new Error('Unable to connect to authentication server. Please verify the backend is running.');
-        netErr.status = 0;
-        throw netErr;
-      }
-      throw err;
-    }
+  /** Sets a new password with the token from the emailed link. */
+  resetPassword(token, newPassword) {
+    return postPublic(API_ENDPOINTS.PASSWORD_RESET, { token, newPassword }, 'The password could not be changed.');
   },
 
   /**
@@ -51,35 +47,7 @@ export const authService = {
    * @returns {Promise<Object>} AuthResponse { token, tokenType, expiresIn, user }
    */
   async login({ email, password }) {
-    try {
-      const response = await fetch(API_ENDPOINTS.LOGIN, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        const error = new Error(data.message || 'Login failed');
-        error.status = response.status;
-        error.code = data.code;
-        error.errors = data.errors || null;
-        throw error;
-      }
-
-      return data;
-    } catch (err) {
-      if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        const netErr = new Error('Unable to connect to authentication server. Please verify the backend is running.');
-        netErr.status = 0;
-        throw netErr;
-      }
-      throw err;
-    }
+    return postPublic(API_ENDPOINTS.LOGIN, { email, password }, 'Login failed');
   },
 
   /**
@@ -92,6 +60,24 @@ export const authService = {
     }
     if (authResponse?.user) {
       localStorage.setItem(USER_KEY, JSON.stringify(authResponse.user));
+    }
+    window.dispatchEvent(new Event('auth-changed'));
+  },
+
+  /** Ends the session on the server, for every device. The browser forgets it even when this fails. */
+  async logout() {
+    const headers = this.getAuthHeaders();
+    if (!headers.Authorization) return;
+    await fetch(API_ENDPOINTS.LOGOUT, { method: 'POST', headers, signal: AbortSignal.timeout(4000) }).catch(() => {});
+  },
+
+  /** Whether the current session proves the person owns the email address. */
+  hasVerifiedEmail() {
+    try {
+      const payload = this.getAuthToken().split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(atob(payload)).verifiedEmail === true;
+    } catch {
+      return false;
     }
   },
 
@@ -128,33 +114,7 @@ export const authService = {
    * @returns {Promise<Object>} AuthResponse { token, tokenType, expiresIn, user }
    */
   async exchangeOAuthCode(code) {
-    try {
-      const response = await fetch(API_ENDPOINTS.OAUTH2_EXCHANGE, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ code }),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        const error = new Error(data.message || 'OAuth code exchange failed.');
-        error.status = response.status;
-        throw error;
-      }
-
-      return data;
-    } catch (err) {
-      if (err.name === 'TypeError' && err.message.includes('fetch')) {
-        const netErr = new Error('Unable to connect to authentication server. Please verify backend is running.');
-        netErr.status = 0;
-        throw netErr;
-      }
-      throw err;
-    }
+    return postPublic(API_ENDPOINTS.OAUTH2_EXCHANGE, { code }, 'OAuth code exchange failed.');
   },
 
   /**

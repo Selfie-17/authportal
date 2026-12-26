@@ -42,11 +42,11 @@ public class TeacherEvaluationController {
     public ResponseEntity<EvaluationUploadResponse> uploadEvaluationFile(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "provider", required = false) String provider,
-            @RequestParam(value = "semester", required = false) Integer semester
+            @RequestParam(value = "semester", required = false) Integer semester,
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) throws IOException {
-        EvaluationUploadResponse response = semester != null
-                ? evaluationService.processJsonUpload(file, provider, semester)
-                : evaluationService.processJsonUpload(file, provider);
+        EvaluationUploadResponse response = evaluationService.processJsonUpload(file, provider, semester, sessionYear, courseId);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -59,12 +59,20 @@ public class TeacherEvaluationController {
     public ResponseEntity<EvaluationUploadResponse> uploadEvaluationJson(
             @RequestBody String jsonContent,
             @RequestParam(value = "provider", required = false) String provider,
-            @RequestParam(value = "semester", required = false) Integer semester
+            @RequestParam(value = "semester", required = false) Integer semester,
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) throws IOException {
-        EvaluationUploadResponse response = semester != null
-                ? evaluationService.processJsonString(jsonContent, provider, semester)
-                : evaluationService.processJsonString(jsonContent, provider);
+        EvaluationUploadResponse response = evaluationService.processJsonString(jsonContent, provider, semester, sessionYear, courseId);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /** The subjects of one term, for the import form. */
+    @GetMapping("/subjects")
+    @PreAuthorize("hasRole('ADMIN')")
+    public java.util.List<TeacherEvaluationGridResponse.SubjectOption> subjects(
+            @AuthenticationPrincipal UserDetails principal, @RequestParam int sessionYear, @RequestParam int semester) {
+        return evaluationService.subjects(sessionYear, semester, actor(principal));
     }
 
     /**
@@ -77,11 +85,7 @@ public class TeacherEvaluationController {
             @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
             @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        User user = actor(principal);
-        TeacherEvaluationGridResponse grid = user != null
-                ? evaluationService.getEvaluationGrid(semester, sessionYear, courseId, user)
-                : (semester != null ? evaluationService.getEvaluationGrid(semester) : evaluationService.getEvaluationGrid());
-        return ResponseEntity.ok(grid);
+        return ResponseEntity.ok(evaluationService.getEvaluationGrid(semester, sessionYear, courseId, actor(principal)));
     }
 
     /**
@@ -97,13 +101,8 @@ public class TeacherEvaluationController {
             @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
             @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        User user = actor(principal);
-        SingleStudentReportResponse report = user != null
-                ? evaluationService.getStudentReport(studentId, week, provider, semester, sessionYear, courseId, user)
-                : (semester != null
-                ? evaluationService.getStudentReport(studentId, week, provider, semester)
-                : evaluationService.getStudentReport(studentId, week, provider));
-        return ResponseEntity.ok(report);
+        return ResponseEntity.ok(evaluationService.getStudentReport(
+                studentId, week, provider, semester, sessionYear, courseId, actor(principal)));
     }
 
     /**
@@ -116,14 +115,11 @@ public class TeacherEvaluationController {
             @RequestParam("studentId") String studentId,
             @RequestParam("week") String week,
             @RequestParam(value = "semester", required = false) Integer semester,
-            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) {
-        User user = actor(principal);
-        com.selva.authportal.service.SubmissionService.DownloadableFile downloadable = user != null
-                ? evaluationService.loadStudentPdf(studentId, week, semester, sessionYear, user)
-                : (semester != null
-                ? evaluationService.loadStudentPdf(studentId, week, semester)
-                : evaluationService.loadStudentPdf(studentId, week));
+        com.selva.authportal.service.SubmissionService.DownloadableFile downloadable =
+                evaluationService.loadStudentPdf(studentId, week, semester, sessionYear, courseId, actor(principal));
         return StreamingFileResponses.from(downloadable, false);
     }
 
@@ -136,11 +132,7 @@ public class TeacherEvaluationController {
             @Valid @RequestBody TeacherFeedbackRequest request
     ) {
         User user = actor(principal);
-        String teacherEmail = principal != null ? principal.getUsername() : "teacher@rguktn.ac.in";
-        TeacherFeedbackResponse response = user != null
-                ? evaluationService.saveFeedback(request, teacherEmail, user)
-                : evaluationService.saveFeedback(request, teacherEmail);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(evaluationService.saveFeedback(request, user.getEmail(), user));
     }
 
     /**
@@ -153,11 +145,7 @@ public class TeacherEvaluationController {
             @Valid @RequestBody ScoreUpdateRequest request
     ) {
         User user = actor(principal);
-        String teacherEmail = principal != null ? principal.getUsername() : "teacher@rguktn.ac.in";
-        SingleStudentReportResponse response = user != null
-                ? evaluationService.updateScore(request, teacherEmail, user)
-                : evaluationService.updateScore(request, teacherEmail);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(evaluationService.updateScore(request, user.getEmail(), user));
     }
 
     /**
@@ -170,17 +158,12 @@ public class TeacherEvaluationController {
             @RequestParam(value = "week", required = false) String week,
             @RequestParam(value = "provider", required = false) String provider,
             @RequestParam(value = "semester", required = false) Integer semester,
-            @RequestParam(value = "sessionYear", required = false) Integer sessionYear
+            @RequestParam(value = "sessionYear", required = false) Integer sessionYear,
+            @RequestParam(value = "courseId", required = false) Long courseId
     ) {
         User user = actor(principal);
         if (week != null && !week.trim().isEmpty()) {
-            if (user != null) {
-                evaluationService.deleteStudentReport(studentId, week, provider, semester, sessionYear, user);
-            } else if (semester != null) {
-                evaluationService.deleteStudentReport(studentId, week, provider, semester);
-            } else {
-                evaluationService.deleteStudentReport(studentId, week, provider);
-            }
+            evaluationService.deleteStudentReport(studentId, week, provider, semester, sessionYear, courseId, user);
             String msg = "Evaluation report for student " + studentId + " (" + week +
                     (provider != null ? " - " + provider : "") + ") deleted successfully.";
             return ResponseEntity.ok(ApiResponse.builder()
@@ -188,11 +171,7 @@ public class TeacherEvaluationController {
                     .message(msg)
                     .build());
         } else {
-            if (user != null) {
-                evaluationService.deleteAllReportsForStudent(studentId, user);
-            } else {
-                evaluationService.deleteAllReportsForStudent(studentId);
-            }
+            evaluationService.deleteAllReportsForStudent(studentId, user);
             return ResponseEntity.ok(ApiResponse.builder()
                     .success(true)
                     .message("All evaluation reports for student " + studentId + " deleted successfully.")
@@ -201,6 +180,7 @@ public class TeacherEvaluationController {
     }
 
     private static User actor(UserDetails principal) {
-        return principal instanceof CustomUserDetails custom ? custom.getUser() : null;
+        if (principal instanceof CustomUserDetails custom) return custom.getUser();
+        throw new org.springframework.security.access.AccessDeniedException("Sign in again to continue.");
     }
 }

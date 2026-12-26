@@ -1,5 +1,7 @@
 package com.selva.authportal.web;
 
+import java.nio.charset.StandardCharsets;
+import org.springframework.http.ContentDisposition;
 import com.selva.authportal.exception.ClientDisconnectDetector;
 import com.selva.authportal.service.SubmissionService;
 import lombok.extern.slf4j.Slf4j;
@@ -25,8 +27,8 @@ public final class StreamingFileResponses {
             SubmissionService.DownloadableFile downloadable,
             boolean asAttachment
     ) {
-        String disposition = (asAttachment ? "attachment" : "inline")
-                + "; filename=\"" + downloadable.filename() + "\"";
+        String disposition = (asAttachment ? ContentDisposition.attachment() : ContentDisposition.inline())
+                .filename(downloadable.filename(), StandardCharsets.UTF_8).build().toString();
 
         StreamingResponseBody body = outputStream -> {
             try (InputStream in = downloadable.resource().getInputStream()) {
@@ -34,7 +36,7 @@ public final class StreamingFileResponses {
                 outputStream.flush();
             } catch (IOException ex) {
                 if (ClientDisconnectDetector.isClientAbort(ex)) {
-                    log.info("Client aborted file download filename={}", downloadable.filename());
+                    log.info("client_disconnected operation=download");
                     return;
                 }
                 throw ex;

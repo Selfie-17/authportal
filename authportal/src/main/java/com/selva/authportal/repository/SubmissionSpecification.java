@@ -1,5 +1,7 @@
 package com.selva.authportal.repository;
 
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import com.selva.authportal.model.Submission;
 import com.selva.authportal.model.YearLevel;
 import jakarta.persistence.criteria.Predicate;
@@ -63,42 +65,30 @@ public class SubmissionSpecification {
                 predicates.add(cb.like(cb.upper(root.get("studentId")), "%" + studentId.trim().toUpperCase() + "%"));
             }
 
-            if (sessionYear != null && semester != null) {
-                Instant start;
-                Instant end;
-                if (semester == 1) {
-                    // Semester 1: June 1 – Nov 30 (IST)
-                    start = LocalDate.of(sessionYear, 6, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
-                    end = LocalDate.of(sessionYear, 12, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
-                } else if (semester == 2) {
-                    // Semester 2: Dec 1 – May 31 (IST)
-                    start = LocalDate.of(sessionYear, 12, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
-                    end = LocalDate.of(sessionYear + 1, 6, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
-                } else {
-                    start = null;
-                    end = null;
+            // The stored term counts. Older records without one are placed by the date they were created (IST).
+            if (sessionYear != null) {
+                predicates.add(cb.or(cb.equal(root.get("sessionYear"), sessionYear), cb.and(cb.isNull(root.get("sessionYear")),
+                        between(cb, root.get("createdAt"), LocalDate.of(sessionYear, 6, 1), LocalDate.of(sessionYear + 1, 6, 1)))));
+            }
+            if (semester != null) {
+                List<Predicate> terms = new ArrayList<>();
+                for (int y = 2020; y <= LocalDate.now(ACADEMIC_ZONE).getYear(); y++) {
+                    terms.add(semester == 1
+                            ? between(cb, root.get("createdAt"), LocalDate.of(y, 6, 1), LocalDate.of(y, 12, 1))
+                            : between(cb, root.get("createdAt"), LocalDate.of(y - 1, 12, 1), LocalDate.of(y, 6, 1)));
+                    if (semester == 2) terms.add(between(cb, root.get("createdAt"), LocalDate.of(y, 12, 1), LocalDate.of(y + 1, 6, 1)));
                 }
-                if (start != null) {
-                    predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), start));
-                    predicates.add(cb.lessThan(root.get("createdAt"), end));
-                }
-            } else if (sessionYear != null) {
-                // Full academic year: June 1 (sessionYear) – May 31 (sessionYear + 1) (IST)
-                Instant start = LocalDate.of(sessionYear, 6, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
-                Instant end = LocalDate.of(sessionYear + 1, 6, 1).atStartOfDay(ACADEMIC_ZONE).toInstant();
-                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), start));
-                predicates.add(cb.lessThan(root.get("createdAt"), end));
-            } else if (semester != null) {
-                var monthExpr = cb.function("MONTH", Integer.class, root.get("createdAt"));
-                if (semester == 1) {
-                    predicates.add(monthExpr.in(6, 7, 8, 9, 10, 11));
-                } else if (semester == 2) {
-                    predicates.add(monthExpr.in(12, 1, 2, 3, 4, 5));
-                }
+                predicates.add(cb.or(cb.equal(root.get("semester"), semester),
+                        cb.and(cb.isNull(root.get("semester")), cb.or(terms.toArray(new Predicate[0])))));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    private static Predicate between(CriteriaBuilder cb, Expression<Instant> created, LocalDate from, LocalDate to) {
+        return cb.and(cb.greaterThanOrEqualTo(created, from.atStartOfDay(ACADEMIC_ZONE).toInstant()),
+                cb.lessThan(created, to.atStartOfDay(ACADEMIC_ZONE).toInstant()));
     }
 
     public static Specification<Submission> withWeekAndSearch(Integer week, String search) {

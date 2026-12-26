@@ -17,11 +17,14 @@ public class TeacherFeedbackResponse {
     private String studentId;
     private String week;
     private Integer semester;
+    private Integer sessionYear;
+    private Long courseId;
     private boolean reviewed;
     private String feedbackText;
     private String teacherEmail;
     private Instant createdAt;
     private Instant updatedAt;
+    private String version;
 
     public static TeacherFeedbackResponse fromEntity(TeacherFeedback entity) {
         if (entity == null) {
@@ -32,6 +35,8 @@ public class TeacherFeedbackResponse {
                 .studentId(entity.getStudentId())
                 .week(entity.getWeek())
                 .semester(entity.getSemester())
+                .sessionYear(entity.effectiveSessionYear())
+                .courseId(entity.getCourseId())
                 .reviewed(entity.isReviewed())
                 .feedbackText(entity.getFeedbackText())
                 .teacherEmail(entity.getTeacherEmail())

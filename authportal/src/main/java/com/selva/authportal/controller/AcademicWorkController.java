@@ -1,5 +1,6 @@
 package com.selva.authportal.controller;
 
+import com.selva.authportal.service.ZipDownload;
 import com.selva.authportal.model.Role;
 import com.selva.authportal.model.User;
 import com.selva.authportal.security.CustomUserDetails;
@@ -22,14 +23,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 @RestController
 @RequestMapping("/api/academics")
 @RequiredArgsConstructor
 public class AcademicWorkController {
     private final AcademicWorkService work;
+    private final com.selva.authportal.service.OfficialMarks officialMarks;
+    private final com.selva.authportal.service.AiDraftReviewService draftReviews;
     private final StorageService storage;
     private final JwtService jwt;
 
@@ -88,15 +89,23 @@ public class AcademicWorkController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "true") boolean options
     ) {
         return work.submissionsStudents(
                 principal.getUser(),
                 new AcademicWorkService.SubmissionsOverviewFilter(
                         sessionYear, semester, branch, engineeringYear, section,
                         facultyId, labId, workId, weekNumber, status, search, page, size
-                )
+                ),
+                options
         );
+    }
+
+    @GetMapping("/submissions/filters")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public Map<String, Object> submissionFilters(@AuthenticationPrincipal CustomUserDetails principal) {
+        return work.submissionFilterOptions(principal.getUser());
     }
 
     @GetMapping("/labs/{lab}")
@@ -182,6 +191,14 @@ public class AcademicWorkController {
         return work.studentLabs(actor(principal, auth));
     }
 
+    /** The student's own evaluation reports that a teacher has reviewed. */
+    @GetMapping("/student/reports")
+    @PreAuthorize("hasRole('STUDENT')")
+    public List<com.selva.authportal.service.OfficialMarks.StudentReport> studentReports(
+            @AuthenticationPrincipal CustomUserDetails principal, @RequestHeader("Authorization") String auth) {
+        return officialMarks.reviewedReports(actor(principal, auth));
+    }
+
     @GetMapping("/student/labs/{lab}/weeks")
     @PreAuthorize("hasRole('STUDENT')")
     public List<Map<String, Object>> studentWeeks(@AuthenticationPrincipal CustomUserDetails principal,
@@ -201,6 +218,22 @@ public class AcademicWorkController {
     public List<Map<String, Object>> history(@AuthenticationPrincipal CustomUserDetails principal,
             @RequestHeader("Authorization") String auth, @PathVariable long id, @RequestParam(required = false) String studentId) {
         return work.history(actor(principal, auth), id, studentId);
+    }
+
+    /** AI drafts of one student's work, with what was decided about them. */
+    @GetMapping("/weeks/{id}/ai-drafts")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public Map<String, Object> drafts(@AuthenticationPrincipal CustomUserDetails principal,
+            @RequestHeader("Authorization") String auth, @PathVariable long id, @RequestParam String studentId) {
+        return draftReviews.drafts(actor(principal, auth), id, studentId);
+    }
+
+    @PostMapping("/faculty/weeks/{id}/ai-drafts/{studentId}")
+    @PreAuthorize("hasRole('TEACHER')")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void decideDraft(@AuthenticationPrincipal CustomUserDetails principal, @RequestHeader("Authorization") String auth,
+            @PathVariable long id, @PathVariable String studentId, @RequestBody com.selva.authportal.service.AiDraftReviewService.Decision decision) {
+        draftReviews.decide(actor(principal, auth), id, studentId, decision);
     }
 
     @PutMapping("/faculty/handins/{id}/review")
@@ -235,6 +268,13 @@ public class AcademicWorkController {
         return work.uploadResources(principal.getUser(), id, files, resourceType, displayName);
     }
 
+    @PostMapping("/faculty/resources/{resourceId}/replace")
+    @PreAuthorize("hasRole('TEACHER')")
+    public List<Map<String, Object>> replaceResource(@AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable long resourceId, @RequestParam("file") MultipartFile file) throws IOException {
+        return work.replaceResource(principal.getUser(), resourceId, file);
+    }
+
     @GetMapping("/resources/{resourceId}/download")
     @PreAuthorize("hasAnyRole('STUDENT','TEACHER','ADMIN')")
     public ResponseEntity<StreamingResponseBody> downloadResource(@AuthenticationPrincipal CustomUserDetails principal,
@@ -261,49 +301,20 @@ public class AcademicWorkController {
     public ResponseEntity<StreamingResponseBody> downloadAllResources(@AuthenticationPrincipal CustomUserDetails principal,
             @RequestHeader("Authorization") String auth, @PathVariable long id) {
         var files = work.resourceZip(actor(principal, auth), id);
-        StreamingResponseBody body = output -> {
-            try (var zip = new ZipOutputStream(output)) {
-                var usedNames = new java.util.HashSet<String>();
-                for (var file : files) {
-                    String entryName = uniqueZipEntryName(file.filename(), usedNames);
-                    zip.putNextEntry(new ZipEntry(entryName));
-                    try (var input = storage.openStream(file.key())) { input.transferTo(zip); }
-                    zip.closeEntry();
-                }
-            }
-        };
-        return attachment("week-" + id + "-materials.zip").body(body);
-    }
-
-    private static String uniqueZipEntryName(String rawName, java.util.Set<String> usedNames) {
-        String base = (rawName == null || rawName.isBlank()) ? "material" : rawName.replace('\\', '/');
-        int slash = base.lastIndexOf('/');
-        if (slash >= 0) base = base.substring(slash + 1);
-        if (usedNames.add(base)) return base;
-        int dot = base.lastIndexOf('.');
-        String stem = dot > 0 ? base.substring(0, dot) : base;
-        String ext = dot > 0 ? base.substring(dot) : "";
-        int suffix = 2;
-        while (!usedNames.add(stem + " (" + suffix + ")" + ext)) {
-            suffix++;
-        }
-        return stem + " (" + suffix + ")" + ext;
+        return zip("week-" + id + "-materials.zip", files.stream()
+                .map(file -> new ZipDownload.Item(file.filename(), file.key(), null)).toList());
     }
 
     @GetMapping("/weeks/{id}/zip")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<StreamingResponseBody> zip(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id) {
         var files = work.zip(principal.getUser(), id);
-        StreamingResponseBody body = output -> {
-            try (var zip = new ZipOutputStream(output)) {
-                for (var file : files) {
-                    zip.putNextEntry(new ZipEntry(file.studentId() + "/" + file.fileId() + "-" + file.filename()));
-                    try (var input = storage.openStream(file.key())) { input.transferTo(zip); }
-                    zip.closeEntry();
-                }
-            }
-        };
-        return attachment("week-submissions.zip").body(body);
+        return zip("week-submissions.zip", files.stream().map(file -> new ZipDownload.Item(
+                file.studentId() + "/" + file.fileId() + "-" + file.filename(), file.key(), null)).toList());
+    }
+
+    private ResponseEntity<StreamingResponseBody> zip(String name, List<ZipDownload.Item> items) {
+        return attachment(name).body(output -> ZipDownload.write(output, storage, items, "There are no files to download.\n"));
     }
 
     private User actor(CustomUserDetails principal, String auth) {
@@ -316,11 +327,19 @@ public class AcademicWorkController {
         return user;
     }
 
+    /** Opened before answering, so a missing file or a storage fault is reported as such. */
     private ResponseEntity<StreamingResponseBody> download(AcademicWorkService.Download file) {
-        StreamingResponseBody body = output -> {
-            try (var input = storage.openStream(file.key())) { input.transferTo(output); }
-        };
-        return attachment(file.filename()).body(body);
+        java.io.InputStream input;
+        try {
+            input = storage.openStream(file.key());
+        } catch (java.io.FileNotFoundException e) {
+            throw new com.selva.authportal.exception.ResourceNotFoundException("This file is missing from file storage.");
+        } catch (IOException e) {
+            throw new com.selva.authportal.exception.StorageUnavailableException("A stored file could not be opened.", e);
+        }
+        return attachment(file.filename()).body(output -> {
+            try (input) { input.transferTo(output); }
+        });
     }
 
     private ResponseEntity.BodyBuilder attachment(String name) {

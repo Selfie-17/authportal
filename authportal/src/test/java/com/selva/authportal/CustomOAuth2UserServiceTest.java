@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -36,24 +35,25 @@ class CustomOAuth2UserServiceTest {
     @Mock
     private OAuth2User mockOAuth2User;
 
-    @InjectMocks
     private CustomOAuth2UserService customOAuth2UserService;
 
     @BeforeEach
     void setUp() {
+        customOAuth2UserService = new CustomOAuth2UserService(userRepository, emailRoleResolver);
+        lenient().when(mockOAuth2User.getAttribute("email_verified")).thenReturn(true);
     }
 
     @Test
     @DisplayName("Should provision new student user when valid Google student account authenticates")
     void testProcessNewStudentGoogleUser() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("n210921@rguktn.ac.in");
-        when(mockOAuth2User.getAttribute("sub")).thenReturn("google-id-12345");
-        when(mockOAuth2User.getAttribute("name")).thenReturn("Selva");
-        when(mockOAuth2User.getAttribute("picture")).thenReturn("https://google.com/pic.jpg");
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("n210921@rguktn.ac.in");
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("google-id-12345");
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn("Selva");
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn("https://google.com/pic.jpg");
 
-        when(emailRoleResolver.isAllowedOAuthEmail("n210921@rguktn.ac.in")).thenReturn(true);
-        when(userRepository.findByEmail("n210921@rguktn.ac.in")).thenReturn(Optional.empty());
-        when(emailRoleResolver.resolveOAuthRole("n210921@rguktn.ac.in")).thenReturn(Role.STUDENT);
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("n210921@rguktn.ac.in")).thenReturn(true);
+        lenient().when(userRepository.findByEmail("n210921@rguktn.ac.in")).thenReturn(Optional.empty());
+        lenient().when(emailRoleResolver.resolveOAuthRole("n210921@rguktn.ac.in")).thenReturn(Role.STUDENT);
 
         User savedUser = User.builder()
                 .id(10L)
@@ -66,7 +66,7 @@ class CustomOAuth2UserServiceTest {
                 .enabled(true)
                 .build();
 
-        when(userRepository.save(any(User.class))).thenReturn(savedUser);
+        lenient().when(userRepository.save(any(User.class))).thenReturn(savedUser);
 
         OAuth2User result = customOAuth2UserService.processOAuth2User(mockOAuth2User);
 
@@ -81,26 +81,26 @@ class CustomOAuth2UserServiceTest {
     @Test
     @DisplayName("Should provision new Google Admin even with non-institutional email (e.g. @gmail.com)")
     void testProcessNewAdminNonInstitutionalDomain() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("kampadevaselvaraj@gmail.com");
-        when(mockOAuth2User.getAttribute("sub")).thenReturn("google-admin-sub-1");
-        when(mockOAuth2User.getAttribute("name")).thenReturn("Deva Selvaraj");
-        when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("admin.one@example.edu");
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("google-admin-sub-1");
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn("Admin One");
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
 
-        when(emailRoleResolver.isAllowedOAuthEmail("kampadevaselvaraj@gmail.com")).thenReturn(true);
-        when(userRepository.findByEmail("kampadevaselvaraj@gmail.com")).thenReturn(Optional.empty());
-        when(emailRoleResolver.resolveOAuthRole("kampadevaselvaraj@gmail.com")).thenReturn(Role.ADMIN);
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("admin.one@example.edu")).thenReturn(true);
+        lenient().when(userRepository.findByEmail("admin.one@example.edu")).thenReturn(Optional.empty());
+        lenient().when(emailRoleResolver.resolveOAuthRole("admin.one@example.edu")).thenReturn(Role.ADMIN);
 
         User savedUser = User.builder()
                 .id(11L)
-                .email("kampadevaselvaraj@gmail.com")
-                .name("Deva Selvaraj")
+                .email("admin.one@example.edu")
+                .name("Admin One")
                 .googleId("google-admin-sub-1")
                 .role(Role.ADMIN)
                 .authProvider(AuthProvider.GOOGLE)
                 .enabled(true)
                 .build();
 
-        when(userRepository.save(any(User.class))).thenReturn(savedUser);
+        lenient().when(userRepository.save(any(User.class))).thenReturn(savedUser);
 
         OAuth2User result = customOAuth2UserService.processOAuth2User(mockOAuth2User);
 
@@ -112,14 +112,14 @@ class CustomOAuth2UserServiceTest {
     @Test
     @DisplayName("Should provision new teacher for non-student @rguktn.ac.in account")
     void testProcessNewTeacherGoogleUser() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("faculty@rguktn.ac.in");
-        when(mockOAuth2User.getAttribute("sub")).thenReturn("google-teacher-sub");
-        when(mockOAuth2User.getAttribute("name")).thenReturn("Prof. Smith");
-        when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("faculty@rguktn.ac.in");
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("google-teacher-sub");
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn("Prof. Smith");
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
 
-        when(emailRoleResolver.isAllowedOAuthEmail("faculty@rguktn.ac.in")).thenReturn(true);
-        when(userRepository.findByEmail("faculty@rguktn.ac.in")).thenReturn(Optional.empty());
-        when(emailRoleResolver.resolveOAuthRole("faculty@rguktn.ac.in")).thenReturn(Role.TEACHER);
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("faculty@rguktn.ac.in")).thenReturn(true);
+        lenient().when(userRepository.findByEmail("faculty@rguktn.ac.in")).thenReturn(Optional.empty());
+        lenient().when(emailRoleResolver.resolveOAuthRole("faculty@rguktn.ac.in")).thenReturn(Role.TEACHER);
 
         User savedUser = User.builder()
                 .id(12L)
@@ -131,7 +131,7 @@ class CustomOAuth2UserServiceTest {
                 .enabled(true)
                 .build();
 
-        when(userRepository.save(any(User.class))).thenReturn(savedUser);
+        lenient().when(userRepository.save(any(User.class))).thenReturn(savedUser);
 
         OAuth2User result = customOAuth2UserService.processOAuth2User(mockOAuth2User);
 
@@ -146,13 +146,13 @@ class CustomOAuth2UserServiceTest {
         User existingUser = User.builder().id(12L).email(email).name("Faculty")
                 .googleId("google-teacher-sub").profilePicture("https://example.com/avatar.jpg")
                 .role(Role.TEACHER).authProvider(AuthProvider.GOOGLE).enabled(true).build();
-        when(mockOAuth2User.getAttribute("email")).thenReturn(email);
-        when(mockOAuth2User.getAttribute("sub")).thenReturn(existingUser.getGoogleId());
-        when(mockOAuth2User.getAttribute("name")).thenReturn(existingUser.getName());
-        when(mockOAuth2User.getAttribute("picture")).thenReturn(existingUser.getProfilePicture());
-        when(emailRoleResolver.isAllowedOAuthEmail(email)).thenReturn(true);
-        when(emailRoleResolver.resolveOAuthRole(email)).thenReturn(Role.TEACHER);
-        when(userRepository.findByEmail(email)).thenReturn(Optional.of(existingUser));
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn(email);
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn(existingUser.getGoogleId());
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn(existingUser.getName());
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn(existingUser.getProfilePicture());
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail(email)).thenReturn(true);
+        lenient().when(emailRoleResolver.resolveOAuthRole(email)).thenReturn(Role.TEACHER);
+        lenient().when(userRepository.findByEmail(email)).thenReturn(Optional.of(existingUser));
 
         assertEquals(email, customOAuth2UserService.processOAuth2User(mockOAuth2User).getName());
         verify(userRepository, never()).save(any());
@@ -161,8 +161,8 @@ class CustomOAuth2UserServiceTest {
     @Test
     @DisplayName("Should strictly reject unauthorized non-institutional Google account")
     void testRejectUnauthorizedGoogleAccount() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("stranger@gmail.com");
-        when(emailRoleResolver.isAllowedOAuthEmail("stranger@gmail.com")).thenReturn(false);
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("stranger@gmail.com");
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("stranger@gmail.com")).thenReturn(false);
 
         assertThrows(
                 OAuth2AuthenticationException.class,
@@ -174,12 +174,12 @@ class CustomOAuth2UserServiceTest {
     @Test
     @DisplayName("CRITICAL: Existing ADMIN user must NEVER be downgraded during Google OAuth login")
     void testPreserveExistingAdminRole() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("admin@rguktn.ac.in");
-        when(mockOAuth2User.getAttribute("sub")).thenReturn("google-admin-sub");
-        when(mockOAuth2User.getAttribute("name")).thenReturn("Admin Boss");
-        when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("admin@rguktn.ac.in");
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("google-admin-sub");
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn("Admin Boss");
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
 
-        when(emailRoleResolver.isAllowedOAuthEmail("admin@rguktn.ac.in")).thenReturn(true);
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("admin@rguktn.ac.in")).thenReturn(true);
 
         User existingAdmin = User.builder()
                 .id(1L)
@@ -190,8 +190,8 @@ class CustomOAuth2UserServiceTest {
                 .enabled(true)
                 .build();
 
-        when(userRepository.findByEmail("admin@rguktn.ac.in")).thenReturn(Optional.of(existingAdmin));
-        when(userRepository.save(existingAdmin)).thenReturn(existingAdmin);
+        lenient().when(userRepository.findByEmail("admin@rguktn.ac.in")).thenReturn(Optional.of(existingAdmin));
+        lenient().when(userRepository.save(existingAdmin)).thenReturn(existingAdmin);
 
         OAuth2User result = customOAuth2UserService.processOAuth2User(mockOAuth2User);
 
@@ -206,25 +206,25 @@ class CustomOAuth2UserServiceTest {
     @Test
     @DisplayName("Promote existing student or teacher to ADMIN if their email is in configured Google admin list")
     void testPromoteExistingUserToAdmin() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("uday@rguktn.ac.in");
-        when(mockOAuth2User.getAttribute("sub")).thenReturn("google-uday-sub");
-        when(mockOAuth2User.getAttribute("name")).thenReturn("Uday");
-        when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("admin.two@rguktn.ac.in");
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("google-uday-sub");
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn("Admin Two");
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn(null);
 
-        when(emailRoleResolver.isAllowedOAuthEmail("uday@rguktn.ac.in")).thenReturn(true);
-        when(emailRoleResolver.isGoogleAdmin("uday@rguktn.ac.in")).thenReturn(true);
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("admin.two@rguktn.ac.in")).thenReturn(true);
+        lenient().when(emailRoleResolver.isGoogleAdmin("admin.two@rguktn.ac.in")).thenReturn(true);
 
         User existingUser = User.builder()
                 .id(2L)
-                .email("uday@rguktn.ac.in")
-                .name("Uday")
+                .email("admin.two@rguktn.ac.in")
+                .name("Admin Two")
                 .role(Role.TEACHER) // previously teacher
                 .authProvider(AuthProvider.LOCAL)
                 .enabled(true)
                 .build();
 
-        when(userRepository.findByEmail("uday@rguktn.ac.in")).thenReturn(Optional.of(existingUser));
-        when(userRepository.save(existingUser)).thenReturn(existingUser);
+        lenient().when(userRepository.findByEmail("admin.two@rguktn.ac.in")).thenReturn(Optional.of(existingUser));
+        lenient().when(userRepository.save(existingUser)).thenReturn(existingUser);
 
         OAuth2User result = customOAuth2UserService.processOAuth2User(mockOAuth2User);
 
@@ -233,16 +233,34 @@ class CustomOAuth2UserServiceTest {
     }
 
     @Test
+    @DisplayName("Should reject an address Google has not verified and a different Google identity")
+    void testRejectUnverifiedOrMismatchedIdentity() {
+        String email = "teacher9@rguktn.ac.in";
+        User linked = User.builder().id(9L).email(email).googleId("original-sub").role(Role.TEACHER).enabled(true).build();
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn(email);
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("another-sub");
+        lenient().when(userRepository.findByEmail(email)).thenReturn(Optional.of(linked));
+
+        assertThrows(OAuth2AuthenticationException.class, () -> customOAuth2UserService.processOAuth2User(mockOAuth2User));
+        assertEquals("original-sub", linked.getGoogleId());
+
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("original-sub");
+        lenient().when(mockOAuth2User.getAttribute("email_verified")).thenReturn(null);
+        assertThrows(OAuth2AuthenticationException.class, () -> customOAuth2UserService.processOAuth2User(mockOAuth2User));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("Should safely link Google ID to existing LOCAL account")
     void testSafeAccountLinking() {
-        when(mockOAuth2User.getAttribute("email")).thenReturn("n210921@rguktn.ac.in");
-        when(mockOAuth2User.getAttribute("sub")).thenReturn("new-google-sub-999");
-        when(mockOAuth2User.getAttribute("name")).thenReturn("Selva");
-        when(mockOAuth2User.getAttribute("picture")).thenReturn("https://avatar.png");
+        lenient().when(mockOAuth2User.getAttribute("email")).thenReturn("n210921@rguktn.ac.in");
+        lenient().when(mockOAuth2User.getAttribute("sub")).thenReturn("new-google-sub-999");
+        lenient().when(mockOAuth2User.getAttribute("name")).thenReturn("Selva");
+        lenient().when(mockOAuth2User.getAttribute("picture")).thenReturn("https://avatar.png");
 
-        when(emailRoleResolver.isAllowedOAuthEmail("n210921@rguktn.ac.in")).thenReturn(true);
-        when(emailRoleResolver.isGoogleAdmin("n210921@rguktn.ac.in")).thenReturn(false);
-        when(emailRoleResolver.resolveOAuthRole("n210921@rguktn.ac.in")).thenReturn(Role.STUDENT);
+        lenient().when(emailRoleResolver.isAllowedOAuthEmail("n210921@rguktn.ac.in")).thenReturn(true);
+        lenient().when(emailRoleResolver.isGoogleAdmin("n210921@rguktn.ac.in")).thenReturn(false);
+        lenient().when(emailRoleResolver.resolveOAuthRole("n210921@rguktn.ac.in")).thenReturn(Role.STUDENT);
 
         User existingLocalUser = User.builder()
                 .id(5L)
@@ -255,8 +273,8 @@ class CustomOAuth2UserServiceTest {
                 .enabled(true)
                 .build();
 
-        when(userRepository.findByEmail("n210921@rguktn.ac.in")).thenReturn(Optional.of(existingLocalUser));
-        when(userRepository.save(existingLocalUser)).thenReturn(existingLocalUser);
+        lenient().when(userRepository.findByEmail("n210921@rguktn.ac.in")).thenReturn(Optional.of(existingLocalUser));
+        lenient().when(userRepository.save(existingLocalUser)).thenReturn(existingLocalUser);
 
         OAuth2User result = customOAuth2UserService.processOAuth2User(mockOAuth2User);
 
@@ -264,5 +282,7 @@ class CustomOAuth2UserServiceTest {
         assertEquals("new-google-sub-999", existingLocalUser.getGoogleId());
         assertEquals("https://avatar.png", existingLocalUser.getProfilePicture());
         assertEquals(Role.STUDENT, existingLocalUser.getRole());
+        assertTrue(existingLocalUser.isPasswordHeld(), "An unproven password must wait for its owner");
+        verify(userRepository).endSessions(5L);
     }
 }

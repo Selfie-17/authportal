@@ -20,9 +20,7 @@ export function AuthSubmitButton({ busy, label, busyLabel }) {
 export default function AuthLayout({
   title,
   description,
-  footerText,
-  footerLinkText,
-  footerLinkTo,
+  google = false,
   children,
 }) {
   const isLogin = Boolean(useMatch('/login'));
@@ -40,11 +38,14 @@ export default function AuthLayout({
           <h1 className="auth-card-title">{title}</h1>
           {description && <p className="auth-card-desc">{description}</p>}
           {children}
-          <div className="auth-divider">or</div>
-          <GoogleButton />
-          <p className="auth-footer">
-            {footerText} <Link to={footerLinkTo}>{footerLinkText}</Link>
-          </p>
+          {google ? (
+            <>
+              <div className="auth-divider">or</div>
+              <GoogleButton />
+            </>
+          ) : (
+            <p className="auth-footer"><Link to="/login">Back to sign in</Link></p>
+          )}
         </div>
       </main>
     </div>

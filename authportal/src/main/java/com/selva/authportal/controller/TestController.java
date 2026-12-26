@@ -1,5 +1,6 @@
 package com.selva.authportal.controller;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.selva.authportal.dto.ApiResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -10,9 +11,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Controller exposing role-based protected test endpoints.
+ * Role checks for development. Absent unless app.test-endpoints.enabled=true.
  */
 @RestController
+@ConditionalOnProperty("app.test-endpoints.enabled")
 @RequestMapping("/api/test")
 public class TestController {
 

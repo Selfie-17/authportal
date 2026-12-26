@@ -22,6 +22,28 @@ public record AcademicScope(int sessionYear, int semester, String branch) {
         return today.getMonthValue() >= 6 ? today.getYear() : today.getYear() - 1;
     }
 
+    /** The latest session in which this semester has begun, for work that cannot belong to a future term. */
+    public static int latestSessionYear(int semester) {
+        return latestSessionYear(semester, LocalDate.now(ZONE));
+    }
+
+    static int latestSessionYear(int semester, LocalDate today) {
+        int session = today.getMonthValue() >= 6 ? today.getYear() : today.getYear() - 1;
+        boolean firstSemesterNow = today.getMonthValue() >= 6 && today.getMonthValue() <= 11;
+        return semester == 2 && firstSemesterNow ? session - 1 : session;
+    }
+
+    /** Sessions run from June to May, in Indian time. */
+    public static int sessionYearOf(java.time.Instant when) {
+        LocalDate day = when == null ? LocalDate.now(ZONE) : LocalDate.ofInstant(when, ZONE);
+        return day.getMonthValue() >= 6 ? day.getYear() : day.getYear() - 1;
+    }
+
+    public static int semesterOf(java.time.Instant when) {
+        int month = (when == null ? LocalDate.now(ZONE) : LocalDate.ofInstant(when, ZONE)).getMonthValue();
+        return month >= 6 && month <= 11 ? 1 : 2;
+    }
+
     public static int currentSemester() {
         int month = LocalDate.now(ZONE).getMonthValue();
         return month >= 6 && month <= 11 ? 1 : 2;

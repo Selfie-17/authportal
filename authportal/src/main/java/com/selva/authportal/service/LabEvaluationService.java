@@ -1,5 +1,7 @@
 package com.selva.authportal.service;
 
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.dao.DuplicateKeyException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.email.EmailService;
@@ -15,14 +17,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** Durable, owner-only drafts. Never invokes the student review or distribution APIs. */
+/** Durable drafts. They become official marks only through AiDraftReviewService, by a teacher's explicit approval. */
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class LabEvaluationService {
@@ -30,13 +31,15 @@ public class LabEvaluationService {
     private static final Set<String> PROFILES = Set.of("data_structures_lab","oop_java_lab",
             "data_science_python_lab","web_technologies_lab","ann_lab","ads_python_lab");
     private static final String SUMMARY =
-            "id,created_ms,state,work_ids,reports,skipped,message,notification";
+            "id,created_ms,state,work_ids,reports,skipped,message,notification,students,"
+            + "EXISTS(SELECT 1 FROM lab_evaluation_students s WHERE s.job_id=j.id AND s.state='FAILED') AS has_failed";
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
     private final AiExportService exports;
     private final UserRepository users;
     private final EmailService email;
     private final AnalysisWorkerAccess worker;
+    private final TransactionTemplate tx;
 
     public record Assignment(long workId,String profile,String manual,List<String> experimentIds) {}
     public record StudentSelection(long workId,String studentId) {}
@@ -116,22 +119,6 @@ public class LabEvaluationService {
         return result;
     }
 
-    private Set<String> activeStudentKeys(long ownerId) {
-        var activeRows = db.queryForList(
-                "SELECT request_json FROM lab_evaluation_jobs WHERE owner_id=? AND state IN ('QUEUED','RUNNING')",
-                String.class, ownerId);
-        Set<String> keys = new HashSet<>();
-        for (String json : activeRows) {
-            JobPayload payload = decode(json, JobPayload.class);
-            if (payload.handins() != null) {
-                for (Handin h : payload.handins()) {
-                    keys.add(h.workId() + "/" + h.studentId());
-                }
-            }
-        }
-        return keys;
-    }
-
     public Map<String,Object> enqueue(User actor, Request req) {
         admin(actor);
         require(worker.configured(),"Configure RGUKT_WORKER_TOKEN on the portal and workstation first.");
@@ -189,81 +176,68 @@ public class LabEvaluationService {
         require(!expected.isEmpty() && expected.stream().anyMatch(Handin::submitted),
                 "No complete submissions in this selection.");
 
-        // Prevent duplicate active evaluations for the same (workId, studentId)
-        Set<String> busyKeys = activeStudentKeys(actor.getId());
-        List<String> duplicates = expected.stream()
-                .filter(h -> busyKeys.contains(h.workId() + "/" + h.studentId()))
-                .map(Handin::studentId)
-                .toList();
-        if (!duplicates.isEmpty()) {
-            throw new DuplicateEvaluationException(
-                    "Evaluation already queued or running for: " + String.join(", ", duplicates.subList(0, Math.min(5, duplicates.size())))
-                            + (duplicates.size() > 5 ? " (+" + (duplicates.size() - 5) + " more)" : ""));
-        }
-
         String id=UUID.randomUUID().toString();
-        db.update("""
-                INSERT INTO lab_evaluation_jobs(id,owner_id,created_ms,state,work_ids,request_json,message)
-                VALUES(?,?,?,'QUEUED',?,?,'Waiting for the evaluation workstation.')
-                """,id,actor.getId(),System.currentTimeMillis(),encode(req.selectedWorkIds()),encode(new JobPayload(effectiveReq,expected)));
+        try {
+            tx.executeWithoutResult(status -> {
+                db.update("""
+                        INSERT INTO lab_evaluation_jobs(id,owner_id,created_ms,state,work_ids,request_json,message,students)
+                        VALUES(?,?,?,'QUEUED',?,?,'Waiting for the evaluation workstation.',?)
+                        """,id,actor.getId(),System.currentTimeMillis(),encode(req.selectedWorkIds()),
+                        encode(new JobPayload(effectiveReq,expected)),expected.size());
+                // The table allows one waiting or running row per student and week, so simultaneous requests cannot both pass.
+                db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state) VALUES(?,?,?,?,'QUEUED')",
+                        expected.stream().filter(Handin::submitted)
+                                .map(h -> new Object[]{id,h.workId(),h.studentId(),h.revision()}).toList());
+            });
+        } catch (DuplicateKeyException ex) {
+            throw new DuplicateEvaluationException(duplicateMessage(expected));
+        }
+        log.info("ai_job action=queued job_id={} actor_id={} students={}",id,actor.getId(),expected.size());
         return Map.of("id",id,"status","QUEUED","studentCount",expected.size());
+    }
+
+    private String duplicateMessage(List<Handin> expected) {
+        Set<String> busy=new HashSet<>(db.queryForList(
+                "SELECT CONCAT(work_id,'/',student_id) FROM lab_evaluation_students WHERE active=1",String.class));
+        var names=expected.stream().filter(h -> busy.contains(h.workId()+"/"+h.studentId())).map(Handin::studentId).toList();
+        return names.isEmpty() ? "Some of these evaluations are already queued or running. Refresh and try again."
+                : "Evaluation already queued or running for: "+String.join(", ",names.subList(0,Math.min(5,names.size())))
+                        +(names.size()>5 ? " (+"+(names.size()-5)+" more)" : "");
     }
 
     public Map<String,Object> studentStatuses(User actor, long workId) {
         admin(actor);
-        var jobs = db.query("""
-                SELECT id, state, created_ms, request_json, result_json
-                FROM lab_evaluation_jobs
-                WHERE owner_id=?
-                ORDER BY created_ms ASC
-                """, (rs, n) -> Map.<String, Object>of(
-                "id", rs.getString("id"),
-                "state", rs.getString("state"),
-                "request", rs.getString("request_json"),
-                "result", rs.getString("result_json") == null ? "" : rs.getString("result_json")
-        ), actor.getId());
-
         Map<String, Map<String, Object>> statuses = new LinkedHashMap<>();
-        for (var j : jobs) {
-            String jobId = (String) j.get("id");
-            String state = (String) j.get("state");
-            String reqJson = (String) j.get("request");
-            String resJson = (String) j.get("result");
-            JobPayload payload = decode(reqJson, JobPayload.class);
-            if ("QUEUED".equals(state) || "RUNNING".equals(state)) {
-                for (Handin h : payload.handins()) {
-                    if (h.workId() == workId) {
-                        statuses.put(h.studentId(), Map.of("status", state, "jobId", jobId));
-                    }
+        // Reports are private to the administrator who asked for them, but work that is being evaluated is busy for everyone.
+        db.query("""
+                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.owner_id=? AS mine,v.decision,v.note
+                FROM lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id
+                LEFT JOIN lab_evaluation_reviews v ON v.job_id=s.job_id AND v.work_id=s.work_id AND v.student_id=s.student_id
+                WHERE s.work_id=? AND (j.owner_id=? OR s.active=1)
+                  -- After a deletion the numbering starts again; an evaluation never describes a file handed in later.
+                  AND (s.active=1 OR NOT EXISTS (SELECT 1 FROM academic_handins h WHERE h.work_id=s.work_id
+                       AND h.student_id=s.student_id AND h.revision=s.revision AND h.submitted_ms>j.created_ms))
+                ORDER BY j.created_ms, s.student_id
+                """, rs -> {
+            String student=rs.getString("student_id"),state=rs.getString("state");
+            if ("FAILED".equals(state) && statuses.containsKey(student)
+                    && "EVALUATED".equals(statuses.get(student).get("status"))) return;
+            var entry=new LinkedHashMap<String,Object>();
+            entry.put("status",state);
+            if (rs.getBoolean("mine")) entry.put("jobId",rs.getString("job_id"));
+            if ("FAILED".equals(state)) entry.put("message",rs.getString("message"));
+            if ("EVALUATED".equals(state)) {
+                entry.put("revision",rs.getObject("revision"));
+                // What the teacher of the lab decided about this draft.
+                if (rs.getString("decision")!=null) {
+                    entry.put("decision",rs.getString("decision"));
+                    entry.put("note",rs.getString("note"));
                 }
-            } else if (!resJson.isEmpty()) {
-                ResultBatch batch = decode(resJson, ResultBatch.class);
-                for (Result r : batch.results()) {
-                    if (r.workId() != workId) continue;
-                    if ("DRAFT".equals(r.status())) {
-                        Double total = null;
-                        if (r.evaluation() != null) {
-                            var tree = mapper.valueToTree(r.evaluation());
-                            var exps = tree.path("faculty_view").path("experiments");
-                            if (exps.isArray() && !exps.isEmpty()) {
-                                total = exps.get(0).path("marks").path("total").asDouble();
-                            }
-                        }
-                        var entry = new LinkedHashMap<String, Object>();
-                        entry.put("status", "EVALUATED");
-                        entry.put("jobId", jobId);
-                        entry.put("revision", r.revision());
-                        if (total != null) entry.put("marks", total);
-                        statuses.put(r.studentId(), entry);
-                    } else if ("FAILED".equals(r.status())) {
-                        var existing = statuses.get(r.studentId());
-                        if (existing == null || !"EVALUATED".equals(existing.get("status"))) {
-                            statuses.put(r.studentId(), Map.of("status", "FAILED", "jobId", jobId, "message", r.message() == null ? "" : r.message()));
-                        }
-                    }
-                }
+                // One total out of 100 per experiment; null where an experiment has no mark.
+                if (rs.getString("marks")!=null) entry.put("marks",decode(rs.getString("marks"),List.class));
             }
-        }
+            statuses.put(student,entry);
+        }, actor.getId(), workId, actor.getId());
 
         // Fetch week metadata (manual availability, course name, section, week number/title) in one query
         var metaRows = db.queryForList("""
@@ -337,33 +311,21 @@ public class LabEvaluationService {
         return enqueue(actor, retryReq);
     }
 
-    private Map<String,Object> summary(ResultSet rs,int row,Map<Long,Map<String,Object>> workLookup) throws SQLException {
+    private Map<String,Object> summary(Map<String,Object> r,Map<Long,Map<String,Object>> workLookup) {
+        Long[] workIds=decode((String) r.get("work_ids"),Long[].class);
+        String state=(String) r.get("state");
         Map<String,Object> data=new LinkedHashMap<>();
-        Long[] workIds = decode(rs.getString("work_ids"),Long[].class);
-        JobPayload payload = decode(rs.getString("request_json"), JobPayload.class);
-        int totalStudents = payload != null && payload.handins() != null ? payload.handins().size() : 0;
-        int reports = rs.getInt("reports");
-        int skipped = rs.getInt("skipped");
-        boolean hasFailed = false;
-        String resultStr = rs.getString("result_json");
-        if (resultStr != null && !resultStr.isEmpty()) {
-            hasFailed = resultStr.contains("\"status\":\"FAILED\"");
-        }
-        List<Map<String,Object>> workMeta = new ArrayList<>();
-        for (Long wid : workIds) {
-            if (workLookup.containsKey(wid)) workMeta.add(workLookup.get(wid));
-        }
-        data.put("id",rs.getString("id"));
-        data.put("createdAt",Instant.ofEpochMilli(rs.getLong("created_ms")).toString());
-        data.put("status",rs.getString("state"));
+        data.put("id",r.get("id"));
+        data.put("createdAt",Instant.ofEpochMilli(((Number) r.get("created_ms")).longValue()).toString());
+        data.put("status",state);
         data.put("workIds",workIds);
-        data.put("workMeta",workMeta);
-        data.put("totalStudents",totalStudents);
-        data.put("reportCount",reports);
-        data.put("skipped",skipped);
-        data.put("canRetry", hasFailed || "FAILED".equals(rs.getString("state")));
-        data.put("message",rs.getString("message"));
-        data.put("notification",rs.getString("notification"));
+        data.put("workMeta",Arrays.stream(workIds).filter(workLookup::containsKey).map(workLookup::get).toList());
+        data.put("totalStudents",r.get("students"));
+        data.put("reportCount",r.get("reports"));
+        data.put("skipped",r.get("skipped"));
+        data.put("canRetry",!"QUEUED".equals(state) && !"RUNNING".equals(state) && ((Number) r.get("has_failed")).intValue()==1);
+        data.put("message",r.get("message"));
+        data.put("notification",r.get("notification"));
         return data;
     }
 
@@ -388,54 +350,22 @@ public class LabEvaluationService {
 
     public List<Map<String,Object>> list(User actor) {
         admin(actor);
-        var rows = db.queryForList(
-                "SELECT " + SUMMARY + ",request_json,result_json FROM lab_evaluation_jobs WHERE owner_id=? ORDER BY created_ms DESC LIMIT 100",
+        var rows = db.queryForList("SELECT "+SUMMARY+" FROM lab_evaluation_jobs j WHERE owner_id=? ORDER BY created_ms DESC LIMIT 100",
                 actor.getId());
         Set<Long> allWorkIds = new HashSet<>();
-        for (var r : rows) {
-            for (Long wid : decode((String) r.get("work_ids"), Long[].class)) allWorkIds.add(wid);
-        }
-        Map<Long,Map<String,Object>> workLookup = loadWorkLookup(allWorkIds);
-        List<Map<String,Object>> result = new ArrayList<>();
-        for (var r : rows) {
-            Map<String,Object> data = new LinkedHashMap<>();
-            Long[] workIds = decode((String) r.get("work_ids"), Long[].class);
-            JobPayload payload = decode((String) r.get("request_json"), JobPayload.class);
-            int totalStudents = payload != null && payload.handins() != null ? payload.handins().size() : 0;
-            String resStr = (String) r.get("result_json");
-            String state = (String) r.get("state");
-            boolean canRetry = !"QUEUED".equals(state) && !"RUNNING".equals(state)
-                    && ("FAILED".equals(state) || (resStr != null && resStr.contains("\"status\":\"FAILED\"")));
-            List<Map<String,Object>> workMeta = new ArrayList<>();
-            for (Long wid : workIds) {
-                if (workLookup.containsKey(wid)) workMeta.add(workLookup.get(wid));
-            }
-            data.put("id", r.get("id"));
-            data.put("createdAt", Instant.ofEpochMilli(((Number) r.get("created_ms")).longValue()).toString());
-            data.put("status", state);
-            data.put("workIds", workIds);
-            data.put("workMeta", workMeta);
-            data.put("totalStudents", totalStudents);
-            data.put("reportCount", ((Number) r.get("reports")).intValue());
-            data.put("skipped", ((Number) r.get("skipped")).intValue());
-            data.put("canRetry", canRetry);
-            data.put("message", r.get("message"));
-            data.put("notification", r.get("notification"));
-            result.add(data);
-        }
-        return result;
+        for (var r : rows) Collections.addAll(allWorkIds,decode((String) r.get("work_ids"),Long[].class));
+        var workLookup = loadWorkLookup(allWorkIds);
+        return rows.stream().map(r -> summary(r,workLookup)).toList();
     }
 
     public Map<String,Object> detail(User actor,String id) {
         admin(actor);
-        return db.query("SELECT "+SUMMARY+",request_json,result_json FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
-                (rs,n)->{
-                    Long[] workIds = decode(rs.getString("work_ids"), Long[].class);
-                    var data = summary(rs, n, loadWorkLookup(Set.of(workIds)));
-                    String result=rs.getString("result_json");
-                    data.put("results",result==null ? List.of() : decode(result,ResultBatch.class).results());
-                    return data;
-                },id,actor.getId()).stream().findFirst().orElseThrow(()->new ResourceNotFoundException("Job not found."));
+        var row=db.queryForList("SELECT "+SUMMARY+",result_json FROM lab_evaluation_jobs j WHERE id=? AND owner_id=?",id,actor.getId())
+                .stream().findFirst().orElseThrow(()->new ResourceNotFoundException("Job not found."));
+        var data=summary(row,loadWorkLookup(new HashSet<>(List.of(decode((String) row.get("work_ids"),Long[].class)))));
+        String result=(String) row.get("result_json");
+        data.put("results",result==null ? List.of() : decode(result,ResultBatch.class).results());
+        return data;
     }
 
     @Transactional
@@ -445,6 +375,10 @@ public class LabEvaluationService {
                 UPDATE lab_evaluation_jobs SET state='FAILED',notification='NOT_SENT',message='Worker timed out. Run again.'
                 WHERE state='RUNNING' AND lease_until<? AND attempts>=3
                 """, now);
+        db.update("""
+                UPDATE lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id
+                SET s.state='FAILED',s.message=j.message WHERE s.active=1 AND j.state='FAILED'
+                """);
         var candidates=db.query("""
                 SELECT id, request_json FROM lab_evaluation_jobs
                 WHERE state='QUEUED' OR (state='RUNNING' AND lease_until<? AND attempts<3)
@@ -457,6 +391,7 @@ public class LabEvaluationService {
                 UPDATE lab_evaluation_jobs SET state='RUNNING',lease_id=?,lease_until=?,attempts=attempts+1,
                 message='Processing on the evaluation workstation.' WHERE id=?
                 """,item.lease(),now+LEASE_MS,item.id());
+        db.update("UPDATE lab_evaluation_students SET state='RUNNING' WHERE job_id=?",item.id());
         return item;
     }
 
@@ -492,11 +427,17 @@ public class LabEvaluationService {
     }
 
     public void fail(String id,String lease,String message) {
+        tx.executeWithoutResult(status -> failJob(id,lease,message));
+    }
+
+    private void failJob(String id,String lease,String message) {
         int updated=db.update("""
                 UPDATE lab_evaluation_jobs SET state='FAILED',message=?,notification='NOT_SENT',lease_id=NULL
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
                 """,message,id,lease,System.currentTimeMillis());
         if(updated!=1) throw new LeaseExpired();
+        db.update("UPDATE lab_evaluation_students SET state='FAILED',message=? WHERE job_id=?",message,id);
+        log.warn("ai_job action=failed job_id={}",id);
     }
 
     private int validate(JobPayload payload,ResultBatch batch) {
@@ -548,12 +489,33 @@ public class LabEvaluationService {
         String state=count==0 ? "FAILED" : skipped>0 ? "PARTIAL" : "COMPLETED";
         String message=count==0 ? "No reports generated. Review the job details." : "Private drafts ready for admin review.";
         // Only the winning lease may trigger a single notification, after saving the reports.
+        tx.executeWithoutResult(status -> {
         int updated=db.update("""
                 UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
                 """,state,count,skipped,encode(batch),message,count>0?"PENDING":"NOT_SENT",id,lease,System.currentTimeMillis());
         if(updated!=1) throw new LeaseExpired();
+        db.update("DELETE FROM lab_evaluation_students WHERE job_id=?",id);
+        db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state,marks,message) VALUES(?,?,?,?,?,?,?)",
+                batch.results().stream().filter(row -> !"SKIPPED".equals(row.status())).map(row -> new Object[]{id,row.workId(),row.studentId(),
+                        row.revision(),"DRAFT".equals(row.status()) ? "EVALUATED" : "FAILED",totals(row),shorten(row.message())}).toList());
+        });
+        log.info("ai_job action=finished job_id={} state={} reports={} skipped={}",id,state,count,skipped);
         if(count>0) db.update("UPDATE lab_evaluation_jobs SET notification=? WHERE id=?",notifyOwner(job.owner(),count),id);
+    }
+
+    private String totals(Result row) {
+        if (row.evaluation()==null) return null;
+        List<Object> totals=new ArrayList<>();
+        for (var exp:mapper.valueToTree(row.evaluation()).path("faculty_view").path("experiments")) {
+            var total=exp.path("marks").path("total");
+            totals.add(total.isNumber() ? total.numberValue() : null);
+        }
+        return encode(totals);
+    }
+
+    private static String shorten(String text) {
+        return text==null ? "" : text.substring(0,Math.min(400,text.length()));
     }
 
     String notifyOwner(long owner,int count) {
@@ -566,6 +528,7 @@ public class LabEvaluationService {
                     count+" private lab report(s) generated. Sign in to the admin portal and open AI evaluations to review them.")
                     .isSuccess() ? "SENT" : "FAILED";
         } catch(RuntimeException ex) {
+            log.warn("ai_job action=notify result=failed error_type={}",ex.getClass().getSimpleName());
             return "FAILED";
         }
     }

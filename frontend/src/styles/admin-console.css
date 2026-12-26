@@ -132,7 +132,7 @@
     .admin-card-header-bar, .admin-filters-bar, .pagination-bar, .modern-table tbody tr { padding: .85rem; }
     .admin-card-header-bar .btn-sync-action { margin-left: 0 !important; }
     .console-sub-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-    .console-sub-filters > :is(:nth-child(3), :nth-child(4), :last-child) { grid-column: 1 / -1; }
+    .console-sub-filters > :is(:nth-child(3), :nth-child(10), :last-child) { grid-column: 1 / -1; }
     .console-sub-filters select { padding-inline: .4rem; font-size: .8rem; }
     .modern-table tbody tr { column-gap: .5rem; }
     .pagination-controls { gap: .25rem; }
@@ -140,4 +140,43 @@
     .admin-modal-header, .admin-modal-body, .admin-modal-footer, .console-note { padding: 1rem !important; }
     .console-note > div:first-child { grid-template-columns: minmax(0, 1fr) !important; }
   }
+}
+
+/* Admin Submissions: file buttons, sortable headings and the PDF preview */
+.console-file { display: inline-flex; max-width: 100%; }
+.console-files .btn-file-chip {
+  padding: .25rem .6rem;
+  font-size: .75rem;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.console-file .btn-file-chip + .btn-file-chip { margin-left: -1px; border-radius: 0 6px 6px 0; color: #2563eb; font-weight: 600; }
+.console-file .btn-file-chip:first-child:not(:last-child) { border-radius: 6px 0 0 6px; }
+.console-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; white-space: nowrap; }
+.console-files td { overflow-wrap: anywhere; }
+.console-files :is(.revision-badge, .student-id-badge), .console-files td:last-child button { white-space: nowrap; }
+.console-files :is(th, td) { padding-inline: .75rem; }
+.console-pdf .pdf-modal-title-group, .console-pdf .pdf-modal-filename { min-width: 0; overflow-wrap: anywhere; }
+.console-pdf .pdf-modal-body { overflow: auto; }
+.console-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 1rem; padding: 1rem; }
+@media (max-width: 620px) {
+  .console-pdf { padding: 0; }
+  .console-pdf .pdf-modal-container { height: 100%; border-radius: 0; }
+  .console-pdf .pdf-modal-header { padding: .75rem; }
+}
+
+/* The import fields need more room than the title leaves on smaller desktops. */
+.admin-console .admin-header-row { flex-wrap: wrap; row-gap: 1rem; }
+.admin-console .admin-header-info { flex: 1 0 auto; }
+.admin-console .admin-header-toolbar { flex-wrap: wrap; }
+
+/* Audit log */
+.console-audit td { overflow-wrap: anywhere; }
+.console-audit-filters .filter-search-input { width: 100%; }
+.console-audit-detail td { background: #f8fafc; }
+@media (max-width: 640px) {
+  .console-audit-filters > :nth-child(3) { grid-column: auto !important; }
 }

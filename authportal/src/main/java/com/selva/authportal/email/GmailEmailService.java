@@ -9,6 +9,16 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
+import com.selva.authportal.exception.EmailDeliveryException;
+import jakarta.mail.AuthenticationFailedException;
+import jakarta.mail.SendFailedException;
+import jakarta.mail.internet.AddressException;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.web.client.RestClientResponseException;
+
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -182,25 +192,18 @@ public class GmailEmailService implements EmailService {
             String messageId;
 
             if (useRestApi) {
-                log.info("Dispatching email via Gmail REST API (HTTPS Port 443) to '{}' with subject '{}' and {} attachments...",
-                        targetEmail, subject, attachedFiles.size());
                 String googleId = gmailRestApiService.sendMimeMessage(mimeMessage);
                 messageId = "<" + googleId + "@gmail.googleapis.com>";
-                log.info("Email successfully dispatched via Gmail REST API (Port 443) to {}. Google Message-ID: {}", targetEmail, messageId);
             } else {
-                log.info("Dispatching email via Gmail SMTP to '{}' with subject '{}' and {} attachments...",
-                        targetEmail, subject, attachedFiles.size());
-
                 mailSender.send(mimeMessage);
 
                 messageId = mimeMessage.getMessageID();
                 if (messageId == null || messageId.isBlank()) {
                     messageId = "<gmail-" + UUID.randomUUID() + "@smtp.gmail.com>";
                 }
-
-                log.info("Email successfully sent via Gmail SMTP to {}. Message-ID: {}", targetEmail, messageId);
             }
 
+            log.info("email_sent transport={} attachments={}", useRestApi ? "GMAIL_API" : "SMTP", attachedFiles.size());
             return EmailSendResult.builder()
                     .success(true)
                     .messageId(messageId)
@@ -213,16 +216,50 @@ public class GmailEmailService implements EmailService {
                     .sentAt(Instant.now())
                     .build();
 
+        } catch (EmailDeliveryException e) {
+            throw e;
         } catch (Exception e) {
-            String errorMsg = e.getMessage();
-            log.error("Email dispatch failed for recipient '{}': {}", targetEmail, errorMsg);
-            if (errorMsg != null && (errorMsg.contains("587") || errorMsg.contains("SocketTimeoutException") || errorMsg.contains("Connect timed out"))) {
-                throw new RuntimeException("Gmail SMTP error: Connection to smtp.gmail.com:587 timed out. " +
-                        "Note: Render Free Tier blocks outbound SMTP ports (25, 465, 587). " +
-                        "Please configure Gmail REST API over HTTPS (Port 443) by setting GMAIL_REFRESH_TOKEN in Render environment variables or clicking 'Connect Gmail Account' in Email Settings.", e);
-            }
-            throw new RuntimeException("Gmail SMTP error: " + errorMsg, e);
+            log.error("email_not_sent type={} cause={}", e.getClass().getSimpleName(), rootType(e));
+            throw new EmailDeliveryException(explain(e), e, neverSent(e));
         }
+    }
+
+    /** Whether Gmail certainly has not taken the message and may take it later. After a timeout or a server fault that is unknown. */
+    private static boolean neverSent(Exception e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectException || cause instanceof UnknownHostException) return true;
+            if (cause instanceof RestClientResponseException reply) return reply.getStatusCode().value() == 429;
+        }
+        return false;
+    }
+
+    /** Turns a mail failure into a sentence that holds no address or server reply. */
+    private static String explain(Exception e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof MailAuthenticationException || cause instanceof AuthenticationFailedException) {
+                return "Gmail refused the sign-in. An administrator must check the email settings.";
+            }
+            if (cause instanceof SocketTimeoutException || cause instanceof ConnectException || cause instanceof UnknownHostException) {
+                return "Gmail did not answer in time. If the email does not arrive, try again later. "
+                        + "Some hosts block SMTP; connecting Gmail in Email settings avoids that.";
+            }
+            if (cause instanceof SendFailedException || cause instanceof AddressException) {
+                return "The email address was not accepted.";
+            }
+            if (cause instanceof RestClientResponseException reply) {
+                int status = reply.getStatusCode().value();
+                if (status == 401) return "Gmail refused the sign-in. An administrator must connect the account again.";
+                if (status == 403 || status == 429) return "Gmail's sending limit is reached or sending is not allowed. Try again tomorrow.";
+                if (status >= 500) return "Gmail reported a fault, so the email may or may not have arrived. Check with the student before sending it again.";
+                if (status == 400) return "Gmail did not accept this message or address.";
+            }
+        }
+        return "Gmail could not send the email. Try again later.";
+    }
+
+    private static String rootType(Throwable e) {
+        while (e.getCause() != null && e.getCause() != e) e = e.getCause();
+        return e.getClass().getSimpleName();
     }
 
     @Override
@@ -237,7 +274,6 @@ public class GmailEmailService implements EmailService {
                 EmailSendResult res = sendEmail(req);
                 results.add(res);
             } catch (Exception e) {
-                log.error("Failed batch recipient {}: {}", req.getTo(), e.getMessage());
                 results.add(EmailSendResult.builder()
                         .success(false)
                         .recipientEmail(req.getTo())

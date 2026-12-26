@@ -80,7 +80,10 @@ class AiExportServiceTest {
         // Same synthetic student S999001 in both works; S999002 missing in w1
         jdbc.update("INSERT INTO student_roster (student_id, name, email, branch, academic_year, section) VALUES ('S999001', 'Synthetic One', 's999001@rguktn.ac.in', 'CSE', 'E1', 'CSE-01')");
         jdbc.update("INSERT INTO student_roster (student_id, name, email, branch, academic_year, section) VALUES ('S999002', 'Synthetic Two', 's999002@rguktn.ac.in', 'CSE', 'E1', 'CSE-01')");
-        jdbc.update("INSERT INTO academic_work_audience (work_id, student_id) VALUES (?, 'S999001'), (?, 'S999002'), (?, 'S999001')", w1, w1, w2);
+        jdbc.update("INSERT INTO student_roster (student_id, name, email, branch, academic_year, section) VALUES ('S999003', 'Synthetic Three', 's999003@rguktn.ac.in', 'CSE', 'E1', 'CSE-01')");
+        jdbc.update("INSERT INTO academic_enrollments (session_year, semester, student_id, section_id) VALUES (2097, 2, 'S999001', ?), (2097, 2, 'S999002', ?), (2097, 1, 'S999001', ?)", sec1, sec1, sec2);
+        // S999003 was assigned this week but has left the class without handing anything in, so it is not exported.
+        jdbc.update("INSERT INTO academic_work_audience (work_id, student_id) VALUES (?, 'S999001'), (?, 'S999002'), (?, 'S999001'), (?, 'S999003')", w1, w1, w2, w1);
 
         // Old revision 1 (must NOT be merged!)
         jdbc.update("INSERT INTO academic_handins (work_id, student_id, revision, submitted_ms, late) VALUES (?, 'S999001', 1, 2000, 0)", w1);
@@ -123,6 +126,12 @@ class AiExportServiceTest {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         aiExportService.streamZip(desc.snapshot(), baos);
         Map<String, byte[]> entries = unzip(baos.toByteArray());
+
+        // A file that cannot be read must break the export, never shorten it to an archive that still opens.
+        storageService.deleteFile("test-ai-export/p2.pdf");
+        ByteArrayOutputStream broken = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> aiExportService.streamZip(desc.snapshot(), broken)).isInstanceOf(java.io.IOException.class);
+        assertThat(broken.toString(StandardCharsets.ISO_8859_1)).startsWith("PK").doesNotContain("PK\5\6").doesNotContain("PK\1\2");
 
         assertThat(entries).containsKey("manifest.json");
         for (String name : entries.keySet()) {

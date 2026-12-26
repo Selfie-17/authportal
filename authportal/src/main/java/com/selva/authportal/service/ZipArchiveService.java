@@ -93,96 +93,14 @@ public class ZipArchiveService {
     }
 
     public void writeZip(List<ZipSourceFile> sources, int submissionCount, Integer week, Integer section, OutputStream outputStream) throws IOException {
-        log.info("ZIP generation started week={} section={} submissions={} files={}",
-                week, section, submissionCount, sources == null ? 0 : sources.size());
-
-        try (ZipOutputStream zipOut = new ZipOutputStream(outputStream)) {
-            if (sources == null || sources.isEmpty()) {
-                ZipEntry emptyNotice = new ZipEntry("README.txt");
-                zipOut.putNextEntry(emptyNotice);
-                String msg;
-                if (submissionCount == 0) {
-                    msg = "No submissions found matching criteria for Week " + week +
-                            (section != null ? ", Section " + section : "") + ".\n";
-                } else {
-                    msg = "No physical submission files were found in storage for Week " + week +
-                            (section != null ? ", Section " + section : "") + ".\n\n" +
-                            "Submissions registered in database: " + submissionCount + "\n";
-                }
-                zipOut.write(msg.getBytes(StandardCharsets.UTF_8));
-                zipOut.closeEntry();
-                zipOut.finish();
-                return;
-            }
-
-            Set<String> addedEntries = new HashSet<>();
-            List<String> missingFiles = new ArrayList<>();
-
-            for (ZipSourceFile file : sources) {
-                String entryPath;
-                if (section != null) {
-                    entryPath = String.format("week-%d-sec-%d/%s/%s",
-                            week, section, file.studentId(), file.originalFilename());
-                } else {
-                    entryPath = String.format("week-%d/sec-%d/%s/%s",
-                            week, file.section(), file.studentId(), file.originalFilename());
-                }
-
-                if (!addedEntries.add(entryPath.toLowerCase())) {
-                    continue;
-                }
-
-                try (InputStream is = storageService.openStream(file.storageKey())) {
-                    ZipEntry zipEntry = new ZipEntry(entryPath);
-                    if (file.createdAt() != null) {
-                        zipEntry.setTime(file.createdAt().toEpochMilli());
-                    }
-                    zipOut.putNextEntry(zipEntry);
-                    is.transferTo(zipOut);
-                    zipOut.closeEntry();
-                } catch (FileNotFoundException ex) {
-                    log.warn("Submission file not found in storage at {}. Skipping from ZIP.", file.storageKey());
-                    addedEntries.remove(entryPath.toLowerCase());
-                    missingFiles.add(String.format("Student %s: %s (file missing in storage)",
-                            file.studentId(), file.originalFilename()));
-                }
-            }
-
-            if (addedEntries.isEmpty()) {
-                ZipEntry emptyNotice = new ZipEntry("README.txt");
-                zipOut.putNextEntry(emptyNotice);
-                StringBuilder sb = new StringBuilder();
-                sb.append("No physical submission files were found in storage for Week ").append(week);
-                if (section != null) {
-                    sb.append(", Section ").append(section);
-                }
-                sb.append(".\n\n");
-                sb.append("Submissions registered in database: ").append(submissionCount).append("\n");
-                if (!missingFiles.isEmpty()) {
-                    sb.append("Missing files detail:\n");
-                    for (String mf : missingFiles) {
-                        sb.append(" - ").append(mf).append("\n");
-                    }
-                }
-                sb.append("\nNote: When using local ephemeral container storage, files do not persist across restarts. Configure Backblaze B2 (STORAGE_TYPE=backblaze) for durable persistence.\n");
-                zipOut.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-                zipOut.closeEntry();
-            } else if (!missingFiles.isEmpty()) {
-                ZipEntry missingNotice = new ZipEntry("MISSING_FILES_NOTICE.txt");
-                zipOut.putNextEntry(missingNotice);
-                StringBuilder sb = new StringBuilder();
-                sb.append("Notice: Some files recorded in the database were not found on the server filesystem:\n\n");
-                for (String mf : missingFiles) {
-                    sb.append(" - ").append(mf).append("\n");
-                }
-                zipOut.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-                zipOut.closeEntry();
-            }
-
-            zipOut.finish();
-            log.info("ZIP generation finished week={} section={} entries={} missing={}",
-                    week, section, addedEntries.size(), missingFiles.size());
-        }
+        List<ZipDownload.Item> items = (sources == null ? List.<ZipSourceFile>of() : sources).stream().map(file -> new ZipDownload.Item(
+                section != null
+                        ? "week-%d-sec-%d/%s/%s".formatted(week, section, file.studentId(), file.originalFilename())
+                        : "week-%d/sec-%d/%s/%s".formatted(week, file.section(), file.studentId(), file.originalFilename()),
+                file.storageKey(), file.createdAt())).toList();
+        ZipDownload.write(outputStream, storageService, items, submissionCount == 0
+                ? "No submissions found matching criteria for Week " + week + (section != null ? ", Section " + section : "") + ".\n"
+                : "The " + submissionCount + " matching submissions have no files.\n");
     }
 
     /**

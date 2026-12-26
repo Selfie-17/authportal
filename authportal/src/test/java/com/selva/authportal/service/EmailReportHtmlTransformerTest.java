@@ -66,4 +66,16 @@ class EmailReportHtmlTransformerTest {
         assertTrue(emailSafe.contains("<table"));
         assertTrue(emailSafe.contains("border-collapse: collapse") || emailSafe.contains("border-collapse: separate"));
     }
+
+    @Test
+    void unsafeMarkupInAReportIsRemovedAndNormalMarkupStays() {
+        String out = new EmailReportHtmlTransformer().transformToEmailSafeHtml("""
+                <html><head><style>.a{color:red}</style><style>@import 'http://x';</style></head><body>
+                <h1 style="color:blue" onclick="steal()">Marks</h1><script>steal()</script>
+                <a href="javascript:steal()">open</a><iframe src="http://x"></iframe>
+                <form action="http://x"><input name="password"></form><img src="x" onerror="steal()">
+                <table class="a"><tr><td>8/10</td></tr></table></body></html>""", "Well <b>done</b>");
+        org.assertj.core.api.Assertions.assertThat(out).contains("Marks", "color:blue", "8/10", ".a{color:red}", "Well &lt;b&gt;done")
+                .doesNotContain("steal", "<script", "javascript:", "<iframe", "<form", "<input", "@import");
+    }
 }

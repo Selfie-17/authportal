@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ACADEMIC_API, academicData, academicRequest, downloadAcademic, sendAcademic } from '../../services/academicsService';
 import AiExportPanel from './AiExportPanel';
 import { Draft } from './EvaluationJobs';
+import { pollJobs } from '../../utils/pollJobs';
 import Pagination from '../admin/Pagination';
 import { Notice, Status, currentTerm, formatSectionLabel, istTime, sessionLabel } from './AcademicUI';
 
@@ -126,32 +127,23 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [retryingId, setRetryingId] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer;
-    async function load() {
-      try {
-        const list = await academicData(EVAL_API, { signal: controller.signal, cache: 'no-store' });
-        if (controller.signal.aborted) return;
-        const safeList = Array.isArray(list) ? list : [];
-        setJobs(safeList);
-        onJobCountChange?.(safeList.length);
-        setError('');
-        if (safeList.some((j) => isActiveJob(j) || j.notification === 'PENDING')) {
-          timer = setTimeout(load, 8000);
-        }
-      } catch (e) {
-        if (!controller.signal.aborted) setError(e.message || 'Unable to load evaluation jobs.');
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }
-    load();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [refreshSignal, reloadTick, onJobCountChange]);
+  useEffect(() => pollJobs({
+    load: (signal) => academicData(EVAL_API, { signal, cache: 'no-store' }),
+    isRunning: (job) => isActiveJob(job) || job.notification === 'PENDING',
+    onData: (list) => {
+      setJobs(list);
+      onJobCountChange?.(list.length);
+      setError('');
+      setLoading(false);
+    },
+    onError: (e) => {
+      setError(`${e.message || 'Unable to load evaluation jobs.'} Trying again shortly.`);
+      setLoading(false);
+    },
+  }), [refreshSignal, reloadTick, onJobCountChange]);
+
+  // The large report is loaded when a job is opened, and again once that job finishes.
+  const selectedStatus = jobs.find((j) => j.id === selectedJobId)?.status;
 
   useEffect(() => {
     if (!selectedJobId) {
@@ -165,7 +157,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       .catch((e) => { if (!controller.signal.aborted) setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
     return () => controller.abort();
-  }, [selectedJobId, reloadTick]);
+  }, [selectedJobId, selectedStatus, reloadTick]);
 
   const handleRetry = async (jobId) => {
     setRetryingId(jobId);
@@ -406,23 +398,24 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
   const [jobCount, setJobCount] = useState(0);
   const [statusTick, setStatusTick] = useState(0);
   const autoSelectedWorkRef = useRef(null);
+  const openedWorkRef = useRef(null);
+  const loadedWorkRef = useRef(null);
 
   // Load authorized labs/weeks for current session & semester (single lightweight query)
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams();
-    if (sessionYear) params.set('sessionYear', sessionYear);
-    if (semester) params.set('semester', semester);
-    academicData(`${ACADEMIC_API}/submissions/overview?${params.toString()}&size=1`, { signal: controller.signal })
+    academicData(`${ACADEMIC_API}/submissions/filters`, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
-        const labs = res?.filterOptions?.labs || [];
-        const weeks = res?.filterOptions?.weeks || [];
+        const labs = res?.labs || [];
+        const weeks = res?.weeks || [];
         setAllLabs(labs);
         setAllWeeks(weeks);
         setMetaLoaded(true);
 
-        if (initialWorkId) {
+        // The week from the link is opened once; after that the person's own choices count.
+        if (initialWorkId && openedWorkRef.current !== initialWorkId) {
+          openedWorkRef.current = initialWorkId;
           const hitWeek = weeks.find((w) => String(w.workId) === String(initialWorkId));
           const hitLab = hitWeek && labs.find((l) => String(l.labId) === String(hitWeek.labId));
           if (hitLab) {
@@ -506,6 +499,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
         const statuses = statRes?.statuses || {};
         setAllRows(rows);
         setEvalStatuses(statuses);
+        loadedWorkRef.current = selectedWorkId;
         setWeekMeta(statRes?.weekMeta || null);
 
         // Auto-select complete, unevaluated, non-active students on first load of this week
@@ -516,7 +510,9 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
             const st = statuses[r.studentId]?.status;
             const hasPdf = (r.files || []).some(isPdfFile);
             const hasCode = (r.files || []).some((f) => !isPdfFile(f));
-            if (r.handinId && hasPdf && hasCode && !st) {
+            // A newer hand-in than the evaluated one counts as not evaluated yet.
+            const outdated = st === 'EVALUATED' && statuses[r.studentId].revision !== r.revision;
+            if (r.handinId && hasPdf && hasCode && (!st || outdated)) {
               auto.add(r.studentId);
             }
           });
@@ -524,7 +520,15 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
         }
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message || 'Failed to load student submissions.');
+        if (controller.signal.aborted) return;
+        setError(e.message || 'Failed to load student submissions.');
+        // Students of another week must not stand under this one. A failed refresh keeps the list.
+        if (loadedWorkRef.current !== selectedWorkId) {
+          loadedWorkRef.current = null;
+          setAllRows([]);
+          setEvalStatuses({});
+          setSelectedIds(new Set());
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingRows(false);
@@ -1010,8 +1014,14 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                             <td>
                               <span className={`aie-status-text ${row.evalTone}`}>
                                 {row.evalLabel}
-                                {row.evalInfo?.marks != null ? ` (${row.evalInfo.marks})` : ''}
+                                {row.evalInfo?.marks?.length ? ` (${row.evalInfo.marks.map((mark) => mark ?? '—').join(', ')})` : ''}
                               </span>
+                              {row.evalInfo?.decision && (
+                                <div className="aie-muted-sm" title={row.evalInfo.note || undefined}>
+                                  {{ APPROVED: 'Approved by teacher', REJECTED: 'Rejected by teacher', REEVALUATE: 'Reevaluation requested' }[row.evalInfo.decision]}
+                                  {row.evalInfo.note && `: ${row.evalInfo.note}`}
+                                </div>
+                              )}
                             </td>
                           </tr>
                           {isExpanded && (

@@ -43,7 +43,9 @@ public class SelfLearningController {
     }
 
     @PostMapping("/tutor")
-    public SelfLearningTutorService.TutorResponse askTutor(@RequestBody SelfLearningTutorService.TutorRequest request) {
-        return tutorService.ask(request);
+    public SelfLearningTutorService.TutorResponse askTutor(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @RequestBody SelfLearningTutorService.TutorRequest request) {
+        return tutorService.ask(principal.getUser().getId(), request);
     }
 }

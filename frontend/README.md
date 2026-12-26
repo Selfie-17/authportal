@@ -7,7 +7,7 @@ A clean, modern React + Vite frontend for the **AuthPortal** institutional authe
 ## Features
 
 * **Vite + React (JavaScript)**: Fast development and lightweight production bundling.
-* **React Router**: Client-side routing for `/login` and `/register`, with automatic redirection from `/` to `/login`.
+* **React Router**: Client-side routing with automatic redirection from `/` and `/register` to `/login`.
 * **Zero Role Selection**: Form contains no role input; roles (`STUDENT`, `TEACHER`, `ADMIN`) are strictly determined server-side from institutional email.
 * **UI-Only "Continue with Google"**: Branded Google button with SVG logo and clean in-UI informational notice.
 * **Environment-Driven Configuration**: Configured via `VITE_API_BASE_URL` in `.env` and `src/config/api.js`.

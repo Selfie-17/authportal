@@ -1,3 +1,4 @@
+import { openPdfTab, showPdfTabError } from '../utils/pdfTab';
 import { API_ENDPOINTS } from '../config/api';
 import { authService } from './authService';
 
@@ -151,7 +152,7 @@ export const submissionService = {
   /**
    * Downloads teacher ZIP archive preserving student ID directories.
    */
-  async downloadSubmissionsZip({ week, year, section, semester, sessionYear, courseId }) {
+  async downloadSubmissionsZip({ week, year, section, semester, sessionYear, courseId, studentId, ...more }, endpoint = API_ENDPOINTS.TEACHER_DOWNLOAD_ZIP) {
     const params = new URLSearchParams();
     params.append('week', week);
     if (year) params.append('year', year);
@@ -159,8 +160,10 @@ export const submissionService = {
     if (semester) params.append('semester', semester);
     if (sessionYear) params.append('sessionYear', sessionYear);
     if (courseId) params.append('courseId', courseId);
+    if (studentId) params.append('studentId', studentId);
+    Object.entries(more).forEach(([name, value]) => { if (value) params.append(name, value); });
 
-    const url = `${API_ENDPOINTS.TEACHER_DOWNLOAD_ZIP}?${params.toString()}`;
+    const url = `${endpoint}?${params.toString()}`;
     const headers = this.getHeaders();
     headers['Accept'] = 'application/zip, application/octet-stream, */*';
 
@@ -232,12 +235,7 @@ export const submissionService = {
     }
 
     // Open target tab immediately during user click event to prevent browser popup blockers
-    const newTab = window.open('about:blank', '_blank');
-    if (newTab) {
-      newTab.document.write(
-        `<!DOCTYPE html><html><head><title>Loading ${filename || 'PDF'}...</title><style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f8fafc;color:#334155;}</style></head><body><div style="text-align:center;"><div style="font-size:2.5rem;margin-bottom:1rem;">📄</div><h3 style="margin:0 0 0.5rem;">Loading Student PDF Report...</h3><p style="color:#64748b;font-size:0.9rem;margin:0;">Streaming securely from storage...</p></div></body></html>`
-      );
-    }
+    const newTab = openPdfTab(filename || 'PDF');
 
     try {
       const url = API_ENDPOINTS.SUBMISSION_FILE_STREAM(submissionId, fileId);
@@ -275,9 +273,7 @@ export const submissionService = {
         } catch (_) {}
       }, 60000);
     } catch (err) {
-      if (newTab && !newTab.closed) {
-        newTab.document.body.innerHTML = `<div style="text-align:center;padding:2rem;font-family:system-ui,sans-serif;color:#dc2626;"><h3>Failed to Load PDF</h3><p>${err.message}</p></div>`;
-      }
+      showPdfTabError(newTab, err.message);
       throw err;
     }
   },

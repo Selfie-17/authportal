@@ -1,5 +1,7 @@
 package com.selva.authportal.security;
 
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
@@ -27,6 +29,22 @@ public class UserCacheService {
     }
 
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private long evictions;
+
+    /** Take this before reading the database, and hand it to {@link #put(String, UserDetails, long)}. */
+    public synchronized long stamp() {
+        return evictions;
+    }
+
+    /** Stores the details unless some account changed since the stamp was taken, because they may be out of date. */
+    public synchronized void put(String email, UserDetails userDetails, long stamp) {
+        if (stamp == evictions) put(email, userDetails);
+    }
+
+    private synchronized void remove(String key) {
+        evictions++;
+        cache.remove(key);
+    }
 
     /**
      * Retrieves cached UserDetails if present and not expired.
@@ -66,15 +84,24 @@ public class UserCacheService {
     public void evict(String email) {
         if (email != null) {
             String key = email.trim().toLowerCase();
-            cache.remove(key);
-            log.debug("Evicted cached UserDetails for {}", key);
+            remove(key);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                // Another request may cache the old row again before this change is committed.
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        remove(key);
+                    }
+                });
+            }
         }
     }
 
     /**
      * Clears all cached user entries.
      */
-    public void clear() {
+    public synchronized void clear() {
+        evictions++;
         cache.clear();
     }
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import InputField from './InputField';
 import { AuthSubmitButton } from './AuthLayout';
 import { authService } from '../services/authService';
@@ -74,7 +74,7 @@ export default function LoginForm() {
         navigate('/student/labs');
       }
     } catch (err) {
-      if (err.status === 401 || err.code === 'INVALID_CREDENTIALS') {
+      if (err.status === 401) {
         setGeneralError('Invalid email or password. Please verify your credentials.');
       } else if (err.code === 'ACCOUNT_DISABLED') {
         setGeneralError('Your account has been deactivated. Please contact an administrator.');
@@ -129,6 +129,8 @@ export default function LoginForm() {
         disabled={isLoading}
         autoComplete="current-password"
       />
+
+      <Link to="/forgot-password" className="auth-forgot">Forgot password?</Link>
 
       <AuthSubmitButton busy={isLoading} label="Sign in" busyLabel="Signing in…" />
     </form>

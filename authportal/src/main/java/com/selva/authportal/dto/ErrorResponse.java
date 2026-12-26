@@ -1,5 +1,7 @@
 package com.selva.authportal.dto;
 
+import org.slf4j.MDC;
+import com.selva.authportal.web.RequestContextFilter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -26,4 +28,8 @@ public class ErrorResponse {
     private String code;
     private String message;
     private Map<String, String> errors;
+
+    /** Reference that matches the server log. */
+    @Builder.Default
+    private String requestId = MDC.get(RequestContextFilter.REQUEST_ID);
 }

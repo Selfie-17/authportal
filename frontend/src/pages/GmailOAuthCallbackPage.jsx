@@ -36,7 +36,7 @@ export default function GmailOAuthCallbackPage() {
     async function authorizeGmail() {
       try {
         const redirectUri = `${window.location.origin}/oauth/gmail-callback`;
-        const res = await emailService.exchangeOAuthCode(code, redirectUri);
+        const res = await emailService.exchangeOAuthCode(code, redirectUri, searchParams.get('state'));
         setSuccess(true);
         setConnectedEmail(res.connectedEmail || 'Gmail Account');
         setTimeout(() => {

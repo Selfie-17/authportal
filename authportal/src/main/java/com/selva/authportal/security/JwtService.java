@@ -55,6 +55,7 @@ public class JwtService {
         extraClaims.put("email", user.getEmail());
         extraClaims.put("role", user.getRole().name());
         extraClaims.put("authProvider", user.getAuthProvider().name());
+        extraClaims.put("ver", user.getTokenVersion());
         if (verifiedEmail) extraClaims.put("verifiedEmail", true);
 
         return buildToken(extraClaims, user.getEmail(), jwtExpirationMs);
@@ -126,7 +127,15 @@ public class JwtService {
      */
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String email = extractEmail(token);
-        return (email != null && email.equalsIgnoreCase(userDetails.getUsername()) && !isTokenExpired(token));
+        return email != null && email.equalsIgnoreCase(userDetails.getUsername()) && !isTokenExpired(token)
+                && isCurrentSession(token, userDetails);
+    }
+
+    /** Tokens issued before this check existed have no version and count as version 0. */
+    private boolean isCurrentSession(String token, UserDetails userDetails) {
+        if (!(userDetails instanceof CustomUserDetails details)) return true;
+        Integer version = extractClaim(token, claims -> claims.get("ver", Integer.class));
+        return (version == null ? 0 : version) == details.getUser().getTokenVersion();
     }
 
     /**
@@ -140,7 +149,7 @@ public class JwtService {
                     .parseSignedClaims(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
-            log.warn("Invalid JWT token: {}", e.getMessage());
+            log.debug("session_token result=rejected error_type={}", e.getClass().getSimpleName());
             return false;
         }
     }

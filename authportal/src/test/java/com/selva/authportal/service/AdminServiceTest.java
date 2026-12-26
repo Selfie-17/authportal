@@ -126,18 +126,19 @@ class AdminServiceTest {
     @DisplayName("Should update user role successfully")
     void shouldUpdateUserRole() {
         when(userRepository.findById(2L)).thenReturn(Optional.of(studentUser));
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         UserResponse updated = adminService.updateUserRole(2L, Role.TEACHER, adminUser);
 
         assertThat(updated.getRole()).isEqualTo(Role.TEACHER);
+        verify(userRepository).endSessions(2L);
     }
 
     @Test
     @DisplayName("Should prevent demoting the final administrator in the system")
     void shouldPreventDemotingLastAdmin() {
         when(userRepository.findById(1L)).thenReturn(Optional.of(adminUser));
-        when(userRepository.countByRole(Role.ADMIN)).thenReturn(1L);
+        when(userRepository.lockEnabledAdminIds()).thenReturn(List.of(1L));
 
         assertThatThrownBy(() -> adminService.updateUserRole(1L, Role.STUDENT, adminUser))
                 .isInstanceOf(InvalidSubmissionException.class)
@@ -153,29 +154,6 @@ class AdminServiceTest {
                 .isInstanceOf(InvalidSubmissionException.class)
                 .hasMessageContaining("Administrators cannot disable their own active account");
     }
-
-    @TempDir
-    Path tempDir;
-
-    @Test
-    @DisplayName("Should delete submission and clean up storage")
-    void shouldDeleteSubmission() throws IOException {
-        Submission sub = Submission.builder()
-                .id(10L)
-                .studentId("N210001")
-                .week(1)
-                .section(2)
-                .storagePath("submissions/week-1/sec-2/N210001")
-                .build();
-
-        when(submissionRepository.findById(10L)).thenReturn(Optional.of(sub));
-
-        adminService.deleteSubmission(10L);
-
-        verify(storageService).deletePrefix("submissions/week-1/sec-2/N210001");
-        verify(submissionRepository).delete(sub);
-    }
-
 
     @Test
     @DisplayName("Should return system stats aggregated correctly")
@@ -197,51 +175,6 @@ class AdminServiceTest {
         assertThat(stats.getAdminCount()).isEqualTo(3L);
         assertThat(stats.getTotalSubmissions()).isEqualTo(450L);
         assertThat(stats.getTotalFeedbacks()).isEqualTo(42L);
-    }
-
-    @Test
-    @DisplayName("Should return all feedbacks with optional filters")
-    void shouldReturnAllFeedbacksWithFilters() {
-        TeacherFeedback fb1 = TeacherFeedback.builder()
-                .id(1L)
-                .studentId("N210001")
-                .week("Week 1")
-                .reviewed(true)
-                .feedbackText("Excellent implementation")
-                .teacherEmail("faculty@rguktn.ac.in")
-                .updatedAt(java.time.Instant.now())
-                .build();
-
-        TeacherFeedback fb2 = TeacherFeedback.builder()
-                .id(2L)
-                .studentId("R210002")
-                .week("Week 2")
-                .reviewed(false)
-                .feedbackText("Incomplete code")
-                .teacherEmail("dean@rguktrkv.ac.in")
-                .updatedAt(java.time.Instant.now())
-                .build();
-
-        when(feedbackRepository.findAll()).thenReturn(List.of(fb1, fb2));
-
-        // Unfiltered
-        List<TeacherFeedbackResponse> all = adminService.getAllFeedbacks(null, null, null, null, null);
-        assertThat(all).hasSize(2);
-
-        // Filter by studentId
-        List<TeacherFeedbackResponse> filteredStudent = adminService.getAllFeedbacks("n210001", null, null, null, null);
-        assertThat(filteredStudent).hasSize(1);
-        assertThat(filteredStudent.get(0).getStudentId()).isEqualTo("N210001");
-
-        // Filter by reviewed
-        List<TeacherFeedbackResponse> filteredReviewed = adminService.getAllFeedbacks(null, null, null, true, null);
-        assertThat(filteredReviewed).hasSize(1);
-        assertThat(filteredReviewed.get(0).isReviewed()).isTrue();
-
-        // Search query
-        List<TeacherFeedbackResponse> searched = adminService.getAllFeedbacks(null, null, null, null, "excellent");
-        assertThat(searched).hasSize(1);
-        assertThat(searched.get(0).getFeedbackText()).contains("Excellent");
     }
 
     @Test

@@ -219,9 +219,9 @@ class SubmissionServiceTest {
         MockMultipartFile cFile = new MockMultipartFile("files", "main.c", "text/x-c", "int main() {}".getBytes());
         MockMultipartFile pdfFile = new MockMultipartFile("files", "report.pdf", "application/pdf", "%PDF-1.4 dummy".getBytes());
 
-        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E2, 2))
-                .thenReturn(Optional.empty());
-        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+        when(submissionRepository.findAllByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E2, 2))
+                .thenReturn(List.of());
+        when(submissionRepository.saveAndFlush(any(Submission.class))).thenAnswer(inv -> {
             Submission s = inv.getArgument(0);
             s.setId(10L);
             return s;
@@ -259,9 +259,9 @@ class SubmissionServiceTest {
                 .files(new ArrayList<>())
                 .build();
 
-        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E1, 1))
-                .thenReturn(Optional.of(existingSubmission));
-        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(submissionRepository.findAllByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E1, 1))
+                .thenReturn(List.of(existingSubmission));
+        when(submissionRepository.saveAndFlush(any(Submission.class))).thenAnswer(inv -> inv.getArgument(0));
 
         MockMultipartFile updatedCFile = new MockMultipartFile("files", "solution.c", "text/x-c", "int main() { return 1; }".getBytes());
 
@@ -305,7 +305,7 @@ class SubmissionServiceTest {
         when(submissionRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class)))
                 .thenReturn(List.of(sub));
 
-        List<Submission> result = submissionService.getSubmissionsForZip(1, YearLevel.E1, 2);
+        List<Submission> result = submissionService.getSubmissionsForZip(1, YearLevel.E1, 2, null, null, null, admin());
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getFiles()).hasSize(1);
@@ -315,7 +315,7 @@ class SubmissionServiceTest {
     @Test
     @DisplayName("Should throw exception when week is null for ZIP fetch")
     void shouldThrowExceptionWhenWeekIsNullForZip() {
-        assertThatThrownBy(() -> submissionService.getSubmissionsForZip(null, YearLevel.E1, 2))
+        assertThatThrownBy(() -> submissionService.getSubmissionsForZip(null, YearLevel.E1, 2, null, null, null, admin()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Week is required");
     }
@@ -335,6 +335,7 @@ class SubmissionServiceTest {
                 .section(2)
                 .year(YearLevel.E1)
                 .storagePath("submissions/week-1/sec-2/N210921")
+                .files(List.of(SubmissionFile.builder().storedFilename("program.c").build()))
                 .build();
 
         when(submissionRepository.findById(10L)).thenReturn(Optional.of(submission));
@@ -397,8 +398,8 @@ class SubmissionServiceTest {
     }
 
     @Test
-    @DisplayName("Should default trainingConsent to true and record timestamp when omitted")
-    void shouldDefaultTrainingConsentToTrue() {
+    @DisplayName("Missing training consent is never treated as consent")
+    void missingConsentIsNotConsent() {
         SubmissionRequest request = SubmissionRequest.builder()
                 .studentId("N210001")
                 .week(3)
@@ -409,9 +410,9 @@ class SubmissionServiceTest {
 
         MockMultipartFile cFile = new MockMultipartFile("files", "main.c", "text/x-c", "int main() {}".getBytes());
 
-        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 3, YearLevel.E2, 2))
-                .thenReturn(Optional.empty());
-        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+        when(submissionRepository.findAllByUserIdAndWeekAndYearAndSection(1L, 3, YearLevel.E2, 2))
+                .thenReturn(List.of());
+        when(submissionRepository.saveAndFlush(any(Submission.class))).thenAnswer(inv -> {
             Submission s = inv.getArgument(0);
             s.setId(20L);
             return s;
@@ -419,8 +420,8 @@ class SubmissionServiceTest {
 
         SubmissionResponse response = submissionService.submitAssignment(studentUser, request, List.of(cFile));
 
-        assertThat(response.getTrainingConsent()).isTrue();
-        assertThat(response.getTrainingConsentAt()).isNotNull();
+        assertThat(response.getTrainingConsent()).isFalse();
+        assertThat(response.getTrainingConsentAt()).isNull();
     }
 
     @Test
@@ -436,9 +437,9 @@ class SubmissionServiceTest {
 
         MockMultipartFile cFile = new MockMultipartFile("files", "main.c", "text/x-c", "int main() {}".getBytes());
 
-        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 4, YearLevel.E2, 2))
-                .thenReturn(Optional.empty());
-        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> {
+        when(submissionRepository.findAllByUserIdAndWeekAndYearAndSection(1L, 4, YearLevel.E2, 2))
+                .thenReturn(List.of());
+        when(submissionRepository.saveAndFlush(any(Submission.class))).thenAnswer(inv -> {
             Submission s = inv.getArgument(0);
             s.setId(21L);
             return s;
@@ -476,9 +477,9 @@ class SubmissionServiceTest {
                 .files(new ArrayList<>())
                 .build();
 
-        when(submissionRepository.findByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E1, 1))
-                .thenReturn(Optional.of(existingSubmission));
-        when(submissionRepository.save(any(Submission.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(submissionRepository.findAllByUserIdAndWeekAndYearAndSection(1L, 1, YearLevel.E1, 1))
+                .thenReturn(List.of(existingSubmission));
+        when(submissionRepository.saveAndFlush(any(Submission.class))).thenAnswer(inv -> inv.getArgument(0));
 
         MockMultipartFile updatedCFile = new MockMultipartFile("files", "solution.c", "text/x-c", "int main() { return 1; }".getBytes());
 
@@ -488,5 +489,8 @@ class SubmissionServiceTest {
         assertThat(response.getTrainingConsent()).isFalse();
         assertThat(response.getTrainingConsentAt()).isNull();
     }
-}
 
+    private static User admin() {
+        return User.builder().id(999L).role(Role.ADMIN).email("admin@rguktn.ac.in").build();
+    }
+}

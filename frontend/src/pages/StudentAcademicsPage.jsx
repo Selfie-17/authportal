@@ -1,4 +1,6 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { checkFiles, weekRules } from '../utils/weekRules';
+import { WeekRuleList, usePortalTime } from '../components/academics/WeekRules';
 import { Link, useParams } from 'react-router-dom';
 import { API_ENDPOINTS } from '../config/api';
 import { authService } from '../services/authService';
@@ -6,6 +8,7 @@ import { ACADEMIC_API, sendAcademic } from '../services/academicsService';
 import { SubmissionHistory } from '../components/academics/AcademicTracker';
 import {
   AcademicLayout,
+  AcademicTable,
   DownloadButton,
   Field,
   Notice,
@@ -17,6 +20,7 @@ import {
   labLabel,
   sessionLabel,
   useAcademicResource,
+  portalNow,
 } from '../components/academics/AcademicUI';
 
 const FALLBACK_CODE_EXTENSIONS = [
@@ -35,7 +39,7 @@ function formatBytes(bytes) {
 
 function weekStatus(week) {
   const hasDeadline = week.deadline != null;
-  const pastDue = hasDeadline && Date.now() > week.deadline;
+  const pastDue = hasDeadline && portalNow() > week.deadline;
   if (week.submitted) {
     return week.late
       ? { label: 'Submitted Late', tone: 'warn', late: true, summary: 'Submitted late' }
@@ -198,6 +202,30 @@ function LabDetails({ lab, showFaculty = false }) {
   );
 }
 
+/** Reports of the older evaluation system that a teacher has reviewed, each with its own maximum. */
+function EvaluationReports() {
+  const { data, error } = useAcademicResource(`${ACADEMIC_API}/student/reports`);
+  if (error) return <Notice error>Your evaluation reports could not be loaded. Reload the page to try again.</Notice>;
+  if (!data?.length) return null;
+  return (
+    <section className="academic-panel" aria-labelledby="evaluation-reports">
+      <div className="academic-panel-head"><h2 id="evaluation-reports">Evaluation reports</h2></div>
+      <div className="academic-panel-body">
+        <AcademicTable rows={data} columns={[
+          ['Term', (report) => `${sessionLabel(report.sessionYear)} · Semester ${report.semester}`],
+          ['Week', 'week'],
+          ['Subject', (report) => report.subject || 'Not recorded'],
+          ['Marks', (report) => <>
+            <strong>{report.score || 'No marks'}</strong>
+            {report.labScore && <div className="academic-muted">Your lab submission of this week has {report.labScore}. Ask your teacher which marks apply.</div>}
+          </>],
+          ['Feedback', (report) => report.feedback || '—'],
+        ]} />
+      </div>
+    </section>
+  );
+}
+
 function AssignedLabsDashboard({ labs }) {
   const firstClass = labs.length ? labLabel(labs[0]) : null;
   const commonClass = firstClass && labs.every((lab) => labLabel(lab) === firstClass);
@@ -251,6 +279,7 @@ function AssignedLabsDashboard({ labs }) {
           })}
         </ul>
       )}
+      <EvaluationReports />
     </AcademicLayout>
   );
 }
@@ -267,7 +296,7 @@ function rowWeekStatus(week) {
       ? { label: 'Submitted Late', tone: 'warn', pastDue: false }
       : { label: 'Submitted', tone: 'info', pastDue: false };
   }
-  const pastDue = week.deadline != null && Date.now() > week.deadline;
+  const pastDue = week.deadline != null && portalNow() > week.deadline;
   return pastDue
     ? { label: 'Overdue', tone: 'bad', pastDue: true }
     : { label: 'Pending', tone: 'neutral', pastDue: false };
@@ -332,6 +361,22 @@ function LabMaterialsSection({ week, resources = [], loading = false }) {
   );
 }
 
+/** The file types and numbers the portal accepts, read once for all weeks of the page. */
+function usePortalLimits() {
+  const uploadConfig = useAcademicResource(`${ACADEMIC_API}/upload-config`).data;
+  return useMemo(() => {
+    const group = (names, fallback) => {
+      const merged = names.flatMap((name) => uploadConfig?.categories?.[name] || []);
+      return merged.length > 0 ? merged : fallback;
+    };
+    return {
+      codeExtensions: group(['PROGRAMMING', 'NOTEBOOK', 'ARCHIVE'], FALLBACK_CODE_EXTENSIONS),
+      docExtensions: group(['DOCUMENT', 'PRESENTATION', 'SPREADSHEET'], FALLBACK_DOC_EXTENSIONS),
+      maxFiles: uploadConfig?.maxFilesPerSubmission || MAX_HANDIN_FILES,
+    };
+  }, [uploadConfig]);
+}
+
 function ExpandableWeekPanel({ week, onSubmitted }) {
   const fileInputRef = useRef(null);
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -342,18 +387,23 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
 
   const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`, detailRevision);
   const resources = Array.isArray(resourcesResult.data) ? resourcesResult.data : [];
-  const canSubmitWindow = week.deadline == null || Date.now() <= week.deadline || week.allowLate;
+  const rules = weekRules(week, usePortalLimits());
+  const now = usePortalTime(week.deadline);
+  const canSubmitWindow = week.deadline == null || now <= week.deadline || week.allowLate;
+  const missing = [
+    week.requireCode && !selectedFiles.some((file) => rules.codeExtensions.includes(getExt(file.name))) && 'a code file',
+    week.requirePdf && !selectedFiles.some((file) => getExt(file.name) === '.pdf') && 'a PDF report',
+  ].filter(Boolean);
+  const tooMany = selectedFiles.length > rules.maxFiles;
 
   const handleAddFiles = (fileList) => {
-    const incoming = Array.from(fileList || []);
-    if (!incoming.length) return;
-    setError('');
+    const { accepted: incoming, problem } = checkFiles(Array.from(fileList || []), rules);
+    setError(problem);
     setNotice('');
     setSelectedFiles((prev) => {
       const existing = new Set(prev.map(getFileKey));
       const next = [...prev];
       for (const file of incoming) {
-        if (next.length >= MAX_HANDIN_FILES) break;
         const key = getFileKey(file);
         if (!existing.has(key)) {
           existing.add(key);
@@ -395,7 +445,7 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
 
   return (
     <div className="student-week-row-body">
-      {week.deadline == null && <p className="academic-muted">No deadline</p>}
+      <WeekRuleList week={week} limits={rules.summary} />
       {week.instructions?.trim() && (
         <p className="student-week-row-instructions">{week.instructions}</p>
       )}
@@ -435,12 +485,17 @@ function ExpandableWeekPanel({ week, onSubmitted }) {
             <button
               type="submit"
               className="btn-primary"
-              disabled={busy || selectedFiles.length === 0}
+              disabled={busy || selectedFiles.length === 0 || missing.length > 0 || tooMany}
             >
               {busy ? 'Submitting…' : week.submitted ? 'Resubmit' : 'Submit assignment'}
             </button>
           </div>
 
+          {selectedFiles.length > 0 && (missing.length > 0 || tooMany) && (
+            <p className="academic-muted" role="status">
+              {tooMany ? `Choose up to ${rules.maxFiles} ${rules.maxFiles === 1 ? 'file' : 'files'}.` : `Still needed: ${missing.join(' and ')}.`}
+            </p>
+          )}
           {selectedFiles.length > 0 && (
             <ul className="student-week-selected-files">
               {selectedFiles.map((file) => {
@@ -652,32 +707,12 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
   const resourcesResult = useAcademicResource(`${ACADEMIC_API}/weeks/${week.id}/resources`);
   const resources = Array.isArray(resourcesResult.data) ? resourcesResult.data : [];
-  const uploadConfigResult = useAcademicResource(`${ACADEMIC_API}/upload-config`);
-  const uploadConfig = uploadConfigResult.data;
-  const maxHandinFiles = uploadConfig?.maxFilesPerSubmission || MAX_HANDIN_FILES;
-  const codeExtensions = useMemo(() => {
-    const cats = uploadConfig?.categories;
-    if (!cats) return FALLBACK_CODE_EXTENSIONS;
-    const merged = [
-      ...(cats.PROGRAMMING || []),
-      ...(cats.NOTEBOOK || []),
-      ...(cats.ARCHIVE || []),
-    ];
-    return merged.length > 0 ? merged : FALLBACK_CODE_EXTENSIONS;
-  }, [uploadConfig]);
-  const docExtensions = useMemo(() => {
-    const cats = uploadConfig?.categories;
-    if (!cats) return FALLBACK_DOC_EXTENSIONS;
-    const merged = [
-      ...(cats.DOCUMENT || []),
-      ...(cats.PRESENTATION || []),
-      ...(cats.SPREADSHEET || []),
-    ];
-    return merged.length > 0 ? merged : FALLBACK_DOC_EXTENSIONS;
-  }, [uploadConfig]);
+  const { codeExtensions, docExtensions, maxFiles: maxHandinFiles, maxBytes, summary: limits } = weekRules(week, usePortalLimits());
+  const tooLarge = (file) => maxBytes != null && file.size > maxBytes;
 
+  usePortalTime(week.deadline);
   const status = weekStatus(week);
-  const pastDue = week.deadline != null && Date.now() > week.deadline;
+  const pastDue = week.deadline != null && portalNow() > week.deadline;
   const canSubmitWindow = !pastDue || Boolean(week.allowLate);
   const needsCode = Boolean(week.requireCode);
   const needsPdf = Boolean(week.requirePdf);
@@ -698,11 +733,13 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
     incoming.forEach((file) => {
       const ext = getExt(file.name);
-      if (codeExtensions.includes(ext)) accepted.push(file);
+      if (codeExtensions.includes(ext) && !tooLarge(file)) accepted.push(file);
       else rejected.push(file.name);
     });
 
-    if (rejected.length > 0) {
+    if (incoming.some(tooLarge)) {
+      setCodeError(`Too large for this week: ${incoming.filter(tooLarge).map((f) => f.name).join(', ')}. Each file can be up to ${week.maxFileMb} MB.`);
+    } else if (rejected.length > 0) {
       setCodeError(`Unsupported code/notebook file(s): ${rejected.join(', ')}. Allowed: ${codeExtensions.join(', ')}`);
     }
 
@@ -730,11 +767,13 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
 
     incoming.forEach((file) => {
       const ext = getExt(file.name);
-      if (docExtensions.includes(ext)) accepted.push(file);
+      if (docExtensions.includes(ext) && !tooLarge(file)) accepted.push(file);
       else rejected.push(file.name);
     });
 
-    if (rejected.length > 0) {
+    if (incoming.some(tooLarge)) {
+      setPdfError(`Too large for this week: ${incoming.filter(tooLarge).map((f) => f.name).join(', ')}. Each file can be up to ${week.maxFileMb} MB.`);
+    } else if (rejected.length > 0) {
       setPdfError(`Unsupported document/office file(s): ${rejected.join(', ')}. Allowed: ${docExtensions.join(', ')}`);
     }
 
@@ -800,17 +839,7 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
             <p className="academic-instructions">
               {week.instructions?.trim() || 'Follow the lab manual guidelines and submit your solution before the deadline.'}
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <Status tone={needsCode ? 'info' : 'neutral'}>
-                Code Files: {needsCode ? 'Required' : 'Optional'}
-              </Status>
-              <Status tone={needsPdf ? 'info' : 'neutral'}>
-                PDF Report: {needsPdf ? 'Required' : 'Optional'}
-              </Status>
-              <Status tone={week.allowLate ? 'warn' : 'neutral'}>
-                {week.allowLate ? 'Late submission allowed' : 'Strict deadline'}
-              </Status>
-            </div>
+            <WeekRuleList week={week} limits={limits} />
           </div>
         </Panel>
 
@@ -833,7 +862,9 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
                 <MultiFileUploadSection
                   title="Code & Notebook Upload"
                   buttonLabel="+ Add Code / Notebook Files"
-                  hint="Supports programming files (.c, .cpp, .h, .hpp, .java, .py, .js, .ts, .sql, .html, .css), Jupyter notebooks (.ipynb), and .zip archives."
+                  hint={week.allowedExtensions
+                    ? `Allowed this week: ${codeExtensions.join(', ') || 'no code files'}.`
+                    : 'Supports programming files (.c, .cpp, .h, .hpp, .java, .py, .js, .ts, .sql, .html, .css), Jupyter notebooks (.ipynb), and .zip archives.'}
                   required={needsCode}
                   accept={codeExtensions.join(',')}
                   files={codeFiles}
@@ -847,7 +878,7 @@ function WeeklyAssignmentPage({ lab, week, onSubmitted }) {
                 <MultiFileUploadSection
                   title="Reports & Documents Upload"
                   buttonLabel="+ Add Report / Document Files"
-                  hint={needsPdf
+                  hint={week.allowedExtensions ? `Allowed this week: ${docExtensions.join(', ') || 'no documents'}.` : needsPdf
                     ? 'At least one .pdf report is required. Also supports .doc, .docx, .txt, .md, .ppt, .pptx, .xls, .xlsx, and .csv.'
                     : 'Supports .pdf, .doc, .docx, .txt, .md, .ppt, .pptx, .xls, .xlsx, and .csv.'}
                   required={needsPdf}

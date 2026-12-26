@@ -27,6 +27,9 @@ public class TeacherSubmissionRecordDTO {
     private String year; // e.g. "E1"
     private Integer section;
     private String branch;
+    private Long courseId;
+    private Integer semester;
+    private Integer sessionYear;
     private Integer version;
     private Instant submittedAt;
     private Instant submissionUpdatedAt;
@@ -43,4 +46,5 @@ public class TeacherSubmissionRecordDTO {
     private String feedbackText;
     private String teacherEmail;
     private Instant feedbackUpdatedAt;
+    private String feedbackVersion; // sent back when saving, so newer feedback is never overwritten unnoticed
 }

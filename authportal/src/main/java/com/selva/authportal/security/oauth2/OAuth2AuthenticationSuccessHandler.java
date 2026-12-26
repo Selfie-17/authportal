@@ -1,5 +1,6 @@
 package com.selva.authportal.security.oauth2;
 
+import org.springframework.security.core.AuthenticationException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -62,11 +63,12 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
                 email = authentication.getName();
             }
         } catch (Exception ex) {
-            log.error("Failed to process authenticated OAuth2 user: {}", ex.getMessage());
+            log.error("google_sign_in result=processing_failed", ex);
             String targetUrl = UriComponentsBuilder.fromUriString(frontendUrl + "/login")
                     .queryParam("error", "oauth_failed")
-                    .queryParam("message", ex.getMessage())
-                    .build()
+                    .queryParam("message", ex instanceof AuthenticationException
+                            ? ex.getMessage() : "Google sign-in could not be completed. Please try again.")
+                    .encode().build()
                     .toUriString();
             clearAuthenticationAttributes(request);
             getRedirectStrategy().sendRedirect(request, response, targetUrl);
@@ -77,7 +79,6 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         boolean verifiedEmail = principal instanceof OAuth2User providerUser
                 && Boolean.TRUE.equals(providerUser.getAttribute("email_verified"));
         String exchangeCode = exchangeCodeStore.createCode(email, verifiedEmail);
-        log.info("Issued single-use OAuth2 exchange code for user: {}", email);
 
         // Redirect to React frontend callback without exposing JWT
         String targetUrl = UriComponentsBuilder.fromUriString(frontendUrl + "/oauth2/callback")

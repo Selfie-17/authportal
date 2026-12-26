@@ -1,5 +1,8 @@
 package com.selva.authportal.security.oauth2;
 
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import java.util.Set;
+import com.selva.authportal.util.LogSafe;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +22,11 @@ import java.util.List;
 @Component
 public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationFailureHandler {
 
+    /** Errors raised by this portal, whose messages are written for the user. */
+    private static final Set<String> OWN_CODES = Set.of("invalid_email", "email_not_verified", "invalid_identity",
+            "unauthorized_account", "identity_mismatch", "unauthorized_registration", "not_on_roster",
+            "oauth_processing_error");
+
     private final List<String> configuredOrigins;
 
     public OAuth2AuthenticationFailureHandler(
@@ -33,15 +41,22 @@ public class OAuth2AuthenticationFailureHandler extends SimpleUrlAuthenticationF
             HttpServletResponse response,
             AuthenticationException exception
     ) throws IOException {
-        log.warn("OAuth2 authentication failed: {}", exception.getMessage());
+        String code = exception instanceof OAuth2AuthenticationException oauth ? oauth.getError().getErrorCode()
+                : exception.getClass().getSimpleName();
+        log.warn("google_sign_in result=refused code={}", LogSafe.clean(code), OWN_CODES.contains(code) ? null : exception);
 
         String frontendUrl = OAuth2FrontendUrlResolver.resolveFrontendUrl(request, configuredOrigins);
         String targetUrl = UriComponentsBuilder.fromUriString(frontendUrl + "/login")
                 .queryParam("error", "oauth_failed")
-                .queryParam("message", exception.getMessage())
-                .build()
+                .queryParam("message", message(exception))
+                .encode().build()
                 .toUriString();
 
         getRedirectStrategy().sendRedirect(request, response, targetUrl);
+    }
+
+    private static String message(AuthenticationException exception) {
+        return exception instanceof OAuth2AuthenticationException oauth && OWN_CODES.contains(oauth.getError().getErrorCode())
+                ? exception.getMessage() : "Google sign-in could not be completed. Please try again.";
     }
 }

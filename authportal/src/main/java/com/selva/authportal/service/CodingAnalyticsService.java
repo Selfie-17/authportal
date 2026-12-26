@@ -43,6 +43,16 @@ public class CodingAnalyticsService {
 
     private static final Pattern SAFE_SESSION_ID = Pattern.compile("^[a-zA-Z0-9-]+$");
     private static final long INACTIVITY_GAP_THRESHOLD_MS = 60_000L; // > 60s gap counts as inactivity
+    /** A session without any activity for this long is over, even when the browser never said so. */
+    private static final long ABANDONED_AFTER_MS = 30 * 60_000L;
+    private static final int MAX_EVENTS = 50_000;
+    private static final int MAX_SNAPSHOTS = 2_000;
+    private static final int MAX_SNAPSHOT_CHARS = 1_000_000;
+    private static final int MAX_METADATA_CHARS = 2_000;
+    /** What a browser may report. Compile and run results are recorded by the server only. */
+    private static final Set<String> BROWSER_EVENTS = Set.of("SESSION_STARTED", "SESSION_ENDED", "ACTIVE_CHECKPOINT",
+            "FILE_OPENED", "FILE_CREATED", "FILE_DELETED", "FILE_RENAMED", "LANGUAGE_CHANGED",
+            "CODE_INSERTED", "CODE_DELETED", "CODE_REPLACED", "PASTE_METADATA");
 
     private final Path baseDir;
     private final Path sessionsDir;
@@ -52,7 +62,16 @@ public class CodingAnalyticsService {
     private final Path auditLogFile;
     private final Path settingsFile;
     private final ObjectMapper mapper;
-    private final ConcurrentHashMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
+    private final Object[] sessionLocks = java.util.stream.Stream.generate(Object::new).limit(64).toArray();
+    /** Every session's summary, read from disk once. The stored objects are never changed, only replaced. */
+    private volatile Map<String, SessionRecord> index;
+    /** IDs of the events already stored, for the sessions that are being written to. */
+    private final Map<String, Set<String>> knownEvents = java.util.Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Set<String>> eldest) {
+            return size() > 200;
+        }
+    });
     private final Object settingsLock = new Object();
     private final AtomicBoolean trackingEnabled = new AtomicBoolean(false);
 
@@ -73,7 +92,8 @@ public class CodingAnalyticsService {
         this.analyticsDir = baseDir.resolve("analytics");
         this.auditLogFile = baseDir.resolve("audit.jsonl");
         this.settingsFile = baseDir.resolve("settings.json");
-        this.mapper = objectMapper.copy().enable(SerializationFeature.INDENT_OUTPUT);
+        this.mapper = objectMapper.copy().enable(SerializationFeature.INDENT_OUTPUT)
+                .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
         Files.createDirectories(sessionsDir);
         Files.createDirectories(eventsDir);
@@ -176,11 +196,12 @@ public class CodingAnalyticsService {
                 .runtimeErrors(0)
                 .timeouts(0)
                 .filesModified(new ArrayList<>())
+                .countsVerified(true)
                 .build();
 
         Object lock = lockFor(sessionId);
         synchronized (lock) {
-            writeJson(sessionsDir.resolve(sessionId + ".json"), record);
+            saveSession(record);
         }
         return SessionStartResponse.builder()
                 .sessionId(sessionId)
@@ -198,7 +219,9 @@ public class CodingAnalyticsService {
         synchronized (lock) {
             SessionRecord session = loadAndVerifyOwnership(actor, sessionId);
             Path eventFile = eventsDir.resolve(sessionId + ".jsonl");
-            Set<String> existingIds = loadExistingEventIds(eventFile);
+            Set<String> existingIds = knownEvents.computeIfAbsent(sessionId, key -> loadExistingEventIds(eventFile));
+            Set<String> fresh = new HashSet<>();
+            long now = System.currentTimeMillis();
             Set<String> modified = new LinkedHashSet<>(
                     session.getFilesModified() == null ? List.of() : session.getFilesModified()
             );
@@ -206,10 +229,13 @@ public class CodingAnalyticsService {
             StringBuilder lines = new StringBuilder();
             int added = 0;
             for (CodingEvent ev : request.getEvents()) {
-                if (!existingIds.add(ev.getEventId())) {
-                    continue; // Deduplicate retry
+                if (session.getTotalEvents() + added >= MAX_EVENTS) break;
+                if (!BROWSER_EVENTS.contains(ev.getType()) || existingIds.contains(ev.getEventId()) || !fresh.add(ev.getEventId())) {
+                    continue; // Not a browser event, or already stored
                 }
                 added++;
+                ev.setTimestamp(plausibleTime(ev.getTimestamp(), session, now));
+                if (ev.getMetadata() != null && toJsonLine(ev.getMetadata()).length() > MAX_METADATA_CHARS) ev.setMetadata(null);
                 if (ev.getTimestamp() > session.getLastActivityAt()) {
                     session.setLastActivityAt(ev.getTimestamp());
                 }
@@ -222,11 +248,57 @@ public class CodingAnalyticsService {
 
             if (added > 0) {
                 appendLines(eventFile, lines.toString());
+                existingIds.addAll(fresh);
                 session.setTotalEvents(session.getTotalEvents() + added);
                 session.setFilesModified(new ArrayList<>(modified));
-                writeJson(sessionsDir.resolve(sessionId + ".json"), session);
+                saveSession(session);
             }
         }
+    }
+
+    /** Counts a run the server really carried out. Never disturbs the run itself. */
+    public void recordRun(User actor, String sessionId, String language, String entryFile,
+                          com.selva.authportal.dto.CompilerRunResponse result) {
+        if (sessionId == null || sessionId.isBlank() || !trackingEnabled.get()
+                || Set.of("SERVER_BUSY", "VALIDATION_ERROR").contains(String.valueOf(result.getStatus()))) {
+            return;
+        }
+        try {
+            validateSessionId(sessionId);
+            synchronized (lockFor(sessionId)) {
+                SessionRecord session = loadAndVerifyOwnership(actor, sessionId);
+                boolean compiled = !"COMPILATION_ERROR".equals(result.getStatus());
+                List<String> types = new ArrayList<>(List.of("COMPILE_ATTEMPT", compiled ? "COMPILE_SUCCESS" : "COMPILE_FAILURE"));
+                if (compiled) types.add("EXECUTION_ATTEMPT");
+                if (result.isTimedOut() || "TIME_LIMIT_EXCEEDED".equals(result.getStatus())) types.add("TIMEOUT");
+                else if (compiled && !"SUCCESS".equals(result.getStatus())) types.add("RUNTIME_ERROR");
+
+                Map<String, Object> details = new LinkedHashMap<>();
+                details.put("recordedBy", "server");
+                details.put("executionTimeMs", result.getExecutionTimeMs());
+                details.put("errorCategory", result.isTimedOut() ? "TIMEOUT"
+                        : result.getErrorCategory() != null ? result.getErrorCategory() : result.getStatus());
+                long now = System.currentTimeMillis();
+                StringBuilder lines = new StringBuilder();
+                for (String type : types) {
+                    CodingEvent event = CodingEvent.builder().eventId(result.getExecutionId() + "-" + type).timestamp(now)
+                            .type(type).filePath(entryFile).language(language).metadata(details).build();
+                    updateCountersFromEvent(session, event);
+                    lines.append(toJsonLine(event)).append('\n');
+                }
+                appendLines(eventsDir.resolve(sessionId + ".jsonl"), lines.toString());
+                session.setTotalEvents(session.getTotalEvents() + types.size());
+                session.setLastActivityAt(Math.max(session.getLastActivityAt(), now));
+                saveSession(session);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("coding_run result=not_recorded error_type={}", ex.getClass().getSimpleName());
+        }
+    }
+
+    /** Browser clocks can be wrong or altered, so a time outside the session is replaced by the server's. */
+    private static long plausibleTime(long reported, SessionRecord session, long now) {
+        return reported < session.getStartedAt() || reported > now ? now : reported;
     }
 
     public void saveSnapshot(User actor, String sessionId, SnapshotRequest request) {
@@ -246,10 +318,16 @@ public class CodingAnalyticsService {
                 return; // Idempotent retry
             }
 
+            int size = request.getFiles().stream().mapToInt(f -> f.getContent() == null ? 0 : f.getContent().length()).sum();
+            if (size > MAX_SNAPSHOT_CHARS || session.getSnapshotCount() >= MAX_SNAPSHOTS) {
+                log.info("coding_snapshot result=skipped chars={} count={}", size, session.getSnapshotCount());
+                return;
+            }
+
             SnapshotRecord record = SnapshotRecord.builder()
                     .sessionId(sessionId)
                     .snapshotSeq(request.getSnapshotSeq())
-                    .timestamp(request.getTimestamp() > 0 ? request.getTimestamp() : System.currentTimeMillis())
+                    .timestamp(plausibleTime(request.getTimestamp(), session, System.currentTimeMillis()))
                     .snapshotType(request.getSnapshotType())
                     .activeFile(request.getActiveFile())
                     .lastEventSeq(request.getLastEventSeq())
@@ -261,7 +339,7 @@ public class CodingAnalyticsService {
             if (record.getTimestamp() > session.getLastActivityAt()) {
                 session.setLastActivityAt(record.getTimestamp());
             }
-            writeJson(sessionsDir.resolve(sessionId + ".json"), session);
+            saveSession(session);
         }
     }
 
@@ -273,15 +351,13 @@ public class CodingAnalyticsService {
         Object lock = lockFor(sessionId);
         synchronized (lock) {
             SessionRecord session = loadAndVerifyOwnership(actor, sessionId);
-            long endedAt = request != null && request.getEndedAt() > 0
-                    ? request.getEndedAt()
-                    : System.currentTimeMillis();
+            long endedAt = System.currentTimeMillis();
             session.setStatus("ENDED");
             session.setEndedAt(endedAt);
             if (request != null && request.getActiveDurationMs() > session.getActiveDurationMs()) {
-                session.setActiveDurationMs(request.getActiveDurationMs());
+                session.setActiveDurationMs(Math.min(request.getActiveDurationMs(), endedAt - session.getStartedAt()));
             }
-            writeJson(sessionsDir.resolve(sessionId + ".json"), session);
+            saveSession(session);
             DerivedAnalytics derived = computeDerivedAnalytics(session, readEvents(sessionId));
             writeJson(analyticsDir.resolve(sessionId + ".json"), derived);
         }
@@ -291,8 +367,14 @@ public class CodingAnalyticsService {
 
     public OverviewResponse getOverview(User admin, String studentId, String studentName,
                                         String language, String status, Long fromMs, Long toMs) {
+        return getOverview(admin, studentId, studentName, language, status, fromMs, toMs, null, 0);
+    }
+
+    /** Totals cover every matching session; the list holds one page of them, or all when no page is given. */
+    public OverviewResponse getOverview(User admin, String studentId, String studentName, String language, String status,
+                                        Long fromMs, Long toMs, Integer page, int size) {
         logAdminAudit(admin, "VIEW_OVERVIEW", "all", null);
-        List<SessionRecord> all = loadAllSessions();
+        List<SessionRecord> all = sessions().values().stream().map(CodingAnalyticsService::closeIfAbandoned).toList();
 
         List<SessionRecord> filtered = all.stream()
                 .filter(s -> studentId == null || studentId.isBlank()
@@ -337,13 +419,13 @@ public class CodingAnalyticsService {
                 .totalCompileSuccesses(compileSuccesses)
                 .totalCompileFailures(compileFailures)
                 .totalRuntimeErrors(runtimeErrors)
-                .sessions(filtered)
+                .sessions(page == null ? filtered : filtered.stream().skip((long) page * size).limit(size).toList())
                 .build();
     }
 
     public SessionDetailResponse getSessionDetail(User admin, String sessionId) {
         validateSessionId(sessionId);
-        SessionRecord session = loadSession(sessionId);
+        SessionRecord session = closeIfAbandoned(loadSession(sessionId));
         logAdminAudit(admin, "VIEW_SESSION_DETAIL", sessionId, null);
 
         List<CodingEvent> events = readEvents(sessionId);
@@ -373,7 +455,7 @@ public class CodingAnalyticsService {
 
     public byte[] exportSessionData(User admin, String sessionId, String type) {
         validateSessionId(sessionId);
-        SessionRecord session = loadSession(sessionId);
+        SessionRecord session = closeIfAbandoned(loadSession(sessionId));
         String normalizedType = type == null ? "session" : type.trim().toLowerCase(Locale.ROOT);
         logAdminAudit(admin, "EXPORT_" + normalizedType.toUpperCase(Locale.ROOT), sessionId, null);
 
@@ -424,7 +506,8 @@ public class CodingAnalyticsService {
             }
             case "ACTIVE_CHECKPOINT" -> {
                 if (ev.getMetadata() != null && ev.getMetadata().get("activeDurationMs") instanceof Number n) {
-                    session.setActiveDurationMs(Math.max(session.getActiveDurationMs(), n.longValue()));
+                    long possible = Math.max(0, System.currentTimeMillis() - session.getStartedAt());
+                    session.setActiveDurationMs(Math.max(session.getActiveDurationMs(), Math.min(n.longValue(), possible)));
                 }
             }
             case "LANGUAGE_CHANGED" -> {
@@ -528,57 +611,70 @@ public class CodingAnalyticsService {
         return readJson(file, SessionRecord.class);
     }
 
-    private List<SessionRecord> loadAllSessions() {
-        List<SessionRecord> list = new ArrayList<>();
-        try (var stream = Files.list(sessionsDir)) {
-            stream.filter(p -> p.getFileName().toString().endsWith(".json"))
-                    .forEach(p -> {
-                        try {
-                            list.add(readJson(p, SessionRecord.class));
-                        } catch (Exception e) {
-                            log.warn("Skipping unreadable session file: {}", p.getFileName());
-                        }
-                    });
-        } catch (IOException ex) {
-            log.error("Failed to list coding sessions", ex);
+    private Map<String, SessionRecord> sessions() {
+        Map<String, SessionRecord> loaded = index;
+        if (loaded != null) return loaded;
+        synchronized (this) {
+            if (index != null) return index;
+            loaded = new ConcurrentHashMap<>();
+            try (var stream = Files.list(sessionsDir)) {
+                for (Path file : (Iterable<Path>) stream.filter(p -> p.getFileName().toString().endsWith(".json"))::iterator) {
+                    try {
+                        SessionRecord session = readJson(file, SessionRecord.class);
+                        loaded.put(session.getSessionId(), session);
+                    } catch (RuntimeException ex) {
+                        log.warn("coding_session result=unreadable file={}", file.getFileName());
+                    }
+                }
+            } catch (IOException | java.io.UncheckedIOException ex) {
+                throw new com.selva.authportal.exception.StorageUnavailableException("The coding activity files cannot be read right now.", ex);
+            }
+            index = loaded;
+            return loaded;
         }
-        return list;
     }
 
+    private void saveSession(SessionRecord session) {
+        writeJson(sessionsDir.resolve(session.getSessionId() + ".json"), session);
+        sessions().put(session.getSessionId(), session);
+    }
+
+    /** Shows a session nobody returned to as ended. The stored record is left as it is, so the student can still continue it. */
+    private static SessionRecord closeIfAbandoned(SessionRecord s) {
+        if (!"ACTIVE".equals(s.getStatus()) || System.currentTimeMillis() - s.getLastActivityAt() < ABANDONED_AFTER_MS) return s;
+        return s.toBuilder().status("ENDED").endedAt(s.getLastActivityAt()).build();
+    }
+
+    /** One entry per line. A line cut off by a crash is skipped instead of hiding the rest. */
     private List<CodingEvent> readEvents(String sessionId) {
         Path eventFile = eventsDir.resolve(sessionId + ".jsonl");
         List<CodingEvent> list = new ArrayList<>();
-        if (!Files.exists(eventFile)) {
-            return list;
-        }
-        try {
-            for (String line : Files.readAllLines(eventFile, StandardCharsets.UTF_8)) {
-                if (!line.isBlank()) {
-                    list.add(mapper.readValue(line, CodingEvent.class));
-                }
-            }
-        } catch (IOException ex) {
-            log.error("Failed to read events for session {}", sessionId, ex);
-        }
+        eachEvent(eventFile, list::add);
         return list;
     }
 
-    private Set<String> loadExistingEventIds(Path eventFile) {
-        Set<String> ids = new HashSet<>();
-        if (!Files.exists(eventFile)) {
-            return ids;
-        }
-        try {
-            for (String line : Files.readAllLines(eventFile, StandardCharsets.UTF_8)) {
-                if (!line.isBlank()) {
-                    CodingEvent ev = mapper.readValue(line, CodingEvent.class);
-                    if (ev.getEventId() != null) {
-                        ids.add(ev.getEventId());
-                    }
+    private void eachEvent(Path eventFile, java.util.function.Consumer<CodingEvent> action) {
+        if (!Files.exists(eventFile)) return;
+        try (var lines = Files.lines(eventFile, StandardCharsets.UTF_8)) {
+            int[] damaged = {0};
+            lines.filter(line -> !line.isBlank()).forEach(line -> {
+                try {
+                    action.accept(mapper.readValue(line, CodingEvent.class));
+                } catch (IOException ex) {
+                    damaged[0]++;
                 }
-            }
-        } catch (IOException ignored) {
+            });
+            if (damaged[0] > 0) log.warn("coding_events result=damaged_lines count={}", damaged[0]);
+        } catch (IOException | java.io.UncheckedIOException ex) {
+            throw new com.selva.authportal.exception.StorageUnavailableException("The coding activity files cannot be read right now.", ex);
         }
+    }
+
+    private Set<String> loadExistingEventIds(Path eventFile) {
+        Set<String> ids = ConcurrentHashMap.newKeySet();
+        eachEvent(eventFile, event -> {
+            if (event.getEventId() != null) ids.add(event.getEventId());
+        });
         return ids;
     }
 
@@ -615,7 +711,6 @@ public class CodingAnalyticsService {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("timestamp", Instant.now().toString());
         entry.put("adminId", admin.getId());
-        entry.put("adminEmail", admin.getEmail());
         entry.put("action", action);
         entry.put("sessionId", sessionId);
         if (detail != null) {
@@ -639,13 +734,16 @@ public class CodingAnalyticsService {
     }
 
     private Object lockFor(String sessionId) {
-        return sessionLocks.computeIfAbsent(sessionId, k -> new Object());
+        return sessionLocks[Math.floorMod(sessionId.hashCode(), sessionLocks.length)];
     }
 
     private void writeJson(Path file, Object value) {
         try {
-            mapper.writeValue(file.toFile(), value);
-            restrictFilePermissions(file);
+            // Written beside the old file and then swapped, so a crash never leaves half a file.
+            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+            mapper.writeValue(temporary.toFile(), value);
+            restrictFilePermissions(temporary);
+            Files.move(temporary, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ex) {
             throw new RuntimeException("Failed to write analytics file.", ex);
         }
@@ -661,7 +759,7 @@ public class CodingAnalyticsService {
 
     private String toJsonLine(Object value) {
         try {
-            return mapper.copy().disable(SerializationFeature.INDENT_OUTPUT).writeValueAsString(value);
+            return mapper.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(value);
         } catch (IOException ex) {
             throw new RuntimeException("Failed to serialize JSONL line.", ex);
         }

@@ -1,7 +1,7 @@
 package com.selva.authportal.service;
 
 import com.selva.authportal.exception.ResourceNotFoundException;
-import com.selva.authportal.exception.UserAlreadyExistsException;
+import com.selva.authportal.exception.ConflictException;
 import com.selva.authportal.model.Role;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -27,6 +27,9 @@ public class AcademicAdminService {
     private static final String SCOPE = "s.session_year=:session AND s.semester=:semester AND s.branch=:branch";
     private final NamedParameterJdbcTemplate jdbc;
     private final EmailRoleResolver emailRoles;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AuditService audit;
 
     public record LabInput(String year, String section, String labName) {}
     public record LabAssignment(long courseId, List<Long> sectionIds, List<Long> facultyIds) {}
@@ -155,12 +158,12 @@ public class AcademicAdminService {
                   COUNT(CASE WHEN w.deadline<:now AND h.id IS NULL THEN a.student_id END) AS missing,
                   COUNT(h.marks) AS graded,ROUND(AVG(h.marks),2) AS averageMarks
                 FROM scoped_work w
-                LEFT JOIN academic_work_audience a ON a.work_id=w.id
+                LEFT JOIN academic_work_audience a ON a.work_id=w.id AND %s
                 LEFT JOIN latest x ON x.work_id=a.work_id AND x.student_id=a.student_id
                 LEFT JOIN academic_handins h ON h.work_id=x.work_id AND h.student_id=x.student_id AND h.revision=x.revision
                 GROUP BY w.id,w.labId,w.lab,w.year,w.section,w.week,w.title,w.deadline
                 ORDER BY w.year,w.section,w.lab,w.week
-                """.formatted(SCOPE), params) : List.of();
+                """.formatted(SCOPE, AcademicWorkService.STILL_ASSIGNED.replace("w.lab_id", "w.labId")), params) : List.of();
         var activeYears = cohort.stream()
                 .filter(c -> ((Number) c.getOrDefault("students", 0)).longValue() > 0)
                 .map(c -> String.valueOf(c.get("year")))
@@ -207,7 +210,7 @@ public class AcademicAdminService {
                 jdbc.update(SEED_DEFAULT_WEEKS_BY_LAB, Map.of("lab", labId));
             }
         } catch (DuplicateKeyException e) {
-            throw new UserAlreadyExistsException("This lab already exists for the selected section.");
+            throw new ConflictException("This lab already exists for the selected section.");
         }
     }
 
@@ -241,7 +244,7 @@ public class AcademicAdminService {
         try {
             jdbc.update(INSERT_COURSE, courseParams(scope, name));
         } catch (DuplicateKeyException e) {
-            throw new UserAlreadyExistsException("This lab course already exists for the selected branch and semester.");
+            throw new ConflictException("This lab course already exists for the selected branch and semester.");
         }
     }
 
@@ -297,6 +300,7 @@ public class AcademicAdminService {
                     ON DUPLICATE KEY UPDATE faculty_id=academic_lab_faculty.faculty_id
                     """, params);
         }
+        record("LAB_COURSE_ASSIGNED", "LAB_COURSE", input.courseId(), "sections " + sections + ", faculty " + faculty);
     }
 
     @Transactional
@@ -309,7 +313,7 @@ public class AcademicAdminService {
         var previous = jdbc.queryForList("SELECT faculty_id FROM academic_lab_faculty WHERE lab_id=:lab ORDER BY faculty_id",
                 lab, Long.class);
         if (expected != null && !previous.equals(selection(expected, "faculty"))) {
-            throw new UserAlreadyExistsException("Faculty assignments changed. Refresh and try again.");
+            throw new ConflictException("Faculty assignments changed. Refresh and try again.");
         }
         var added = faculty.stream().filter(id -> !previous.contains(id)).toList();
         validateFaculty(added);
@@ -324,6 +328,11 @@ public class AcademicAdminService {
                     """, Map.of("lab", labId, "faculty", added));
             jdbc.update(SEED_DEFAULT_WEEKS_BY_LAB, lab);
         }
+        record("LAB_FACULTY_CHANGED", "LAB", labId, "added " + added + ", removed " + removed);
+    }
+
+    private void record(String action, String type, Object id, String details) {
+        if (audit != null) audit.done(action, type, id, details);
     }
 
     private List<Long> selection(List<Long> ids, String label) {
@@ -360,7 +369,7 @@ public class AcademicAdminService {
         ImportPlan plan = plan(target, workbook, year, section, true);
         Preview preview = plan.preview();
         if (!preview.fingerprint().equals(fingerprint)) {
-            throw new UserAlreadyExistsException("The workbook or roster changed. Preview the import again.");
+            throw new ConflictException("The workbook or roster changed. Preview the import again.");
         }
         if (preview.invalid() == preview.rows().size()) {
             throw new IllegalArgumentException("The workbook has no valid student rows to import.");
@@ -392,7 +401,7 @@ public class AcademicAdminService {
             }
             sections.forEach((group, ids) -> enroll(group.scope(), ids, sectionId(group.scope(), group.year(), group.section())));
         } catch (DuplicateKeyException e) {
-            throw new UserAlreadyExistsException("A student or email was added by another admin. Preview the workbook again.");
+            throw new ConflictException("A student or email was added by another admin. Preview the workbook again.");
         }
         return preview;
     }
@@ -520,9 +529,10 @@ public class AcademicAdminService {
                 SELECT w.id,e.student_id FROM academic_labs l JOIN academic_work w ON w.lab_id=l.id
                 JOIN academic_enrollments e ON e.section_id=l.section_id
                 WHERE l.section_id=:section AND e.student_id IN (:ids)
-                  AND w.published_ms IS NOT NULL AND (w.deadline_ms>=:now OR w.allow_late=TRUE)
+                  AND w.published_ms IS NOT NULL AND (w.deadline_ms IS NULL OR w.deadline_ms>=:now OR w.allow_late=TRUE)
                 ON DUPLICATE KEY UPDATE student_id=academic_work_audience.student_id
                 """, params);
+        record("STUDENTS_ENROLLED", "SECTION", sectionId, "students " + ids.size());
     }
 
     private long sectionId(AcademicScope scope, String year, String section) {

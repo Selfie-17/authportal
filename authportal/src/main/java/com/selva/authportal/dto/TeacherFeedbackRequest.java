@@ -39,4 +39,7 @@ public class TeacherFeedbackRequest {
     private String variablesScore;
     private String observationScore;
     private String totalScore;
+
+    /** The feedback this change is based on, from the opened report. */
+    private String version;
 }

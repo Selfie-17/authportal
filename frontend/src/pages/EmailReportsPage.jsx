@@ -2,12 +2,23 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { studentDisplayName } from '../utils/studentDataHelper';
 import Navbar from '../components/Navbar';
 import Pagination from '../components/admin/Pagination';
+import AutomaticEmailQueue from '../components/AutomaticEmailQueue';
 import { emailService } from '../services/emailService';
 import { authService } from '../services/authService';
 import '../styles/portal.css';
 
 const HISTORY_PAGE_SIZE = 20;
 const WEEKS = Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`);
+
+/** The real class of a student, for example "ECE-02". */
+const sectionLabel = ({ branch, section }) => {
+  if (!section) return '';
+  const value = String(section);
+  return value.includes('-') || !branch ? value : `${branch}-${value.padStart(2, '0')}`;
+};
+
+/** A student can have one report per subject in the same week. */
+const recipientKey = (r) => `${r.studentId}:${r.courseId ?? ''}`;
 
 export default function EmailReportsPage() {
   const currentUser = authService.getAuthUser();
@@ -24,7 +35,7 @@ export default function EmailReportsPage() {
   const [automationConfig, setAutomationConfig] = useState(null);
   const [savingAutomation, setSavingAutomation] = useState(false);
   const [testEmailRecipient, setTestEmailRecipient] = useState(currentUser?.email || '');
-  const [testStudentId, setTestStudentId] = useState('N210001');
+  const [testStudentId, setTestStudentId] = useState('');
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState(null);
 
@@ -92,13 +103,19 @@ export default function EmailReportsPage() {
   // Load automation config when settings modal opens
   useEffect(() => {
     if (showSettingsModal) {
-      emailService.getAutomationConfig().then(setAutomationConfig).catch(() => {});
+      emailService.getAutomationConfig().then(setAutomationConfig)
+        .catch((err) => showToast('error', err.message || 'The email settings could not be loaded.'));
     }
   }, [showSettingsModal]);
 
   // Load candidate recipients for selected week
+  const recipientLoadRef = useRef(0);
   const loadRecipients = useCallback(async () => {
+    const load = ++recipientLoadRef.current;
     setLoadingRecipients(true);
+    // Nobody of another week may stay selected while the new list loads, or when it fails.
+    setRecipients([]);
+    setSelectedStudentIds(new Set());
     try {
       const res = await emailService.previewBatch({
         week: selectedWeek,
@@ -108,17 +125,11 @@ export default function EmailReportsPage() {
         provider: 'all',
         reportFormat: 'html',
       });
-      const list = res?.recipients || [];
-      setRecipients(list);
-
-      const readyIds = new Set(
-        list.filter((r) => r.hasReport && r.hasEmail && !r.alreadySent).map((r) => r.studentId)
-      );
-      setSelectedStudentIds(readyIds);
+      if (load === recipientLoadRef.current) setRecipients(res?.recipients || []);
     } catch (err) {
-      showToast('error', `Could not load recipients: ${err.message}`);
+      if (load === recipientLoadRef.current) showToast('error', `Could not load recipients: ${err.message}`);
     } finally {
-      setLoadingRecipients(false);
+      if (load === recipientLoadRef.current) setLoadingRecipients(false);
     }
   }, [selectedWeek]);
 
@@ -132,7 +143,7 @@ export default function EmailReportsPage() {
   const availableSections = useMemo(() => {
     const secs = new Set();
     recipients.forEach((r) => {
-      if (r.section) secs.add(String(r.section));
+      if (r.section) secs.add(sectionLabel(r));
     });
     return [...secs].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [recipients]);
@@ -140,8 +151,8 @@ export default function EmailReportsPage() {
   const filteredRecipients = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return recipients.filter((r) => {
-      if (selectedSection !== 'ALL' && String(r.section || '') !== selectedSection) return false;
-      if (readyOnly && !(r.hasReport && r.hasEmail)) return false;
+      if (selectedSection !== 'ALL' && sectionLabel(r) !== selectedSection) return false;
+      if (readyOnly && !(r.eligible)) return false;
       if (term) {
         const hit =
           r.studentId.toLowerCase().includes(term) ||
@@ -157,18 +168,18 @@ export default function EmailReportsPage() {
     const next = new Set(selectedStudentIds);
     if (e.target.checked) {
       filteredRecipients.forEach((r) => {
-        if (r.hasReport && r.hasEmail) next.add(r.studentId);
+        if (r.eligible) next.add(recipientKey(r));
       });
     } else {
-      filteredRecipients.forEach((r) => next.delete(r.studentId));
+      filteredRecipients.forEach((r) => next.delete(recipientKey(r)));
     }
     setSelectedStudentIds(next);
   };
 
-  const handleToggleStudent = (studentId) => {
+  const handleToggleStudent = (key) => {
     const next = new Set(selectedStudentIds);
-    if (next.has(studentId)) next.delete(studentId);
-    else next.add(studentId);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
     setSelectedStudentIds(next);
   };
 
@@ -190,10 +201,12 @@ export default function EmailReportsPage() {
 
   const handleExecuteSend = async () => {
     setIsConfirmOpen(false);
+    const targets = recipients.filter((r) => selectedStudentIds.has(recipientKey(r)));
+    const repeated = targets.filter((r) => r.alreadySent).length;
+    if (repeated > 0 && !window.confirm(`${repeated} of these reports were already sent. Send them again?`)) return;
     setIsSending(true);
     setSendSummary(null);
 
-    const targets = recipients.filter((r) => selectedStudentIds.has(r.studentId));
     setSendProgress({ current: 0, total: targets.length, currentStudent: '' });
 
     let successCount = 0;
@@ -212,10 +225,13 @@ export default function EmailReportsPage() {
         await emailService.sendStudentReport({
           studentId: student.studentId,
           week: selectedWeek,
+          semester: student.semester,
+          sessionYear: student.sessionYear,
+          courseId: student.courseId,
           recipientEmail: student.email,
           reportFormat: 'html',
           customMessage: facultyMessage.trim() || undefined,
-          forceResend: true,
+          forceResend: student.alreadySent,
         });
         successCount++;
       } catch (err) {
@@ -249,7 +265,7 @@ export default function EmailReportsPage() {
       const result = await emailService.parseZipReports(formData);
       if (result.success && result.reports?.length > 0) {
         setZipParsedData(result);
-        setSelectedZipStudentIds(new Set(result.reports.map((r) => r.studentId)));
+        setSelectedZipStudentIds(new Set());
         showToast('success', `Detected ${result.reports.length} student reports in ZIP.`);
       } else {
         setZipParsedData(null);
@@ -411,7 +427,7 @@ export default function EmailReportsPage() {
       setTestSending(true);
       setTestResult(null);
       const res = await emailService.sendTestReport({
-        studentId: testStudentId.trim() || 'N210001',
+        studentId: testStudentId.trim(),
         week: selectedWeek,
         testRecipientEmail: testEmailRecipient.trim(),
         reportFormat: 'html',
@@ -550,7 +566,7 @@ export default function EmailReportsPage() {
                     <option value="ALL">All Sections</option>
                     {availableSections.map((s) => (
                       <option key={s} value={s}>
-                        {String(s).includes('-') ? s : `CSE-${String(s).padStart(2, '0')}`}
+                        {s}
                       </option>
                     ))}
                   </select>
@@ -610,10 +626,10 @@ export default function EmailReportsPage() {
                           type="checkbox"
                           aria-label="Select all eligible students"
                           checked={
-                            filteredRecipients.some((r) => r.hasReport && r.hasEmail) &&
+                            filteredRecipients.some((r) => r.eligible) &&
                             filteredRecipients
-                              .filter((r) => r.hasReport && r.hasEmail)
-                              .every((r) => selectedStudentIds.has(r.studentId))
+                              .filter((r) => r.eligible)
+                              .every((r) => selectedStudentIds.has(recipientKey(r)))
                           }
                           onChange={handleToggleSelectAll}
                         />
@@ -625,20 +641,20 @@ export default function EmailReportsPage() {
                   </thead>
                   <tbody>
                     {filteredRecipients.map((r) => {
-                      const isSelected = selectedStudentIds.has(r.studentId);
-                      const isEligible = r.hasReport && r.hasEmail;
+                      const isSelected = selectedStudentIds.has(recipientKey(r));
+                      const isEligible = r.eligible;
                       return (
                         <tr
-                          key={r.studentId}
+                          key={recipientKey(r)}
                           className={`recipient-row ${isSelected ? 'row-selected' : ''}`}
-                          onClick={() => isEligible && handleToggleStudent(r.studentId)}
+                          onClick={() => isEligible && handleToggleStudent(recipientKey(r))}
                         >
                           <td>
                             <input
                               type="checkbox"
                               checked={isSelected}
                               disabled={!isEligible}
-                              onChange={() => handleToggleStudent(r.studentId)}
+                              onChange={() => handleToggleStudent(recipientKey(r))}
                               onClick={(e) => e.stopPropagation()}
                             />
                           </td>
@@ -648,6 +664,7 @@ export default function EmailReportsPage() {
                               {r.name && r.name !== r.studentId && (
                                 <span className="student-name-sub">{studentDisplayName(r.name, r.studentId)}</span>
                               )}
+                              {r.subject && <span className="student-name-sub">{r.subject}</span>}
                             </div>
                           </td>
                           <td>
@@ -657,6 +674,11 @@ export default function EmailReportsPage() {
                             {r.status === 'Ready' && <span className="status-tag tag-ready">Ready</span>}
                             {r.status === 'Already Sent' && <span className="status-tag tag-sent">Sent</span>}
                             {r.status === 'Missing Report' && <span className="status-tag tag-disabled">No Report</span>}
+                            {r.status === 'Conflicting Marks' && (
+                              <span className="status-tag tag-disabled" title="This week has marks in an evaluation report and in a lab submission. Compare them on the marks page first.">
+                                Conflicting Marks
+                              </span>
+                            )}
                             {r.status === 'Missing Email' && <span className="status-tag tag-disabled">No Email</span>}
                           </td>
                         </tr>
@@ -1056,6 +1078,8 @@ export default function EmailReportsPage() {
                   </button>
                 </div>
 
+                <AutomaticEmailQueue />
+
                 <form onSubmit={handleSendTestEmail} style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9' }}>
                   <label style={{ fontWeight: 600, fontSize: '0.82rem', color: '#334155' }}>Send Test Email</label>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -1211,7 +1235,7 @@ export default function EmailReportsPage() {
                   title="Report Preview"
                   srcDoc={previewZipReport.htmlContent}
                   style={{ width: '100%', minHeight: '500px', border: '1px solid #e2e8f0', borderRadius: '6px', background: '#ffffff' }}
-                  sandbox="allow-same-origin"
+                  sandbox=""
                 />
               </div>
             </div>

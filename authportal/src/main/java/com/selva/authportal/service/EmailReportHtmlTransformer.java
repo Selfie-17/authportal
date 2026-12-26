@@ -1,5 +1,8 @@
 package com.selva.authportal.service;
 
+import org.jsoup.safety.Safelist;
+import org.jsoup.safety.Cleaner;
+import org.jsoup.nodes.DataNode;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -39,6 +42,24 @@ public class EmailReportHtmlTransformer {
     private static final String COLOR_AMBER = "#a5691e";
     private static final String COLOR_STEEL = "#3b5ba5";
     private static final String COLOR_ROSE = "#a1443f";
+
+    private static final Safelist SAFE_REPORT = Safelist.relaxed()
+            .addTags("section", "article", "header", "footer", "main", "hr", "font", "center")
+            .addAttributes(":all", "style", "class", "align", "valign", "width", "height", "bgcolor", "color", "dir", "lang")
+            .addAttributes("table", "cellpadding", "cellspacing", "border")
+            .addProtocols("img", "src", "data", "cid");
+
+    /** Keeps only harmless markup. Runs after all other changes to the report. */
+    private Document clean(Document doc) {
+        Document safe = new Cleaner(SAFE_REPORT).clean(doc);
+        for (Element style : doc.head().select("style")) {
+            String css = style.data();
+            if (!css.toLowerCase().matches("(?s).*(<|@import|url\\s*\\(|expression|\\\\).*")) {
+                safe.head().appendElement("style").appendChild(new DataNode(css));
+            }
+        }
+        return safe;
+    }
 
     /**
      * Checks if the content is an HTML evaluation report.
@@ -85,6 +106,7 @@ public class EmailReportHtmlTransformer {
                 facultyMessageHtml = buildFacultyMessageBanner(customMessage.trim());
             }
 
+            doc = clean(doc);
             Element body = doc.body();
             if (body != null) {
                 // Ensure email background wrapper
@@ -98,12 +120,9 @@ public class EmailReportHtmlTransformer {
             return doc.html();
 
         } catch (Exception e) {
-            log.error("Failed to transform HTML report for email, falling back to sanitizing raw HTML: {}", e.getMessage(), e);
-            // Fallback: attach faculty message above the raw HTML
-            if (customMessage != null && !customMessage.isBlank()) {
-                return buildFacultyMessageBanner(customMessage.trim()) + "<div style='margin-top:16px;'>" + rawHtml + "</div>";
-            }
-            return rawHtml;
+            log.error("Report could not be prepared for email: {}", e.getClass().getSimpleName());
+            String banner = customMessage == null || customMessage.isBlank() ? "" : buildFacultyMessageBanner(customMessage.trim());
+            return banner + "<div style='margin-top:16px;'>" + Jsoup.clean(rawHtml, SAFE_REPORT) + "</div>";
         }
     }
 

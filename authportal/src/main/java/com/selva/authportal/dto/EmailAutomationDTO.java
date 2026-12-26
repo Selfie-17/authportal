@@ -19,6 +19,9 @@ public class EmailAutomationDTO {
     private String branch;
     private String section;
     private String week;
+    private Integer sessionYear;
+    private Integer semester;
+    private Long courseId;
     private String reportFormat;
     private String provider;
     private String updatedBy;

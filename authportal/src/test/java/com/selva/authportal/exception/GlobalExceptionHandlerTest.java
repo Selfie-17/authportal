@@ -20,14 +20,14 @@ class GlobalExceptionHandlerTest {
     private MockHttpServletResponse servletResponse;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         exceptionHandler = new GlobalExceptionHandler();
         servletResponse = new MockHttpServletResponse();
     }
 
     @Test
     @DisplayName("Should detect Broken Pipe as client abort and return null without writing JSON")
-    void testBrokenPipeReturnsNull() {
+    void testBrokenPipeReturnsNull() throws Exception {
         IOException ex = new IOException("Broken pipe");
         ResponseEntity<ErrorResponse> response = exceptionHandler.handleIoException(ex, servletResponse);
         assertThat(response).isNull();
@@ -35,7 +35,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     @DisplayName("Should detect ClientAbortException as client abort and return null")
-    void testClientAbortExceptionReturnsNull() {
+    void testClientAbortExceptionReturnsNull() throws Exception {
         ClientAbortException ex = new ClientAbortException(new IOException("Connection reset by peer"));
         ResponseEntity<ErrorResponse> response = exceptionHandler.handleIoException(ex, servletResponse);
         assertThat(response).isNull();
@@ -43,7 +43,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     @DisplayName("Should handle AsyncRequestNotUsableException cleanly without throwing")
-    void testAsyncRequestNotUsableExceptionHandledCleanly() {
+    void testAsyncRequestNotUsableExceptionHandledCleanly() throws Exception {
         AsyncRequestNotUsableException ex = new AsyncRequestNotUsableException("Response not usable after response errors");
         exceptionHandler.handleUnusableResponse(ex);
         // Method completes without attempting to write to output
@@ -52,7 +52,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     @DisplayName("Should detect Self-suppression not permitted as client abort and return null")
-    void testSelfSuppressionHandledWithoutSecondJsonError() {
+    void testSelfSuppressionHandledWithoutSecondJsonError() throws Exception {
         IllegalArgumentException ex = new IllegalArgumentException("Self-suppression not permitted");
         assertThat(ClientDisconnectDetector.isClientAbort(ex)).isTrue();
 
@@ -61,8 +61,8 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("Should skip JSON error body if response is already committed")
-    void testSkippedWhenResponseCommitted() {
+    @DisplayName("Should pass the fault on when the response has started, so the connection is cut")
+    void testSkippedWhenResponseCommitted() throws Exception {
         MockHttpServletResponse committedResponse = new MockHttpServletResponse() {
             @Override
             public boolean isCommitted() {
@@ -71,13 +71,13 @@ class GlobalExceptionHandlerTest {
         };
 
         Exception ex = new RuntimeException("Unexpected runtime error during streaming");
-        ResponseEntity<ErrorResponse> response = exceptionHandler.handleGeneralException(ex, committedResponse);
-        assertThat(response).isNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> exceptionHandler.handleGeneralException(ex, committedResponse)).isSameAs(ex);
     }
 
     @Test
     @DisplayName("Should return clean JSON error response for normal application exceptions")
-    void testNormalResourceNotFoundReturnsJson() {
+    void testNormalResourceNotFoundReturnsJson() throws Exception {
         ResourceNotFoundException ex = new ResourceNotFoundException("Submission not found with id: 42");
         ResponseEntity<ErrorResponse> response = exceptionHandler.handleResourceNotFound(ex);
 
@@ -90,7 +90,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     @DisplayName("Should return clean JSON error response for normal invalid arguments")
-    void testNormalInvalidArgumentReturnsJson() {
+    void testNormalInvalidArgumentReturnsJson() throws Exception {
         IllegalArgumentException ex = new IllegalArgumentException("Invalid week number: 15");
         ResponseEntity<ErrorResponse> response = exceptionHandler.handleIllegalArgumentException(ex, servletResponse);
 

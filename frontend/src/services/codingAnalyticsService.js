@@ -17,6 +17,7 @@ export class CodingTracker {
     this.sessionId = null;
     this.enabled = false;
     this.sequence = 0;
+    this.clockOffset = 0;
     this.snapshotSeq = 0;
     this.queue = [];
     this.flushing = false;
@@ -40,6 +41,7 @@ export class CodingTracker {
       }
       this.enabled = true;
       this.sessionId = data.sessionId;
+      this.clockOffset = data.startedAt - Date.now(); // follow the server's clock
       this.ended = false;
       this.enqueue('SESSION_STARTED', null, language, { projectName });
       return this.sessionId;
@@ -56,7 +58,7 @@ export class CodingTracker {
     this.queue.push({
       eventId,
       sequence: this.sequence,
-      timestamp: Date.now(),
+      timestamp: Date.now() + this.clockOffset,
       type,
       filePath,
       language,
@@ -102,7 +104,7 @@ export class CodingTracker {
           headers: authHeaders(),
           body: JSON.stringify({
             snapshotSeq: seq,
-            timestamp: Date.now(),
+            timestamp: Date.now() + this.clockOffset,
             snapshotType,
             activeFile,
             lastEventSeq: this.sequence,

@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 /**
  * Centralized service component responsible for determining roles based on institutional email rules.
  * <p>
- * Local Registration Rules:
+ * Rules for addresses added by an administrator:
  * 1. Must end with @rguktn.ac.in
  * 2. Matches ^[Nn]\d{6}@rguktn\.ac\.in$ -> STUDENT
  * 3. Verified via TeacherEligibilityService -> TEACHER
@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
  * Google OAuth Rules:
  * 1. Configured Google Admin emails -> ADMIN (strictly via Google OAuth, any domain)
  * 2. Matches ^[Nn]\d{6}@rguktn\.ac\.in$ -> STUDENT
- * 3. All other @rguktn.ac.in institutional emails -> TEACHER
+ * 3. Approved faculty -> TEACHER; other institutional emails are refused
  * 4. Unauthorized non-institutional Google accounts -> rejected
  */
 @Component
@@ -40,7 +40,7 @@ public class EmailRoleResolver {
             @Value("${app.auth.student-pattern:^[A-Za-z]\\d{6}@(rguktn\\.ac\\.in|rguktrkv\\.ac\\.in|rguktong\\.ac\\.in|rguktsklm\\.ac\\.in|rgukt\\.in)$}") String studentRegex,
             @Value("${app.auth.institutional-domains:${app.auth.institutional-domain:rguktn.ac.in,rguktrkv.ac.in,rguktong.ac.in,rguktsklm.ac.in,rgukt.in}}") String institutionalDomainsConfig,
             TeacherEligibilityService teacherEligibilityService,
-            @Value("${app.auth.google-admin-emails:uday@rguktn.ac.in,kampadevaselvaraj@gmail.com}") String googleAdminEmailsConfig
+            @Value("${app.auth.google-admin-emails:}") String googleAdminEmailsConfig
     ) {
         this.studentPattern = Pattern.compile(studentRegex, Pattern.CASE_INSENSITIVE);
         this.teacherEligibilityService = teacherEligibilityService;
@@ -58,6 +58,8 @@ public class EmailRoleResolver {
 
         if (googleAdminEmailsConfig == null || googleAdminEmailsConfig.trim().isEmpty()) {
             this.googleAdminEmails = Collections.emptySet();
+            org.slf4j.LoggerFactory.getLogger(EmailRoleResolver.class).warn(
+                    "GOOGLE_ADMIN_EMAILS is not set: no Google account is treated as an administrator by configuration");
         } else {
             this.googleAdminEmails = Arrays.stream(googleAdminEmailsConfig.split(","))
                     .map(String::trim)
@@ -72,7 +74,7 @@ public class EmailRoleResolver {
             String institutionalDomainsConfig,
             TeacherEligibilityService teacherEligibilityService
     ) {
-        this(studentRegex, institutionalDomainsConfig, teacherEligibilityService, "uday@rguktn.ac.in,kampadevaselvaraj@gmail.com");
+        this(studentRegex, institutionalDomainsConfig, teacherEligibilityService, "");
     }
 
     /**
@@ -160,7 +162,7 @@ public class EmailRoleResolver {
      * 1. Configured Google Admin accounts -> ADMIN
      * 2. Non-admin accounts strictly require an approved institutional domain
      * 3. Campus prefix followed by 6 digits institutional email -> STUDENT
-     * 4. Any other institutional email -> TEACHER
+     * 4. Approved faculty -> TEACHER; anyone else is refused
      *
      * @param email The Google authenticated email address
      * @return Resolved Role (ADMIN, STUDENT, or TEACHER)
@@ -191,7 +193,11 @@ public class EmailRoleResolver {
             return Role.STUDENT;
         }
 
-        // 4. All other institutional accounts are automatically assigned TEACHER for Google OAuth
-        return Role.TEACHER;
+        // 4. Belonging to the college does not make someone a teacher
+        if (teacherEligibilityService.isEligibleTeacher(normalizedEmail)) {
+            return Role.TEACHER;
+        }
+        throw new InvalidInstitutionalEmailException(
+                "This account has not been approved as faculty. Ask a portal administrator to add you.");
     }
 }

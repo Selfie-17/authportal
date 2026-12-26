@@ -1,3 +1,5 @@
+import { unsaved } from '../../utils/unsaved';
+import { useDraft } from '../../utils/useDraft';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ACADEMIC_API, sendAcademic } from '../../services/academicsService';
@@ -7,18 +9,20 @@ import {
 } from './AcademicUI';
 
 function ReviewForm({ revision, onSaved }) {
+  const { value, change, discard, dirty } = useDraft(`review:${revision.id}`,
+    { marks: String(revision.marks ?? ''), feedback: revision.feedback ?? '', version: revision.version });
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   async function save(event) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const marks = form.get('marks');
+    if (busy) return;
     setBusy(true);
     setMessage('');
     try {
       await sendAcademic(`${ACADEMIC_API}/faculty/handins/${revision.id}/review`, {
-        feedback: form.get('feedback'), marks: marks === '' ? null : Number(marks),
+        feedback: value.feedback, marks: value.marks === '' ? null : Number(value.marks), version: value.version,
       }, 'PUT');
+      unsaved.drop(`review:${revision.id}`);
       onSaved();
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
@@ -26,11 +30,15 @@ function ReviewForm({ revision, onSaved }) {
   return <form className="academic-form" onSubmit={save}>
     <div className="academic-row">
       <Field label="Marks out of 100"><input type="number" className="form-input" name="marks" min="0"
-        max="100" step="0.01" defaultValue={revision.marks ?? ''} /></Field>
+        max="100" step="0.01" value={value.marks} disabled={busy} onChange={(event) => change({ marks: event.target.value })} /></Field>
     </div>
     <Field label="Feedback"><textarea className="form-input" name="feedback" maxLength={3000}
-      defaultValue={revision.feedback ?? ''} /></Field>
-    <div><button className="btn-admin-add-user" disabled={busy}>{busy ? 'Saving…' : 'Save review'}</button></div>
+      value={value.feedback} disabled={busy} onChange={(event) => change({ feedback: event.target.value })} /></Field>
+    <div className="academic-row" style={{ alignItems: 'center' }}>
+      <button className="btn-admin-add-user" disabled={busy}>{busy ? 'Saving…' : 'Save review'}</button>
+      {dirty && !busy && <><span className="academic-muted" role="status">Not saved yet</span>
+        <button type="button" className="btn-secondary" onClick={() => { discard(); setMessage(''); }}>Discard changes</button></>}
+    </div>
     <Notice error>{message}</Notice>
   </form>;
 }
@@ -67,7 +75,7 @@ export function SubmissionHistory({ workId, studentId, canReview, revision = 0, 
         <div className="academic-panel-body academic-detail">
           <div className="academic-row">{item.files.map((file) => <DownloadButton key={file.id}
             path={`${ACADEMIC_API}/files/${file.id}`} filename={file.filename}>{file.filename}</DownloadButton>)}</div>
-          {canReview ? <ReviewForm revision={item} onSaved={() => {
+          {canReview ? <ReviewForm key={item.version} revision={item} onSaved={() => {
             setMessage('Review saved.');
             setRefresh((value) => value + 1);
             onReviewed?.();
@@ -86,7 +94,7 @@ function submissionState(student, deadline) {
     if (student.marks != null || student.feedback) return ['Evaluated', 'good'];
     return student.late ? ['Late', 'warn'] : ['Submitted', 'good'];
   }
-  return Date.now() > deadline ? ['Overdue', 'bad'] : ['Not Started', 'neutral'];
+  return deadline != null && Date.now() > deadline ? ['Overdue', 'bad'] : ['Not Started', 'neutral'];
 }
 
 export default function AcademicTracker({ workId, canReview = false, onClose }) {
@@ -110,8 +118,8 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
           <div className="academic-tracker-summary">
             <div>
               <strong>Week {work.week} · {work.title}</strong>
-              <p className="academic-muted">{work.deadline ? `Due ${istTime(work.deadline)} IST` : 'Draft'}
-                {work.published && ` · ${students.filter((student) => student.handinId).length}/${students.length} submitted`}</p>
+              <p className="academic-muted">{!work.published ? 'Draft' : work.deadline ? `Due ${istTime(work.deadline)} IST` : 'No deadline'}
+                {(work.published || students.length > 0) && ` · ${students.filter((student) => student.handinId).length}/${students.length} submitted`}</p>
             </div>
             <div className="academic-row" style={{ gap: '0.5rem' }}>
               {authService.getAuthUser()?.role === 'ADMIN' && (
@@ -122,7 +130,7 @@ export default function AcademicTracker({ workId, canReview = false, onClose }) 
                   AI evaluations
                 </Link>
               )}
-              {work.published && students.some((student) => student.handinId) && (
+              {students.some((student) => student.handinId) && (
                 <DownloadButton path={`${ACADEMIC_API}/weeks/${workId}/zip`} filename={`week-${work.week}-submissions.zip`}>
                   Download ZIP
                 </DownloadButton>

@@ -18,7 +18,7 @@ import static org.mockito.Mockito.*;
 class SelfLearningControllerTest {
 
     private final SelfLearningService service = mock(SelfLearningService.class);
-    private final SelfLearningTutorService tutorService = new SelfLearningTutorService(new ObjectMapper());
+    private final SelfLearningTutorService tutorService = new SelfLearningTutorService(new ObjectMapper(), new com.selva.authportal.service.TutorUsage(5, 50, 2000));
     private final SelfLearningController controller = new SelfLearningController(service, tutorService);
     private final User student = User.builder().id(7L).email("n240001@rguktn.ac.in").role(Role.STUDENT)
             .authProvider(AuthProvider.LOCAL).build();
@@ -32,14 +32,14 @@ class SelfLearningControllerTest {
         assertThat(result).containsEntry("preferredLanguage", "en");
         verify(service).getProgress(student);
 
-        var input = new SelfLearningService.ProgressInput("c", 1, true, 3, "0,1");
+        var input = new SelfLearningService.ProgressInput("c", 1, true, 3, "0,1", null);
         controller.saveProgress(principal, input);
         verify(service).saveProgress(student, input);
     }
 
     @Test
     void returnsGracefulOfflineReplyWhenTutorProviderIsNotConfigured() {
-        var resp = controller.askTutor(new SelfLearningTutorService.TutorRequest(
+        var resp = controller.askTutor(new CustomUserDetails(student), new SelfLearningTutorService.TutorRequest(
                 "C Programming", "C", "Introduction", "en", "Part 1", "What is a program?", List.of()
         ));
         assertThat(resp.configured()).isFalse();

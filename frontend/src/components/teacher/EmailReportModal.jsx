@@ -12,6 +12,10 @@ export default function EmailReportModal({
   week = '',
   provider = '',
   availableProviders = [],
+  studentEmail = '',
+  semester,
+  sessionYear,
+  courseId,
 }) {
   const [activeTab, setActiveTab] = useState(studentId && week ? 'student' : 'custom');
 
@@ -41,13 +45,12 @@ export default function EmailReportModal({
   useEffect(() => {
     if (studentId) {
       setTargetStudentId(studentId);
-      const defaultEmail = `${studentId.trim().toLowerCase()}@rguktn.ac.in`;
-      setStudentRecipientEmail(defaultEmail);
+      setStudentRecipientEmail(studentEmail || '');
     }
     if (week) setTargetWeek(week);
     if (provider) setTargetProvider(provider);
     if (studentId && week) setActiveTab('student');
-  }, [studentId, week, provider]);
+  }, [studentId, week, provider, studentEmail]);
 
   // Check SMTP status on open
   useEffect(() => {
@@ -85,15 +88,23 @@ export default function EmailReportModal({
     try {
       setSending(true);
       setAlert(null);
-      const res = await emailService.sendStudentReport({
+      const sameReport = targetStudentId === studentId && targetWeek === week;
+      const payload = {
         studentId: targetStudentId,
         week: targetWeek,
+        ...(sameReport ? { semester, sessionYear, courseId } : {}),
         provider: targetProvider || undefined,
         recipientEmail: studentRecipientEmail,
         reportFormat,
         customMessage: teacherMessage,
-        forceResend: true,
-      });
+      };
+      let res;
+      try {
+        res = await emailService.sendStudentReport(payload);
+      } catch (err) {
+        if (err.status !== 409 || !window.confirm(`${err.message}\n\nSend it again?`)) throw err;
+        res = await emailService.sendStudentReport({ ...payload, forceResend: true });
+      }
 
       setAlert({
         type: 'success',
@@ -248,9 +259,8 @@ export default function EmailReportModal({
                   onChange={(e) => {
                     const val = e.target.value;
                     setTargetStudentId(val);
-                    if (!studentRecipientEmail || studentRecipientEmail.endsWith('@rguktn.ac.in')) {
-                      setStudentRecipientEmail(`${val.trim().toLowerCase()}@rguktn.ac.in`);
-                    }
+                    // The address belongs to the student the dialog was opened for.
+                    if (studentRecipientEmail === studentEmail) setStudentRecipientEmail('');
                   }}
                   placeholder="N210001"
                   required

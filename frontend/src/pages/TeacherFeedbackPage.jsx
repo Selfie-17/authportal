@@ -189,8 +189,12 @@ export default function TeacherFeedbackPage() {
       const payload = {
         studentId: modalRecord.studentId,
         week: weekString,
+        semester: modalRecord.semester,
+        sessionYear: modalRecord.sessionYear,
+        courseId: modalRecord.courseId,
         reviewed: modalReviewed,
         feedbackText: modalFeedbackText.trim(),
+        version: modalRecord.feedbackVersion,
       };
 
       const response = await evaluationService.saveFeedback(payload);
@@ -203,6 +207,7 @@ export default function TeacherFeedbackPage() {
               ...rec,
               reviewed: response.reviewed,
               feedbackText: response.feedbackText,
+              feedbackVersion: response.version,
               teacherEmail: response.teacherEmail || currentUser?.email || 'Teacher',
               feedbackUpdatedAt: response.updatedAt || new Date().toISOString(),
             };
@@ -217,7 +222,13 @@ export default function TeacherFeedbackPage() {
       closeFeedbackModal();
     } catch (err) {
       console.error('Failed to save feedback:', err);
-      setModalError(err.message || 'Failed to save feedback.');
+      if (err.status === 409) {
+        // The typed text stays here; the list behind it shows what is stored now.
+        setModalError('Someone else changed this feedback in the meantime. Copy your text, then close and open this window again to see the saved feedback.');
+        loadSubmissions();
+      } else {
+        setModalError(err.message || 'Failed to save feedback.');
+      }
     } finally {
       setSavingFeedback(false);
     }

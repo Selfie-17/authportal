@@ -124,16 +124,16 @@ class WeekRenumberingAndLimitTest {
                 VALUES (:h, 'renumber/test.c', 'solution.c')
                 """, Map.of("h", handinId));
 
-        // Scenario A: Delete Week 1 -> remaining 11 weeks renumbered 1..11, preserving work2Id
+        // Scenario A: Delete Week 1 -> Week 2 was published, so no week changes its number
         academicWorkService.deleteWeek(teacher, labA, work1Id);
         var afterDelete1 = weeksOf(labA);
         assertThat(afterDelete1).hasSize(11);
         assertThat(afterDelete1).extracting(r -> ((Number) r.get("weekNumber")).intValue())
-                .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+                .containsExactly(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
         assertThat(((Number) afterDelete1.get(0).get("id")).longValue()).isEqualTo(work2Id);
         assertThat(afterDelete1.get(0).get("title")).isEqualTo("LabA Title 2");
 
-        // Scenario F verification: hand-in, file, feedback, and marks still linked to work2Id (now Week 1)
+        // Scenario F verification: hand-in, file, feedback, and marks still linked to work2Id (still Week 2)
         var linked = jdbc.queryForList("""
                 SELECT h.work_id AS workId, h.feedback, h.marks, f.filename
                 FROM academic_handins h
@@ -151,9 +151,9 @@ class WeekRenumberingAndLimitTest {
         assertThat(labBAfter).extracting(r -> ((Number) r.get("weekNumber")).intValue())
                 .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
 
-        // Scenario B: Creating a replacement week produces Week 12 (not Week 13)
+        // Scenario B: Creating a replacement week fills the free number
         var created12 = academicWorkService.createNextWeek(teacher, labA);
-        assertThat(((Number) created12.get("week")).intValue()).isEqualTo(12);
+        assertThat(((Number) created12.get("week")).intValue()).isEqualTo(1);
         assertThat(weeksOf(labA)).hasSize(12);
 
         // Attempting again still rejects at 12
@@ -161,7 +161,7 @@ class WeekRenumberingAndLimitTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("You can create a maximum of 12 weeks for this lab.");
 
-        // Scenario C: Delete Week 5 from the 12-week sequence -> remaining 11 numbered 1..11 without gaps
+        // Scenario C: Delete Week 5 from the 12-week sequence -> later drafts move up, the published week keeps its number
         long work5Id = ((Number) weeksOf(labA).get(4).get("id")).longValue();
         academicWorkService.deleteWeek(teacher, labA, work5Id);
         var afterDelete5 = weeksOf(labA);

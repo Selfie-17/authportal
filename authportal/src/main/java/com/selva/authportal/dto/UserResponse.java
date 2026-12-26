@@ -30,6 +30,8 @@ public class UserResponse {
     private AuthProvider authProvider;
     private String profilePicture;
     private boolean enabled;
+    /** Whether Google has confirmed that this person owns the address. */
+    private boolean emailVerified;
     private Instant createdAt;
 
     public static UserResponse fromEntity(User user) {
@@ -47,6 +49,7 @@ public class UserResponse {
                 .authProvider(user.getAuthProvider())
                 .profilePicture(user.getProfilePicture())
                 .enabled(user.isEnabled())
+                .emailVerified(user.getGoogleId() != null)
                 .createdAt(user.getCreatedAt())
                 .build();
     }

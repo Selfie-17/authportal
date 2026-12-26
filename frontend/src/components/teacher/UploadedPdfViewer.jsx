@@ -10,7 +10,7 @@ if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
 /**
  * Individual PDF Page Canvas Renderer for High-DPI Light Document Display
  */
-function PdfPageCanvas({ pdfDoc, pageNumber, scale }) {
+export function PdfPageCanvas({ pdfDoc, pageNumber, scale }) {
   const canvasRef = useRef(null);
   const [loading, setLoading] = useState(true);
 
@@ -105,13 +105,18 @@ export default function UploadedPdfViewer({
   const isAvailable = report?.pdfAvailable;
 
   const effectiveSemester = semester ?? report?.semester ?? null;
-  const cacheWeekKey = effectiveSemester != null ? `${week}::sem${effectiveSemester}` : week;
+  const scope = {
+    semester: effectiveSemester,
+    sessionYear: report?.sessionYear ?? null,
+    courseId: report?.courseId ?? null,
+  };
+  const cacheWeekKey = evaluationService.pdfCacheWeek(week, scope);
 
   const loadPdfFromStorage = async (force = false) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await evaluationService.getStudentPdfData(studentId, week, force, effectiveSemester);
+      const data = await evaluationService.getStudentPdfData(studentId, week, force, scope);
       if (data) {
         setBlobUrl(data.blobUrl);
       }
@@ -136,7 +141,7 @@ export default function UploadedPdfViewer({
     return () => {
       // NOTE: Do NOT revoke the blob URL here! pdfCache owns the blob URL and re-uses it across tab mounts.
     };
-  }, [studentId, week, effectiveSemester, isAvailable]);
+  }, [studentId, cacheWeekKey, isAvailable]);
 
   // Load PDF with PDF.js for pure light canvas rendering
   useEffect(() => {
@@ -182,7 +187,7 @@ export default function UploadedPdfViewer({
   }, [blobUrl]);
 
   const handleDownload = () => {
-    evaluationService.downloadStudentPdf(studentId, week, sourceFilename, effectiveSemester);
+    evaluationService.downloadStudentPdf(studentId, week, sourceFilename, scope);
   };
 
   const handleOpenInNewTab = () => {
