@@ -14,11 +14,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from review_cache import expire
+
 import requests
 
+CACHE = Path.home() / ".cache/rgukt-evaluator"
 WORKER = Path(__file__).resolve().with_name("portal_worker.py")
 MAX_BYTES = 2 * 1024**3
-HEARTBEAT = 60
+HEARTBEAT = 15
 # Stop local work before the portal's 10-minute lease can be reclaimed.
 STALE = 510
 
@@ -70,6 +73,7 @@ class Job:
         self.portal = portal
         self.prefix = str(claim["id"]) + "/"
         self.lease = claim["lease"]
+        self.progress = None
         self.config = {"assignments": claim["assignments"]}
         self.stop = threading.Event()
         self.last_ack = time.monotonic()
@@ -83,7 +87,7 @@ class Job:
     def heartbeat(self):
         while not self.stop.wait(HEARTBEAT) and self.active():
             try:
-                with self.post("heartbeat"):
+                with self.post("heartbeat", self.progress):
                     self.last_ack = time.monotonic()
             except Rejected as exc:
                 if 400 <= exc.status < 500 and exc.status not in (408, 429):
@@ -105,11 +109,25 @@ class Job:
         if not zipfile.is_zipfile(path):
             raise ValueError("Invalid archive")
 
+    def track(self, line):
+        # Only send recognized counters across the portal boundary.
+        match = re.fullmatch(r"stage=(question|verification) question=(\d+) total=(\d+)", line)
+        page = re.fullmatch(r"stage=transcription page=(\d+)", line)
+        if match:
+            self.progress = dict(stage=match[1], current=int(match[2]), total=int(match[3]))
+        elif page:
+            self.progress = dict(stage="transcription", current=int(page[1]), total=0)
+        elif line == "stage=scoring":
+            self.progress = dict(stage="scoring", current=0, total=0)
+        elif line.startswith("row=") or line == "stage=whole_submission":
+            self.progress = dict(stage="processing", current=0, total=0)
+
     def analyse(self, folder):
         (folder / "config.json").write_text(json.dumps(self.config), encoding="utf-8")
         self.download(folder / "input.zip")
         # Keep portal credentials out of OCR, Poppler and evaluator subprocesses.
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
+        env["RGUKT_REVIEW_CACHE"] = str(CACHE)
         # Only forward the worker's dedicated log. Its other streams can contain
         # student data or raw validation failures.
         with (folder / "diagnostics.log").open("w+", encoding="utf-8") as events, subprocess.Popen(
@@ -117,6 +135,7 @@ class Job:
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
             def forward_events():
                 for event in events:
+                    self.track(event.strip())
                     print(event.rstrip(), flush=True)
 
             try:
@@ -183,8 +202,13 @@ def main():
     except ValueError:
         parser.error("Check RGUKT_PORTAL_URL and RGUKT_WORKER_TOKEN (minimum 32 characters)")
     delay = 10
+    next_cleanup = 0
     while True:
         try:
+            if time.monotonic() >= next_cleanup:
+                if CACHE.is_dir() and not CACHE.is_symlink():
+                    expire(CACHE)
+                next_cleanup = time.monotonic() + 3600
             claim = portal.claim()
             if claim:
                 print("Processing evaluation", flush=True)

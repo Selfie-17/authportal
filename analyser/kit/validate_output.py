@@ -59,6 +59,22 @@ def check(output, schema, manual_experiments=None):
     fv = output["faculty_view"]
     exps = fv["experiments"]
     ev_ids = {e["id"] for e in fv["evidence"]}
+    questions = fv.get("question_reviews", [])
+    if questions:
+        if len(exps) != 1 or [q["number"] for q in questions] != list(range(1, len(questions)+1)):
+            errors.append("Invalid question sequence or experiment count")
+        else:
+            for q in questions:
+                if abs(sum(q["scores"].values()) - q["total"]) > 1e-8:
+                    errors.append("Question total disagrees with dimensions")
+                if set(q["deductions"]) != {k for k,v in q["scores"].items() if v < 20}:
+                    errors.append("Missing or extra question deduction")
+                if not set(q["evidence_refs"]) <= ev_ids or (q["deductions"] and not q["evidence_refs"]):
+                    errors.append("Question evidence missing")
+            from statistics import mean
+            for dim in exps[0]["marks"]["dimensions"]:
+                if round(mean(q["scores"][dim["id"]] for q in questions), 1) != dim["score"]:
+                    errors.append("Question average disagrees with dimension")
     inc_ids = {i["id"] for i in fv["inconsistencies"]}
     exp_ids = [x["experiment_id"] for x in exps]
     if len(exp_ids) != len(set(exp_ids)):

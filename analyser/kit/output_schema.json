@@ -186,6 +186,11 @@
         "concepts_needing_practice"
       ],
       "properties": {
+        "question_reviews": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/question_review" }
+        },
         "experiments": {
           "type": "array",
           "items": {
@@ -520,6 +525,39 @@
     }
   },
   "$defs": {
+    "question_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "task", "pages", "state", "file", "start", "end", "scores", "cases",
+                   "total", "confidence", "review", "observations", "deductions", "logic",
+                   "viva", "answer", "code_quote", "record_quote", "agreement", "evidence_refs"],
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "task": {"type": "string"},
+        "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+        "state": {"enum": ["active", "comments_only", "string_literal", "uncertain", "unmapped", "syntax_error"]},
+        "file": {"type": ["string", "null"]},
+        "start": {"type": ["integer", "null"], "minimum": 1},
+        "end": {"type": ["integer", "null"], "minimum": 1},
+        "scores": {
+          "type": "object", "required": ["D1", "D2", "D3", "D4", "D5"],
+          "maxProperties": 5, "additionalProperties": {"type": "number", "minimum": 0, "maximum": 20}
+        },
+        "total": {"type": "number", "minimum": 0, "maximum": 100},
+        "confidence": {"enum": ["low", "medium", "high"]},
+        "logic": {"enum": ["supported", "review"]},
+        "deductions": {"type": "object", "propertyNames": {"pattern": "^D[1-5]$"}, "additionalProperties": {"type": "string"}},
+        "observations": {"type": "array", "items": {"type": "string"}},
+        "review": {"type": "array", "items": {"type": "string"}},
+        "cases": {"type": "array", "items": {"type": "string"}},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "viva": {"type": "string"},
+        "answer": {"type": "string"},
+        "code_quote": {"type": "string"},
+        "record_quote": {"type": "string"},
+        "agreement": {"type": "object", "additionalProperties": {"type": "boolean"}}
+      }
+    },
     "location": {
       "type": "object",
       "additionalProperties": false,

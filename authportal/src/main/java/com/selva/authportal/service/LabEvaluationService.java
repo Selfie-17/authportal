@@ -403,11 +403,31 @@ public class LabEvaluationService {
                 id,lease,System.currentTimeMillis()).stream().findFirst().orElseThrow(LeaseExpired::new);
     }
 
+    public record Progress(String stage, int current, int total) {
+        String description() {
+            if (stage == null || current < 0 || total < 0 || current > 10000 || total > 10000) return null;
+            return switch (stage) {
+                case "transcription" -> "Reading page " + current;
+                case "question", "verification" -> current > 0 && current <= total
+                        ? ("question".equals(stage) ? "Reviewing" : "Verifying") + " question " + current + " of " + total
+                        : null;
+                case "scoring" -> "Checking marks";
+                case "processing" -> "Processing submission";
+                default -> null;
+            };
+        }
+    }
+
     public void heartbeat(String id,String lease) {
+        heartbeat(id,lease,null);
+    }
+
+    public void heartbeat(String id,String lease,Progress progress) {
         long now=System.currentTimeMillis();
         int updated=db.update("""
-                UPDATE lab_evaluation_jobs SET lease_until=? WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,now+LEASE_MS,id,lease,now);
+                UPDATE lab_evaluation_jobs SET lease_until=?, message=COALESCE(?,message)
+                WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
+                """,now+LEASE_MS,progress == null ? null : progress.description(),id,lease,now);
         if(updated!=1) throw new LeaseExpired();
     }
 

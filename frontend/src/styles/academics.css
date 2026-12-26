@@ -4500,3 +4500,24 @@
 .ai-draft-official p {
   margin: 0 0 0.4rem;
 }
+
+.aie-job-stage {
+  display: block;
+  max-width: 10rem;
+  font-size: .8rem;
+  white-space: normal;
+  color: #1d4ed8;
+}
+
+.aie-question-reviews > details {
+  border-top: 1px solid #e2e8f0;
+  padding-block: .6rem;
+}
+
+.aie-question-reviews summary {
+  cursor: pointer;
+}
+
+.aie-question-reviews .academic-status {
+  margin-inline-start: .6rem;
+}

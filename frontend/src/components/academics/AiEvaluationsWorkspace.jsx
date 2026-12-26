@@ -246,12 +246,16 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                     <td data-label="Students">{total || '—'}</td>
                     <td data-label="Completed">{job.reportCount}</td>
                     <td data-label="Progress">
-                      <div className="aie-progress-wrap">
-                        <div className="aie-progress-bar">
-                          <div className={`aie-progress-fill ${tone}`} style={{ width: `${isActiveJob(job) ? 35 : pct}%` }} />
+                      {isActiveJob(job) ? (
+                        <span className="aie-job-stage">{job.message || 'Waiting for worker'}</span>
+                      ) : (
+                        <div className="aie-progress-wrap">
+                          <div className="aie-progress-bar">
+                            <div className={`aie-progress-fill ${tone}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="aie-progress-text">{pct}%</span>
                         </div>
-                        <span className="aie-progress-text">{isActiveJob(job) ? 'Running' : `${pct}%`}</span>
-                      </div>
+                      )}
                     </td>
                     <td data-label="Status"><Status tone={tone}>{job.status}</Status></td>
                     <td data-label="Created" className="aie-job-created">{istTime(new Date(job.createdAt))}</td>

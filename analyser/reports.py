@@ -120,6 +120,28 @@ def experiment(i, x):
     return html + bullets('Course outcomes', x['course_outcomes']) + '</article>'
 
 
+def question_body(questions):
+    if not questions:
+        return ""
+    html = "<h2>Question review</h2><p>Each question has equal weight. Scores include only corroborated deductions. Check all pending findings.</p>"
+    html += table(("Question", "Pages", "Source", "Test rows", "Confidence", "Score"),
+                  (row(f'<a href="#q{q["number"]}">Q{q["number"]}</a>',
+                       esc(", ".join(map(str, q["pages"]))), esc(q["state"].replace("_", " ")),
+                       str(len(q["cases"])), esc(q["confidence"]), f'{q["total"]:g}/100')
+                   for q in questions))
+    for q in questions:
+        html += f'<article id="q{q["number"]}"><h3>Q{q["number"]} · {esc(q["task"])}</h3>'
+        html += f'<small>{esc(q["file"])} · lines {esc(q["start"])}–{esc(q["end"])} · {refs(q["evidence_refs"])}</small>'
+        html += "<p>" + " · ".join(f'{d} {q["scores"][d]:g}/20' for d in DIMS) + "</p>"
+        html += bullets("Deductions", (f'{k} −{20-q["scores"][k]:g} · {v}' for k,v in q["deductions"].items()))
+        html += bullets("Source and record", q["observations"]) + bullets("Review required", q["review"])
+        html += f'<p><b>Source excerpt</b> <code>{esc(q["code_quote"])}</code></p>'
+        html += f'<p><b>Record excerpt</b> {esc(q["record_quote"])}</p>'
+        html += bullets("Transcribed test rows", q["cases"])
+        html += f'<p><b>Viva</b> {esc(q["viva"])}<br><b>Expected answer</b> {esc(q["answer"])}</p></article>'
+    return html
+
+
 def faculty_body(view, inputs, transcript, code):
     html = '<div class="alert"><h2>Faculty review</h2>Check the original scans and source before confirming marks.'
     if not inputs['execution_verified']:
@@ -136,6 +158,7 @@ def faculty_body(view, inputs, transcript, code):
         if view[key]:
             html += f'<h3>{title}</h3>' + ' · '.join(f'{esc(c["concept"])} {refs(c["evidence_refs"])}' for c in view[key])
     html += ''.join(experiment(i, x) for i, x in enumerate(view['experiments']))
+    html += question_body(view.get('question_reviews'))
     html += '<h2>Evidence</h2>'
     rows = (row(f'<b>{esc(e["id"])}</b><br>{esc(e["experiment_id"])}', location(e['location']),
                 f'{esc(e["finding"])} <small>{esc(e.get("inferred_from"))}</small>', esc(e['basis']),

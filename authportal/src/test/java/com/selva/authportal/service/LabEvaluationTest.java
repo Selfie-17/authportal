@@ -68,6 +68,13 @@ class LabEvaluationTest {
                 .andExpect(jsonPath("$.id").value(id)).andReturn().getResponse();
         String lease=json.readTree(claim.getContentAsString()).path("lease").asText();
         service.heartbeat(id,lease);
+        mvc.perform(post(worker+"/"+id+"/heartbeat").header("X-Worker-Token",KEY)
+                .header("X-Job-Lease",lease).contentType("application/json")
+                .content("{\"stage\":\"verification\",\"current\":3,\"total\":15}"))
+                .andExpect(status().isOk());
+        assertThat(service.detail(admin,id).get("message")).isEqualTo("Verifying question 3 of 15");
+        assertThatThrownBy(() -> service.heartbeat(id,"other",null))
+                .isInstanceOf(LabEvaluationService.LeaseExpired.class);
         assertThatThrownBy(()->service.download(id,"wrong")).isInstanceOf(LabEvaluationService.LeaseExpired.class);
         service.download(id,lease);
         var dims=IntStream.rangeClosed(1,5).mapToObj(i->Map.of("id","D"+i,"score",18)).toList();

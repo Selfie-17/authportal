@@ -83,6 +83,36 @@ export function EvaluationForm({ rows, request, onQueued }) {
   </Panel>;
 }
 
+function QuestionReviews({ rows }) {
+  if (!rows?.length) return null;
+  const flagged = rows.filter(q => q.review.length).length;
+  return <section className="aie-question-reviews">
+    <h3>Question review</h3>
+    <p>{rows.length} questions · {flagged} need evidence checks. Each question has equal weight.
+      Scores are provisional. Unresolved concerns have no automatic penalty.</p>
+    {rows.map(q => <details key={q.number}>
+      <summary>
+        <b>Q{q.number}</b> · {q.state.replaceAll('_', ' ')} · {q.cases.length} recorded tests · {q.total}/100
+        <Status tone={q.review.length ? 'warn' : 'neutral'}>{q.confidence} confidence</Status>
+      </summary>
+      <p><b>{q.task}</b></p>
+      <p>{q.file ? `${q.file} · lines ${q.start}–${q.end}` : 'Source unmapped'} · Pages {q.pages.join(', ') || 'unmapped'}
+        {' · '}Algorithm {q.logic} · {q.evidence_refs.join(', ')}</p>
+      <p>{Object.entries(q.scores).map(([id, score]) => `${id} ${score}/20`).join(' · ')}</p>
+      {Object.entries(q.deductions).map(([id, reason]) =>
+        <p key={id}><b>{id} −{20 - q.scores[id]}</b> {reason}</p>)}
+      {q.observations.map((note, i) => <p key={i}>{note}</p>)}
+      {q.review.map((note, i) => <Notice error key={i}>{note}</Notice>)}
+      <p><b>Source excerpt</b> <code>{q.code_quote}</code></p>
+      <p><b>Record excerpt</b> {q.record_quote}</p>
+      {!!q.cases.length && <details><summary>Transcribed test rows</summary>
+        <ol>{q.cases.map((row, i) => <li key={i}>{row}</li>)}</ol></details>}
+      <p><b>Viva</b> {q.viva}</p>
+      <p><b>Expected answer</b> {q.answer}</p>
+    </details>)}
+  </section>;
+}
+
 export function Draft({ data }) {
   const faculty = data.faculty_view;
   const student = data.student_view;
@@ -98,6 +128,7 @@ export function Draft({ data }) {
         ['Evidence', d => d.evidence_refs.join(', ') || '—'], ['Confidence', 'confidence'],
       ]} />
     </div>)}
+    <QuestionReviews rows={faculty.question_reviews} />
     <details><summary>Evidence ({faculty.evidence.length})</summary>
       {faculty.evidence.map(item => {
         const loc = item.location;

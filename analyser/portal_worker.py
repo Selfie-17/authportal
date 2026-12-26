@@ -12,9 +12,12 @@ from types import SimpleNamespace
 from requests import RequestException
 
 from analyser import EvaluationError, KIT, diagnostics, evaluate, scan, schema
+from calibration import NeedsModeration
 from kit.validate_output import check
 from portal_import import prepare_export
 from reader import MODEL
+from review_cache import directory, expire
+from transcript_store import TranscriptStore, default_root, readable
 
 PROFILES = {d.name for d in (KIT / "prompts").iterdir() if d.is_dir()}
 WARNING = "Automatic transcription is unreviewed. Check the original record and code before using these marks."
@@ -51,7 +54,7 @@ def manual_for(folder, item, batch):
     return manual
 
 
-def assess(row, item, folder, manual):
+def assess(row, item, folder, manual, store=None):
     if row["status"] == "not_submitted":
         return "SKIPPED", "No submission.", None
     if row["status"] != "ready":
@@ -63,18 +66,23 @@ def assess(row, item, folder, manual):
         # Bound disk use to one student's rendered pages at a time.
         with tempfile.TemporaryDirectory(dir=folder) as scratch:
             out = Path(scratch)
-            report = scan([folder / row["pdf"]], out)
+            pdf = folder / row["pdf"]
+            key = store.key(row, pdf) if store else None
+            report = store.load(key) if store else None
+            if report is None:
+                report = scan([pdf], out)
+                if store:
+                    store.save(key, report)
+            else:
+                (out / "transcript.json").write_text(json.dumps(report), encoding="utf-8")
             diagnostics.info("stage=transcription pages=%d", report["page_count"])
-            if (not report["sections"] or len(report["sections"]) != report["page_count"]
-                    or any(not s["text"].strip() or s["legibility"] == "low"
-                           or "[illegible]" in s["text"].lower() or "[?" in s["text"]
-                           for s in report["sections"])):
+            if not readable(report):
                 return "SKIPPED", "Record contains unreadable or uncertain text. Review the original.", None
             stage = "evaluation"
             evaluate(SimpleNamespace(
                 manual=manual, transcript=out / "transcript.json",
                 code=[folder / path for path in row["code"]], out=out, student=row["student_id"],
-                lab=item["profile"], ids=item["experimentIds"], weekly=True, model=MODEL))
+                lab=item["profile"], ids=item["experimentIds"], weekly=True, auto_calibrate=True, model=MODEL))
             stage = "final validation"
             result = json.loads((out / "evaluation.json").read_text())
             result["faculty_view"]["attention_flags"].insert(0, WARNING)
@@ -84,6 +92,9 @@ def assess(row, item, folder, manual):
                     or result["inputs_summary"]["execution_verified"]):
                 raise ValueError("Invalid report")
             return "DRAFT", WARNING, result
+    except NeedsModeration as exc:
+        diagnostics.info("stage=moderation rubric=V3")
+        return "SKIPPED", str(exc), None
     except EvaluationError as exc:
         diagnostics.error("stage=%s failure=%s", stage, exc)
         return "FAILED", str(exc), None
@@ -97,7 +108,8 @@ def assess(row, item, folder, manual):
         return "FAILED", f"Failed during {stage}. Review manually.", None
 
 
-def run(job):
+def run(job, store=None):
+    expire(directory())
     selected = settings(job)
     results = []
     with tempfile.TemporaryDirectory(dir=job) as scratch, open(os.devnull, "w") as sink, redirect_stdout(sink):
@@ -111,7 +123,7 @@ def run(job):
             folder = inbox / batch["folder"]
             manual = manual_for(folder, item, batch)
             for row in json.loads((folder / "manifest.json").read_text())["students"]:
-                status, message, draft = assess(row, item, folder, manual)
+                status, message, draft = assess(row, item, folder, manual, store)
                 diagnostics.info("row=%d status=%s", len(results) + 1, status)
                 meta = row["portal"]
                 results.append(dict(workId=work, studentId=row["student_id"], handinId=meta["handin_id"],
@@ -136,7 +148,7 @@ if __name__ == "__main__":
     diagnostics.addHandler(logging.FileHandler(job / "diagnostics.log"))
     diagnostics.setLevel(logging.INFO)
     try:
-        run(job)
+        run(job, TranscriptStore(default_root(), schema("report_transcription")))
     except Exception as exc:
         diagnostics.error("stage=worker failure=%s", type(exc).__name__)
         sys.exit("Unable to process the selected export. Check the configuration, dependencies and input ZIP.")

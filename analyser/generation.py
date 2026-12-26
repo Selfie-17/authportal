@@ -34,6 +34,7 @@ def contract(schema,ids,has_saved,code=None,report=None):
         defs['location']={'anyOf':locations}
     faculty=spec['properties']['faculty_view']
     props=faculty['properties']
+    props.pop('question_reviews', None)  # Only the deterministic assembler can add reviews.
     props['experiments'].update(minItems=len(ids),maxItems=len(ids))
     # Generate evidence first so the model can cite existing IDs.
     faculty['properties']={'evidence':props['evidence'],**props}

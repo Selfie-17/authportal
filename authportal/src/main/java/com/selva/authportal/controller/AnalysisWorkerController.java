@@ -31,8 +31,9 @@ public class AnalysisWorkerController {
     }
 
     @PostMapping("/{id}/heartbeat")
-    public void heartbeat(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease) {
-        jobs.heartbeat(id,lease);
+    public void heartbeat(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease,
+                          @RequestBody(required=false) LabEvaluationService.Progress progress) {
+        jobs.heartbeat(id,lease,progress);
     }
 
     @PostMapping("/{id}/complete")
