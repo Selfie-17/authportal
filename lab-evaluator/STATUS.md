@@ -137,3 +137,20 @@ This part is about the live V1 portal, not about the V2 evaluator.
 - Partial reports: off unless the worker's settings file has `RGUKT_PARTIAL_REPORTS=1`. Checked by tests 24 and 25 in `analyser/test_pipeline_v3.py`.
 - The portal runs in the background (log `authportal/logs/portal.log`, process ID in `authportal/logs/portal.pid`), started by `start-portal.sh` in the backup folder. It does not start by itself after a reboot.
 - Start the portal only from a terminal inside the IDE. Ubuntu blocks `bwrap` for processes outside it, and the portal then runs student programs without isolation (only a warning in the log). A lasting fix is an AppArmor rule for `bwrap` (needs sudo) and `COMPILER_SANDBOX=required`.
+
+## Next: V2 as a second evaluator in the portal (2026-12-28)
+
+**Order from the user:** make V2 (`lab-evaluator`) live in the portal beside V1 and push it to `main`. Stop and ask if a step fails or anything is unsafe.
+
+- Code: worktree `/home/cse/Documents/authportal-v2`, branch `evaluator-v2-portal`, started from local `main`.
+- Admin only: an "Evaluator" choice, V1 or V2, beside Evaluate and in Force re-run. V1 is the default. The version is saved with the job and shown on every job and report. "Retry failed" keeps the version of the job.
+- Only the chosen version runs. No silent fallback. One queue and one GPU job at a time for both. A re-run is a new revision and old reports stay.
+- Reports are drafts until faculty check them. No automatic email. V2 never runs student code. Unsupported or too long work becomes needs_review with the reason.
+- The user names the V2 profile of each subject. Never guess it.
+- Release order: all tests, one synthetic submission end to end, backup and rollback commands, scan for private data, merge and push without force, restart from an IDE terminal when no job runs, sandbox check, sudo command for the page. After the user's login check, one student with V2, then wait.
+- **Not included:** unfinished V1 matching fixes (notebooks saved as HTML, several PDFs, headings by wording or order, a report for every student). They are uncommitted in `/home/cse/Documents/authportal-ai-fixes`. Do not merge or delete them.
+
+| Step | State |
+|---|---|
+| Build | Started |
+| Release | Not started |
