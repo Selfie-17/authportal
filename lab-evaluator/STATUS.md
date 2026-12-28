@@ -135,4 +135,5 @@ This part is about the live V1 portal, not about the V2 evaluator.
 - Numbers from stage 1: 48 jobs, 272 attempts, 139 submissions, 31 with a report. With the new code 18 of 55 notebooks without question numbers match at least 7 of 15 questions, 14 of them all 15.
 - Go-live order: backup and rollback commands, commit and merge, build, check that no job is queued or running, restart portal and worker, check logs. The user copies the page to `/var/www/authportal` with sudo.
 - Partial reports: off unless the worker's settings file has `RGUKT_PARTIAL_REPORTS=1`. Checked by tests 24 and 25 in `analyser/test_pipeline_v3.py`.
-- The portal now runs as the user service `authportal-portal.service` (log `authportal/logs/portal.log`), started by `start-portal.sh` in the backup folder. It does not start by itself after a reboot.
+- The portal runs in the background (log `authportal/logs/portal.log`, process ID in `authportal/logs/portal.pid`), started by `start-portal.sh` in the backup folder. It does not start by itself after a reboot.
+- Start the portal only from a terminal inside the IDE. Ubuntu blocks `bwrap` for processes outside it, and the portal then runs student programs without isolation (only a warning in the log). A lasting fix is an AppArmor rule for `bwrap` (needs sudo) and `COMPILER_SANDBOX=required`.
