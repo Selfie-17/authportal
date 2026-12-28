@@ -38,3 +38,5 @@ test_run_metrics.prom
 /lab-evaluator/backup/
 /lab-evaluator/**/__pycache__/
 /lab-evaluator/.venv/
+
+/lab-evaluator/reference/lab_evaluator_v2.zip
