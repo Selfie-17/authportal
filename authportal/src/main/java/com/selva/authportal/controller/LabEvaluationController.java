@@ -2,13 +2,17 @@ package com.selva.authportal.controller;
 
 import com.selva.authportal.security.CustomUserDetails;
 import com.selva.authportal.service.AiExportService;
+import com.selva.authportal.service.EvaluationExportService;
 import com.selva.authportal.service.LabEvaluationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -17,6 +21,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class LabEvaluationController {
     private final LabEvaluationService jobs;
+    private final EvaluationExportService evaluations;
+
+    public record Rerun(List<LabEvaluationService.StudentSelection> students) {}
 
     @PostMapping
     public ResponseEntity<?> submit(@AuthenticationPrincipal CustomUserDetails principal,
@@ -49,6 +56,30 @@ public class LabEvaluationController {
         } catch (LabEvaluationService.DuplicateEvaluationException ex) {
             return ResponseEntity.status(409).body(Map.of("message", ex.getMessage(), "code", "DUPLICATE_ACTIVE_EVALUATION"));
         }
+    }
+
+    /** Without a body every student of the job is evaluated again. */
+    @PostMapping("/{id}/force-rerun")
+    public ResponseEntity<?> forceRerun(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
+                                        @RequestBody(required = false) Rerun rerun) {
+        try {
+            return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+                    .body(jobs.forceRerun(principal.getUser(), id, rerun == null ? null : rerun.students()));
+        } catch (LabEvaluationService.DuplicateEvaluationException ex) {
+            return ResponseEntity.status(409).body(Map.of("message", ex.getMessage(), "code", "DUPLICATE_ACTIVE_EVALUATION"));
+        }
+    }
+
+    /** ZIP with evaluations, OCR text, report pages and the lab manual of each week. Student PDFs only on request. */
+    @PostMapping("/export")
+    public ResponseEntity<StreamingResponseBody> export(@AuthenticationPrincipal CustomUserDetails principal,
+                                                        @RequestBody EvaluationExportService.ExportRequest request) {
+        var archive = evaluations.prepare(principal.getUser(), request);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/zip"))
+                .header("Content-Disposition", ContentDisposition.attachment()
+                        .filename(archive.filename(), StandardCharsets.UTF_8).build().toString())
+                .header("Cache-Control", "private, no-store").header("X-Accel-Buffering", "no")
+                .body(archive::write);
     }
 
     @GetMapping("/{id}")

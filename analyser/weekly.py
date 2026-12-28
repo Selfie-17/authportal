@@ -20,6 +20,8 @@ MAX_BATCH = 2 * 1024**3
 MAX_SOURCE = 50_000_000
 SOURCE = set(".c .cc .cpp .h .hpp .py .java .js .jsx .ts .tsx .html .css .sql "
              ".xml .ipynb .r .php .jsp .m".split())
+# Written notes, never graded. They are listed in the report so that a teacher can look at them.
+NOTES = {".md", ".txt"}
 STUDENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 FILE = re.compile(r"([1-9][0-9]{0,18})-(.+)")
 
@@ -117,7 +119,7 @@ def _source_zip(raw, seen, remaining):
 
 def _prepare_student(batch, out, student, files, *, structured=False):
     (out / student).mkdir(mode=0o700)
-    issues, code, pdfs, records = [], [], [], []
+    issues, code, pdfs, records, notes = [], [], [], [], []
     seen = set()
     remaining = MAX_SOURCE
     if len(files) > 20:
@@ -126,6 +128,10 @@ def _prepare_student(batch, out, student, files, *, structured=False):
         relative = f"{student}/{number}-{Path(entry.filename).name}" if structured else entry.filename
         record = dict(file_id=number, filename=original, size=entry.file_size)
         records.append(record)
+        if Path(original).suffix.lower() in NOTES:
+            record["not_evaluated"] = True
+            notes.append(Path(original).name)
+            continue
         if len(Path(relative).name.encode())>255:
             issues.append(f"File {number} name too long")
             continue
@@ -173,7 +179,7 @@ def _prepare_student(batch, out, student, files, *, structured=False):
     if not code:
         issues.append("Missing valid source code")
     return dict(student_id=student, status="needs_review" if issues else "ready",
-                issues=issues, pdf=pdfs[0] if len(pdfs) == 1 else None, code=code, files=records)
+                issues=issues, pdf=pdfs[0] if len(pdfs) == 1 else None, code=code, files=records, notes=notes)
 
 
 def prepare(archive, out, *, course, week, semester, work_id):

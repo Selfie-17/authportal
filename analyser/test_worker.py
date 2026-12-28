@@ -55,6 +55,56 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNone(rows[1]["evaluation"])
         self.assertEqual(set(p.name for p in self.job.iterdir()),{"config.json","input.zip","result.json"})
 
+    def test_ocr_and_report_page_are_returned(self):
+        from reports import publish
+        def fake(args):
+            sample = json.loads(self.sample.read_text())
+            sample["student"]["id"] = args.student
+            (args.out / "evaluation.json").write_text(json.dumps(sample))
+            publish(args.out, sample, json.loads(args.transcript.read_text()), "File a.c\n1: int main;")
+        report = dict(page_count=1, limitations=[], sections=[
+            dict(section_id="R1", heading=None, pages=[1], text="Recorded <b>text</b>", legibility="medium")])
+        def scan(files, out):
+            (out / "transcript.json").write_text(json.dumps(report))
+            return report
+        with patch("portal_worker.scan", side_effect=scan), patch("portal_worker.evaluate", side_effect=fake):
+            rows = self.result()
+        self.assertEqual(rows[0]["transcript"], report)
+        self.assertIn(worker.WARNING, rows[0]["reportHtml"])
+        self.assertIn("Recorded &lt;b&gt;text", rows[0]["reportHtml"])
+        self.assertNotIn("transcript", rows[1])
+        # The text that was read is kept even if no report could be made.
+        with patch("portal_worker.scan", side_effect=scan), patch("portal_worker.evaluate", side_effect=worker.NeedsModeration("Held")):
+            row = self.result()[0]
+        self.assertEqual((row["status"], row["message"], row["transcript"]), ("SKIPPED", "Held", report))
+        self.assertNotIn("reportHtml", row)
+
+    def test_crash_log_names_the_place_only(self):
+        with patch("portal_worker.scan", return_value=dict(page_count=1, sections=[dict(text="A", legibility="medium")])), \
+                patch("portal_worker.evaluate", side_effect=RuntimeError("private text")), self.assertLogs("evaluation") as logs:
+            rows = self.result()
+        self.assertEqual(rows[0]["message"], "Failed during evaluation. Review manually.")
+        self.assertRegex(str(logs.output), r"failure=RuntimeError at=portal_worker\.py:\d+")
+        self.assertNotIn("private text", str(logs.output) + json.dumps(rows))
+
+    def test_hold_reason_and_notes(self):
+        import io, zipfile, weekly
+        def prepare(*names):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as z:
+                for name in names:
+                    z.writestr(name, b"%PDF-1.4\n%%EOF" if name.endswith("pdf") else b"print(1)")
+            with zipfile.ZipFile(data) as z, tempfile.TemporaryDirectory() as out:
+                return weekly._prepare_student(z, Path(out), "DEMO", list(zip(range(1, 9), names, z.infolist())), structured=True)
+        noted = prepare("r.pdf", "a.py", "README.md", "out.txt")
+        self.assertEqual((noted["status"], noted["notes"], len(noted["code"])), ("ready", ["README.md", "out.txt"], 1))
+        for names, reason in ((("a.pdf", "b.pdf", "a.py"), "Expected one PDF, found 2"),
+                              (("a.pdf", "README.md"), "Missing valid source code"),
+                              (("a.pdf", "a.py", "x.exe"), "Unsupported file type")):
+            status, message, draft = worker.assess(prepare(*names), {}, None, None)
+            self.assertEqual((status, draft), ("SKIPPED", None))
+            self.assertIn(reason, message)
+
     def test_holds(self):
         with patch("portal_worker.scan",side_effect=[
                 dict(page_count=1,sections=[dict(text="[illegible]",legibility="low")]),

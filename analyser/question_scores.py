@@ -331,7 +331,8 @@ def build_partial_report(args, plan, items, report, code, *, mapping_info=None, 
     reviewed_items = [item for item in items if item.get("status", "reviewed") == "reviewed"]
     pending_items = [item for item in items if item.get("status", "reviewed") != "reviewed"]
     if not reviewed_items:
-        raise ValueError("No questions could be graded; manual review required for all questions.")
+        from calibration import NeedsModeration
+        raise NeedsModeration("No questions could be graded; manual review required for all questions.")
 
     calibrated = getattr(args, "calibrated", False)
     rows = []
@@ -352,8 +353,9 @@ def build_partial_report(args, plan, items, report, code, *, mapping_info=None, 
                 # Never mix V2 and V3 scores in the same report: move failing item to manual review.
                 item = dict(item, status="manual_review", failure_reason=str(exc), uncertain=True)
                 pending_items.append(item)
-        if not rows:
-            raise ValueError("No questions passed V3 calibration prerequisites; manual review required.")
+        # An average over fewer questions says little about the work.
+        if len(rows) < max(2, len(items) // 2):
+            raise NeedsModeration(f"Only {len(rows)} of {len(items)} questions could be marked automatically. Review manually.")
         reviewed_items = kept_reviewed
         items = sorted(reviewed_items + pending_items, key=lambda x: x["number"])
     else:
@@ -467,10 +469,10 @@ def build_partial_report(args, plan, items, report, code, *, mapping_info=None, 
         feedback=summary, marks=dict(dimensions=dims, max_total=100), course_outcomes=[],
     )
     faculty = dict(
-        experiments=[exp], unmapped=unmapped_entries, evidence=evidence,
+        experiments=[exp], question_reviews=rows, unmapped=unmapped_entries, evidence=evidence,
         inconsistencies=inconsistencies, recurring_issues=[], attention_flags=flags,
         overall_strengths=[
-            f"Graded {len(rows)} of {len(items)} questions individually without overflowing model context.",
+            f"Graded {len(rows)} of {len(items)} questions individually.",
             f"Preserved {sum(len(r['cases']) for r in rows)} transcribed test rows on graded questions.",
         ],
         viva_questions=vivas[:5], concepts_understood=[], concepts_needing_practice=[],

@@ -28,14 +28,26 @@ class InferenceTests(unittest.TestCase):
 
     def test_oversized_input_is_rejected_before_inference(self):
         with self.assertLogs("evaluation") as logs, self.assertRaisesRegex(EvaluationError, "Split"):
-            infer("model", "s" * 20000, "x" * 60000, {})
+            infer("model", "s" * 20000, "x" * 120000, {})
         self.post.assert_not_called()
-        self.assertIn("prompt_chars=80000", logs.output[0])
+        self.assertIn("prompt_chars=140000", logs.output[0])
 
     def test_truncation_is_not_graded(self):
         self.post.return_value.json.return_value["done_reason"] = "length"
         with self.assertLogs("evaluation"), self.assertRaisesRegex(EvaluationError, "too long"):
             infer("model", "prompt", "data", {})
+
+    def test_long_reports_get_room_for_the_answer(self):
+        for size, stage, context, answer in ((1000, "question", 16384, 6000), (1000, "evaluator", 32768, 12288),
+                                             (50000, "evaluator", 32768, 12288), (99000, "evaluator", 49152, 12288),
+                                             (103301, "evaluator", 65536, 12288), (130000, "evaluator", 65536, 12288),
+                                             (96500, "code_reader", 49152, 12288)):
+            with self.subTest(size=size, stage=stage):
+                infer("model", "", "x" * size, {"type": "object"}, stage=stage)
+                options = self.post.call_args.kwargs["json"]["options"]
+                self.assertEqual((options["num_ctx"], options["num_predict"]), (context, answer))
+                # With the densest source code seen so far (2.8 characters a token), the prompt and the answer both fit.
+                self.assertLess(size / 2.8 + answer, context)
 
     def test_schema_failure_is_private(self):
         self.post.return_value.json.return_value["message"]["content"] = '{"units":"private value"}'
@@ -82,3 +94,36 @@ class InferenceTests(unittest.TestCase):
             self.assertEqual(props["lab_profile"]["enum"], [args.lab])
             self.assertEqual(props["units"]["minItems"], 1)
             self.assertIn("inferred_from", props["issues"]["items"]["required"])
+
+    def test_wrong_experiment_id_is_corrected_only_when_there_is_one(self):
+        sample = json.loads((Path(__file__).parent / "sample/portal-run/evaluation.json").read_text())
+        view = sample["faculty_view"]
+        for item in view["experiments"] + view["evidence"] + view["viva_questions"]:
+            item["experiment_id"] = "Week 9"
+        seen = {}
+
+        def answer(model, system, data, spec, verify=None, *, stage="evaluation"):
+            if stage == "code_reader":
+                return dict(lab_profile="data_structures_lab", units=[{"unit_id": "U1"}], groups=[], issues=[])
+            result = json.loads(json.dumps(sample))
+            seen["errors"] = verify(result)
+            seen["ids"] = {e["experiment_id"] for e in result["faculty_view"]["experiments"] + result["faculty_view"]["evidence"]}
+            raise EvaluationError("stop")
+
+        for ids in (["Experiment 1"], ["Experiment 1", "Experiment 2"]):
+            with tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                code = out / "201-main.c"
+                code.write_text("int x;\n" * 40)
+                (out / "t.json").write_text(json.dumps(dict(schema_version="1.0", page_count=1, limitations=[], sections=[
+                    dict(section_id="R1", heading=None, pages=[1], text="One", legibility="medium")])))
+                (out / "m.txt").write_text("Print an array.")
+                with patch("analyser.infer", side_effect=answer), self.assertRaises(EvaluationError):
+                    evaluate(SimpleNamespace(manual=out / "m.txt", transcript=out / "t.json", code=[code], out=out, student="DEMO",
+                                             lab="data_structures_lab", ids=ids, model="model", weekly=True))
+            wrong = [e for e in seen["errors"] if "Unknown experiment" in e]
+            if len(ids) == 1:
+                self.assertEqual((seen["ids"], wrong), ({"Experiment 1"}, []))
+            else:
+                self.assertEqual(seen["ids"], {"Week 9"})
+                self.assertTrue(wrong)

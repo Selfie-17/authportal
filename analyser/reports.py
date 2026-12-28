@@ -188,6 +188,7 @@ def publish(out, result, transcript, code):
     feedback = document(result['student'], 'Student feedback', student['provisional_marks'], student_body(student))
     (out / 'faculty.html').write_text(draft, encoding='utf-8')
     (out / 'student.html').write_text(feedback, encoding='utf-8')
+    (out / 'report_code.txt').write_text(code, encoding='utf-8')
 
 
 def evidence_sheet(out, student, lab, report, code, checks):

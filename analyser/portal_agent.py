@@ -75,6 +75,7 @@ class Job:
         self.lease = claim["lease"]
         self.progress = None
         self.config = {"assignments": claim["assignments"]}
+        self.fresh = claim.get("fresh") is True
         self.stop = threading.Event()
         self.last_ack = time.monotonic()
 
@@ -127,7 +128,11 @@ class Job:
         self.download(folder / "input.zip")
         # Keep portal credentials out of OCR, Poppler and evaluator subprocesses.
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
-        env["RGUKT_REVIEW_CACHE"] = str(CACHE)
+        # Off unless the workstation's own settings turn it on.
+        if os.getenv("RGUKT_PARTIAL_REPORTS") == "1":
+            env["RGUKT_PARTIAL_REPORTS"] = "1"
+        # A forced re-run must not reuse earlier model answers. Verified OCR text is still reused.
+        env["RGUKT_REVIEW_CACHE"] = str(folder / "answers" if self.fresh else CACHE)
         # Only forward the worker's dedicated log. Its other streams can contain
         # student data or raw validation failures.
         with (folder / "diagnostics.log").open("w+", encoding="utf-8") as events, subprocess.Popen(

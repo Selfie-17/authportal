@@ -2,6 +2,7 @@ package com.selva.authportal.service;
 
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.dao.DuplicateKeyException;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.email.EmailService;
@@ -31,8 +32,10 @@ public class LabEvaluationService {
     private static final Set<String> PROFILES = Set.of("data_structures_lab","oop_java_lab",
             "data_science_python_lab","web_technologies_lab","ann_lab","ads_python_lab");
     private static final String SUMMARY =
-            "id,created_ms,state,work_ids,reports,skipped,message,notification,students,"
-            + "EXISTS(SELECT 1 FROM lab_evaluation_students s WHERE s.job_id=j.id AND s.state='FAILED') AS has_failed";
+            "id,created_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,"
+            + "(SELECT COUNT(*) FROM lab_evaluation_students s WHERE s.job_id=j.id AND s.state='FAILED') AS failed";
+    /** Longer OCR text or report pages are left out instead of failing a finished evaluation. */
+    private static final int MAX_ARTIFACT=8_000_000;
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
     private final AiExportService exports;
@@ -47,12 +50,26 @@ public class LabEvaluationService {
                           String expectedSnapshotHash,List<Assignment> assignments,
                           List<StudentSelection> selectedStudents) {}
     public record Result(long workId,String studentId,Long handinId,Integer revision,
-                         String status,String message,Map<String,Object> evaluation) {}
+                         String status,String message,Map<String,Object> evaluation,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Map<String,Object> transcript,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String reportHtml) {
+        public Result(long workId,String studentId,Long handinId,Integer revision,
+                      String status,String message,Map<String,Object> evaluation) {
+            this(workId,studentId,handinId,revision,status,message,evaluation,null,null);
+        }
+        Result withoutArtifacts() { return new Result(workId,studentId,handinId,revision,status,message,evaluation); }
+    }
     public record ResultBatch(List<Result> results) {}
-    public record Claim(String id,String lease,List<Assignment> assignments) {}
+    /** fresh: the workstation must not reuse earlier model answers. */
+    public record Claim(String id,String lease,List<Assignment> assignments,boolean fresh) {}
     private record Handin(long workId,String studentId,Long handinId,Integer revision,boolean submitted) {}
     private record JobPayload(Request request,List<Handin> handins) {}
-    private record Running(long owner,JobPayload payload) {}
+    private record Running(long owner,JobPayload payload,boolean silent) {}
+    private record Source(String state,JobPayload payload,String result,String rerunOf,boolean silent) {}
+    /** Where a new job comes from. An ordinary job has no origin. */
+    private record Origin(String rerunOf,int runNo,boolean silent) {
+        static final Origin NEW=new Origin(null,1,false);
+    }
     public static class LeaseExpired extends RuntimeException {}
     public static class DuplicateEvaluationException extends RuntimeException {
         public DuplicateEvaluationException(String message) { super(message); }
@@ -72,7 +89,7 @@ public class LabEvaluationService {
         catch (JsonProcessingException ex) { throw new IllegalStateException("Cannot read job",ex); }
     }
 
-    private static void admin(User user) {
+    static void admin(User user) {
         if (user==null || user.getRole()!=Role.ADMIN || !user.isEnabled())
             throw new AccessDeniedException("Active administrator required");
     }
@@ -120,6 +137,10 @@ public class LabEvaluationService {
     }
 
     public Map<String,Object> enqueue(User actor, Request req) {
+        return enqueue(actor,req,Origin.NEW);
+    }
+
+    private Map<String,Object> enqueue(User actor, Request req, Origin origin) {
         admin(actor);
         require(worker.configured(),"Configure RGUKT_WORKER_TOKEN on the portal and workstation first.");
         require(req!=null && req.selectedWorkIds()!=null && !req.selectedWorkIds().isEmpty()
@@ -180,10 +201,12 @@ public class LabEvaluationService {
         try {
             tx.executeWithoutResult(status -> {
                 db.update("""
-                        INSERT INTO lab_evaluation_jobs(id,owner_id,created_ms,state,work_ids,request_json,message,students)
-                        VALUES(?,?,?,'QUEUED',?,?,'Waiting for the evaluation workstation.',?)
+                        INSERT INTO lab_evaluation_jobs(id,owner_id,created_ms,state,work_ids,request_json,message,students,
+                            rerun_of,run_no,silent,notification)
+                        VALUES(?,?,?,'QUEUED',?,?,'Waiting for the evaluation workstation.',?,?,?,?,?)
                         """,id,actor.getId(),System.currentTimeMillis(),encode(req.selectedWorkIds()),
-                        encode(new JobPayload(effectiveReq,expected)),expected.size());
+                        encode(new JobPayload(effectiveReq,expected)),expected.size(),
+                        origin.rerunOf(),origin.runNo(),origin.silent(),origin.silent()?"NOT_SENT":"PENDING");
                 // The table allows one waiting or running row per student and week, so simultaneous requests cannot both pass.
                 db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state) VALUES(?,?,?,?,'QUEUED')",
                         expected.stream().filter(Handin::submitted)
@@ -192,7 +215,7 @@ public class LabEvaluationService {
         } catch (DuplicateKeyException ex) {
             throw new DuplicateEvaluationException(duplicateMessage(expected));
         }
-        log.info("ai_job action=queued job_id={} actor_id={} students={}",id,actor.getId(),expected.size());
+        log.info("ai_job action=queued job_id={} actor_id={} students={} run={}",id,actor.getId(),expected.size(),origin.runNo());
         return Map.of("id",id,"status","QUEUED","studentCount",expected.size());
     }
 
@@ -276,39 +299,58 @@ public class LabEvaluationService {
         return response;
     }
 
-    public Map<String,Object> retryFailed(User actor, String jobId) {
+    private Source finished(User actor, String jobId) {
         admin(actor);
-        var row = db.query("SELECT state, request_json, result_json FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
-                (rs, n) -> Map.of(
-                        "state", rs.getString(1),
-                        "request", rs.getString(2),
-                        "result", rs.getString(3) == null ? "" : rs.getString(3)
-                ), jobId, actor.getId()).stream().findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Job not found."));
-        String state = row.get("state");
-        require(!"QUEUED".equals(state) && !"RUNNING".equals(state), "Wait for this job to finish before retrying.");
-        JobPayload payload = decode(row.get("request"), JobPayload.class);
-        List<StudentSelection> retryTargets;
-        if (row.get("result").isEmpty()) {
-            retryTargets = payload.handins().stream()
-                    .filter(Handin::submitted)
-                    .map(h -> new StudentSelection(h.workId(), h.studentId()))
-                    .toList();
-        } else {
-            ResultBatch batch = decode(row.get("result"), ResultBatch.class);
-            retryTargets = batch.results().stream()
-                    .filter(r -> "FAILED".equals(r.status()) && r.handinId() != null)
-                    .map(r -> new StudentSelection(r.workId(), r.studentId()))
-                    .toList();
-        }
+        var source = db.query("SELECT state,request_json,result_json,rerun_of,silent FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
+                (rs, n) -> new Source(rs.getString(1), decode(rs.getString(2), JobPayload.class), rs.getString(3), rs.getString(4), rs.getBoolean(5)),
+                jobId, actor.getId()).stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Job not found."));
+        require(!"QUEUED".equals(source.state()) && !"RUNNING".equals(source.state()), "Wait for this job to finish before running it again.");
+        return source;
+    }
+
+    private static Request again(JobPayload payload, List<StudentSelection> students) {
+        Set<Long> workIds = students.stream().map(StudentSelection::workId).collect(Collectors.toCollection(LinkedHashSet::new));
+        var assignments = payload.request().assignments().stream().filter(a -> workIds.contains(a.workId())).toList();
+        return new Request(payload.request().filters(), new ArrayList<>(workIds), null, assignments, students);
+    }
+
+    private static List<StudentSelection> submitted(List<Handin> handins) {
+        return handins.stream().filter(Handin::submitted).map(h -> new StudentSelection(h.workId(), h.studentId())).toList();
+    }
+
+    public Map<String,Object> retryFailed(User actor, String jobId) {
+        Source source = finished(actor, jobId);
+        List<StudentSelection> retryTargets = source.result() == null ? submitted(source.payload().handins())
+                : decode(source.result(), ResultBatch.class).results().stream()
+                        .filter(r -> "FAILED".equals(r.status()) && r.handinId() != null)
+                        .map(r -> new StudentSelection(r.workId(), r.studentId()))
+                        .toList();
         require(!retryTargets.isEmpty(), "No failed student evaluations to retry in this job.");
-        Set<Long> retryWorkIds = retryTargets.stream().map(StudentSelection::workId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        List<Assignment> retryAssignments = payload.request().assignments().stream()
-                .filter(a -> retryWorkIds.contains(a.workId()))
-                .toList();
-        var retryReq = new Request(payload.request().filters(), new ArrayList<>(retryWorkIds), null, retryAssignments, retryTargets);
-        return enqueue(actor, retryReq);
+        // Retrying part of a silent run must stay silent.
+        return enqueue(actor, again(source.payload(), retryTargets), new Origin(null, 1, source.silent()));
+    }
+
+    /**
+     * Evaluates every student of a finished job again, or only the chosen ones, whatever the earlier result was.
+     * The result is a new job, so earlier reports stay. No email is sent, and earlier model answers are not reused.
+     */
+    public Map<String,Object> forceRerun(User actor, String jobId, List<StudentSelection> only) {
+        Source source = finished(actor, jobId);
+        List<StudentSelection> targets = submitted(source.payload().handins());
+        if (only != null) {
+            require(!only.isEmpty() && targets.containsAll(only), "Choose students of this job.");
+            targets = targets.stream().filter(new HashSet<>(only)::contains).toList();
+        }
+        require(!targets.isEmpty(), "This job has no submissions to evaluate.");
+        // Work can be deleted after a job. That must not block everyone else.
+        Set<StudentSelection> current = new HashSet<>(submitted(handins(snapshot(actor, again(source.payload(), targets)))));
+        List<StudentSelection> kept = targets.stream().filter(current::contains).toList();
+        require(!kept.isEmpty(), "These submissions no longer exist.");
+        String first = source.rerunOf() == null ? jobId : source.rerunOf();
+        Integer last = db.queryForObject("SELECT MAX(run_no) FROM lab_evaluation_jobs WHERE id=? OR rerun_of=?", Integer.class, first, first);
+        var queued = new LinkedHashMap<>(enqueue(actor, again(source.payload(), kept), new Origin(first, (last == null ? 1 : last) + 1, true)));
+        queued.put("leftOut", targets.size() - kept.size());
+        return queued;
     }
 
     private Map<String,Object> summary(Map<String,Object> r,Map<Long,Map<String,Object>> workLookup) {
@@ -321,9 +363,17 @@ public class LabEvaluationService {
         data.put("workIds",workIds);
         data.put("workMeta",Arrays.stream(workIds).filter(workLookup::containsKey).map(workLookup::get).toList());
         data.put("totalStudents",r.get("students"));
-        data.put("reportCount",r.get("reports"));
-        data.put("skipped",r.get("skipped"));
-        data.put("canRetry",!"QUEUED".equals(state) && !"RUNNING".equals(state) && ((Number) r.get("has_failed")).intValue()==1);
+        boolean finished=!"QUEUED".equals(state) && !"RUNNING".equals(state);
+        int reports=((Number) r.get("reports")).intValue(),failed=((Number) r.get("failed")).intValue();
+        data.put("reportCount",reports);
+        // Counted here and not read from the skipped column, which included failed students in older jobs.
+        data.put("failed",finished ? failed : 0);
+        data.put("skipped",finished ? Math.max(0,((Number) r.get("students")).intValue()-reports-failed) : 0);
+        data.put("canRetry",finished && failed>0);
+        data.put("canRerun",finished);
+        data.put("rerunOf",r.get("rerun_of"));
+        data.put("runNo",r.get("run_no"));
+        data.put("silent",r.get("silent"));
         data.put("message",r.get("message"));
         data.put("notification",r.get("notification"));
         return data;
@@ -380,11 +430,11 @@ public class LabEvaluationService {
                 SET s.state='FAILED',s.message=j.message WHERE s.active=1 AND j.state='FAILED'
                 """);
         var candidates=db.query("""
-                SELECT id, request_json FROM lab_evaluation_jobs
+                SELECT id, request_json, rerun_of IS NOT NULL FROM lab_evaluation_jobs
                 WHERE state='QUEUED' OR (state='RUNNING' AND lease_until<? AND attempts<3)
                 ORDER BY created_ms LIMIT 1 FOR UPDATE SKIP LOCKED
                 """,(rs,n)->new Claim(rs.getString(1),UUID.randomUUID().toString(),
-                        decode(rs.getString(2),JobPayload.class).request().assignments()),now);
+                        decode(rs.getString(2),JobPayload.class).request().assignments(),rs.getBoolean(3)),now);
         if(candidates.isEmpty()) return null;
         Claim item=candidates.getFirst();
         db.update("""
@@ -397,9 +447,9 @@ public class LabEvaluationService {
 
     private Running active(String id,String lease) {
         return db.query("""
-                SELECT owner_id,request_json FROM lab_evaluation_jobs
+                SELECT owner_id,request_json,silent FROM lab_evaluation_jobs
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,(rs,n)->new Running(rs.getLong(1),decode(rs.getString(2),JobPayload.class)),
+                """,(rs,n)->new Running(rs.getLong(1),decode(rs.getString(2),JobPayload.class),rs.getBoolean(3)),
                 id,lease,System.currentTimeMillis()).stream().findFirst().orElseThrow(LeaseExpired::new);
     }
 
@@ -505,12 +555,13 @@ public class LabEvaluationService {
     public void complete(String id,String lease,ResultBatch batch) {
         var job=active(id,lease);
         int count=validate(job.payload(),batch);
-        int skipped=batch.results().size()-count;
-        long failed=batch.results().stream().filter(r -> "FAILED".equals(r.status())).count();
+        int failed=(int) batch.results().stream().filter(r -> "FAILED".equals(r.status())).count();
+        int skipped=batch.results().size()-count-failed;
+        boolean mail=count>0 && !job.silent();
         String state;
         String message;
         if (count > 0) {
-            state = skipped > 0 ? "PARTIAL" : "COMPLETED";
+            state = skipped + failed > 0 ? "PARTIAL" : "COMPLETED";
             message = "Private drafts ready for admin review.";
         } else if (failed == 0 && skipped > 0) {
             // Every submission was cleanly held by moderation/preflight; no technical failure occurred.
@@ -525,15 +576,29 @@ public class LabEvaluationService {
         int updated=db.update("""
                 UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,state,count,skipped,encode(batch),message,count>0?"PENDING":"NOT_SENT",id,lease,System.currentTimeMillis());
+                """,state,count,skipped,encode(new ResultBatch(batch.results().stream().map(Result::withoutArtifacts).toList())),
+                message,mail?"PENDING":"NOT_SENT",id,lease,System.currentTimeMillis());
         if(updated!=1) throw new LeaseExpired();
         db.update("DELETE FROM lab_evaluation_students WHERE job_id=?",id);
         db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state,marks,message) VALUES(?,?,?,?,?,?,?)",
                 batch.results().stream().filter(row -> !"SKIPPED".equals(row.status())).map(row -> new Object[]{id,row.workId(),row.studentId(),
                         row.revision(),"DRAFT".equals(row.status()) ? "EVALUATED" : "FAILED",totals(row),shorten(row.message())}).toList());
+        for (var row:batch.results()) saveArtifacts(id,row);
         });
-        log.info("ai_job action=finished job_id={} state={} reports={} skipped={}",id,state,count,skipped);
-        if(count>0) db.update("UPDATE lab_evaluation_jobs SET notification=? WHERE id=?",notifyOwner(job.owner(),count),id);
+        log.info("ai_job action=finished job_id={} state={} reports={} skipped={} failed={}",id,state,count,skipped,failed);
+        if(mail) db.update("UPDATE lab_evaluation_jobs SET notification=? WHERE id=?",notifyOwner(job.owner(),count),id);
+    }
+
+    private void saveArtifacts(String id,Result row) {
+        String transcript=row.transcript()==null ? null : within(encode(row.transcript()));
+        String html="DRAFT".equals(row.status()) ? within(row.reportHtml()) : null;
+        if (transcript==null && html==null) return;
+        db.update("INSERT INTO lab_evaluation_artifacts(job_id,work_id,student_id,transcript,report_html) VALUES(?,?,?,?,?)",
+                id,row.workId(),row.studentId(),transcript,html);
+    }
+
+    private static String within(String text) {
+        return text!=null && !text.isBlank() && text.length()<=MAX_ARTIFACT ? text : null;
     }
 
     private String totals(Result row) {

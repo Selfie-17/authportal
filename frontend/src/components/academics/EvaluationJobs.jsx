@@ -213,7 +213,7 @@ export function EvaluationJobs({ revision }) {
       ['Assignments', job => job.workIds.map(id => `#${id}`).join(', ')],
       ['Status', job => <><Status tone={job.status === 'COMPLETED' ? 'good' : active(job) ? 'neutral' : 'warn'}>{job.status}</Status>
         {job.message && <div>{job.message}</div>}</>],
-      ['Reports', 'reportCount'], ['Skipped', 'skipped'], ['Admin email', 'notification'],
+      ['Reports', 'reportCount'], ['Skipped', 'skipped'], ['Failed', 'failed'], ['Admin email', job => job.silent ? 'Off' : job.notification],
       ['Review', job => active(job) ? 'Processing…' : <button type="button" className="btn-secondary"
         onClick={() => select(selected === job.id ? null : job.id)}>{selected === job.id ? 'Close' : 'View reports'}</button>],
     ]} />

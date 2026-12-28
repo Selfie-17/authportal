@@ -61,7 +61,10 @@ def check(output, schema, manual_experiments=None):
     ev_ids = {e["id"] for e in fv["evidence"]}
     questions = fv.get("question_reviews", [])
     if questions:
-        if len(exps) != 1 or [q["number"] for q in questions] != list(range(1, len(questions)+1)):
+        numbers = [q["number"] for q in questions]
+        # A partial review may leave questions out, but each one must be listed for manual review.
+        left_out = numbers[-1] - len(numbers)
+        if len(exps) != 1 or numbers[0] < 1 or numbers != sorted(set(numbers)) or left_out > len(fv["unmapped"]):
             errors.append("Invalid question sequence or experiment count")
         else:
             for q in questions:

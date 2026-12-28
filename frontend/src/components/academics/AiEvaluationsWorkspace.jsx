@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ACADEMIC_API, academicData, academicRequest, downloadAcademic, sendAcademic } from '../../services/academicsService';
+import { ACADEMIC_API, academicData, academicRequest, downloadAcademic, downloadEvaluations, sendAcademic } from '../../services/academicsService';
 import AiExportPanel from './AiExportPanel';
 import { Draft } from './EvaluationJobs';
 import { pollJobs } from '../../utils/pollJobs';
@@ -115,6 +115,105 @@ function PdfPreviewModal({ file, onClose }) {
   );
 }
 
+/** Three-dot menu of a job. Closes on Escape, on a click elsewhere and after a choice. */
+function JobMenu({ label, items }) {
+  const [place, setPlace] = useState(null);
+  const box = useRef(null);
+  const trigger = useRef(null);
+
+  useEffect(() => {
+    if (!place) return undefined;
+    box.current?.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
+    const close = () => setPlace(null);
+    const outside = (e) => {
+      if (!box.current?.contains(e.target) && !trigger.current?.contains(e.target)) close();
+    };
+    document.addEventListener('mousedown', outside);
+    // The menu stands at a fixed place, so it must not stay behind when the table moves.
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', outside);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [place]);
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      if (e.key === 'Escape') e.preventDefault();
+      setPlace(null);
+      trigger.current?.focus();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const options = [...box.current.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    options[(options.indexOf(document.activeElement) + step + options.length) % options.length]?.focus();
+  };
+
+  const toggle = () => {
+    if (place) { setPlace(null); return; }
+    const at = trigger.current.getBoundingClientRect();
+    const height = items.length * 40 + 16;
+    setPlace({
+      right: Math.max(8, document.documentElement.clientWidth - at.right),
+      top: at.bottom + height > window.innerHeight ? Math.max(8, at.top - height) : at.bottom + 4,
+    });
+  };
+
+  return (
+    <>
+      <button type="button" ref={trigger} className="aie-btn-ghost aie-menu-trigger" aria-label={label}
+        aria-haspopup="menu" aria-expanded={Boolean(place)} onClick={toggle}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" />
+        </svg>
+      </button>
+      {place && (
+        <div className="aie-menu" role="menu" aria-label={label} ref={box} style={place} onKeyDown={onKeyDown}>
+          {items.map((item) => (
+            <button key={item.label} type="button" role="menuitem" disabled={item.disabled}
+              onClick={() => { setPlace(null); item.onSelect(); }}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function JobDialog({ title, busy, error, confirmLabel, onConfirm, onClose, children }) {
+  const cancel = useRef(null);
+  useEffect(() => {
+    const before = document.activeElement;
+    cancel.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+  return (
+    <div className="aie-modal-backdrop" onClick={() => !busy && onClose()} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="aie-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="aie-modal-head"><strong>{title}</strong></div>
+        <div className="aie-modal-body">
+          {children}
+          <Notice error>{error}</Notice>
+        </div>
+        <div className="aie-modal-foot">
+          <button type="button" ref={cancel} className="aie-btn-outline" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="button" className="aie-send-btn" disabled={busy} onClick={onConfirm}>{busy ? 'Please wait…' : confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -126,6 +225,12 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [reportFilter, setReportFilter] = useState('');
   const [retryingId, setRetryingId] = useState(null);
   const [reloadTick, setReloadTick] = useState(0);
+  // The open dialog: { kind: 'rerun' | 'export', job, student? }
+  const [dialog, setDialog] = useState(null);
+  const [dialogBusy, setDialogBusy] = useState(false);
+  const sending = useRef(false); // two quick clicks arrive before the state changes
+  const [dialogError, setDialogError] = useState('');
+  const [withPdfs, setWithPdfs] = useState(false);
 
   useEffect(() => pollJobs({
     load: (signal) => academicData(EVAL_API, { signal, cache: 'no-store' }),
@@ -171,6 +276,39 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       setError(e.message || 'Could not retry failed evaluations.');
     } finally {
       setRetryingId(null);
+    }
+  };
+
+  const openDialog = (next) => {
+    setDialogError('');
+    setWithPdfs(false);
+    setDialog(next);
+  };
+
+  const confirmDialog = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    const { kind, job, student } = dialog;
+    setDialogBusy(true);
+    setDialogError('');
+    setNotice('');
+    try {
+      if (kind === 'export') {
+        await downloadEvaluations({ jobId: job.id, studentPdfs: withPdfs });
+        setNotice('Evaluation ZIP downloaded.');
+      } else {
+        const body = student ? { students: [{ workId: student.workId, studentId: student.studentId }] } : {};
+        const queued = await sendAcademic(`${EVAL_API}/${encodeURIComponent(job.id)}/force-rerun`, body, 'POST');
+        setNotice(`Re-run queued for ${queued.studentCount} ${queued.studentCount === 1 ? 'student' : 'students'}. No email will be sent.${
+          queued.leftOut ? ` ${queued.leftOut} left out because the submission no longer exists.` : ''}`);
+        setReloadTick((v) => v + 1);
+      }
+      setDialog(null);
+    } catch (e) {
+      setDialogError(e.message || 'That did not work. Try again.');
+    } finally {
+      sending.current = false;
+      setDialogBusy(false);
     }
   };
 
@@ -222,8 +360,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                 <th>Section</th>
                 <th>Week</th>
                 <th>Students</th>
-                <th>Completed</th>
-                <th>Progress</th>
+                <th>Reports</th>
+                <th>Result</th>
                 <th>Status</th>
                 <th>Created</th>
                 <th>Email</th>
@@ -234,18 +372,20 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               {jobs.map((job) => {
                 const meta = job.workMeta?.[0];
                 const total = job.totalStudents || 0;
-                const done = (job.reportCount || 0) + (job.skipped || 0);
-                const pct = isActiveJob(job) ? 0 : total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+                const pct = total > 0 ? Math.min(100, Math.round(((job.reportCount || 0) / total) * 100)) : 0;
                 const isSelected = selectedJobId === job.id;
                 const tone = job.status === 'COMPLETED' ? 'good' : isActiveJob(job) ? 'info' : (job.status === 'PARTIAL' || job.status === 'NEEDS_REVIEW') ? 'warn' : 'bad';
                 return (
                   <tr key={job.id} className={isSelected ? 'aie-row-selected' : ''}>
                     <td data-label="Subject / Lab"><strong>{meta ? meta.courseName : job.workIds.map((id) => `#${id}`).join(', ')}</strong></td>
                     <td data-label="Section">{meta ? formatSectionLabel(meta.sectionName, meta.branch) : '—'}</td>
-                    <td data-label="Week">{meta ? `Week ${meta.weekNumber}` : '—'}</td>
+                    <td data-label="Week">
+                      {meta ? `Week ${meta.weekNumber}` : '—'}
+                      {job.runNo > 1 && <span className="aie-muted-sm"> · Run {job.runNo}</span>}
+                    </td>
                     <td data-label="Students">{total || '—'}</td>
-                    <td data-label="Completed">{job.reportCount}</td>
-                    <td data-label="Progress">
+                    <td data-label="Reports">{job.reportCount}</td>
+                    <td data-label="Result">
                       {isActiveJob(job) ? (
                         <span className="aie-job-stage">{job.message || 'Waiting for worker'}</span>
                       ) : (
@@ -253,13 +393,16 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                           <div className="aie-progress-bar">
                             <div className={`aie-progress-fill ${tone}`} style={{ width: `${pct}%` }} />
                           </div>
-                          <span className="aie-progress-text">{pct}%</span>
+                          <span className="aie-progress-text">
+                            {[[job.reportCount, 'generated'], [job.skipped, 'skipped'], [job.failed, 'failed']]
+                              .filter(([count]) => count > 0).map(([count, name]) => `${count} ${name}`).join(' · ') || 'No results'}
+                          </span>
                         </div>
                       )}
                     </td>
                     <td data-label="Status"><Status tone={tone}>{job.status}</Status></td>
                     <td data-label="Created" className="aie-job-created">{istTime(new Date(job.createdAt))}</td>
-                    <td data-label="Email"><span className="aie-muted-sm">{job.notification}</span></td>
+                    <td data-label="Email"><span className="aie-muted-sm">{job.silent ? 'Off' : job.notification}</span></td>
                     <td data-label="Actions" className="aie-job-actions">
                       {job.canRetry && (
                         <button
@@ -282,6 +425,13 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                           {isSelected ? 'Close' : 'View Results'}
                         </button>
                       )}
+                      <JobMenu
+                        label={`More actions for ${meta ? `${meta.courseName}, week ${meta.weekNumber}` : 'this job'}`}
+                        items={[
+                          { label: 'Force re-run', disabled: !job.canRerun, onSelect: () => openDialog({ kind: 'rerun', job }) },
+                          { label: 'Export evaluation ZIP', disabled: !job.canRerun, onSelect: () => openDialog({ kind: 'export', job }) },
+                        ]}
+                      />
                     </td>
                   </tr>
                 );
@@ -298,7 +448,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               <h3 className="aie-section-title" style={{ fontSize: '1rem' }}>Student Reports</h3>
               {jobDetail && (
                 <p className="aie-section-sub">
-                  {jobDetail.reportCount} generated · {jobDetail.skipped} skipped · Email: {jobDetail.notification}
+                  {jobDetail.reportCount} generated · {jobDetail.skipped} skipped · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
                 </p>
               )}
             </div>
@@ -328,6 +478,19 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                       <span className="aie-muted-sm">Week #{row.workId}{row.revision ? ` · Rev ${row.revision}` : ''}</span>
                     </div>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      {row.handinId && jobDetail.canRerun && (
+                        <button
+                          type="button"
+                          className="aie-btn-ghost"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            openDialog({ kind: 'rerun', job: jobDetail, student: row });
+                          }}
+                        >
+                          Re-run
+                        </button>
+                      )}
                       {row.evaluation && (
                         <button
                           type="button"
@@ -355,6 +518,34 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
             </div>
           )}
         </div>
+      )}
+
+      {dialog?.kind === 'rerun' && (
+        <JobDialog title="Force re-run?" busy={dialogBusy} error={dialogError} onConfirm={confirmDialog} onClose={() => setDialog(null)}
+          confirmLabel={dialog.student ? 'Re-run 1 student' : 'Re-run all students'}>
+          <p style={{ marginTop: 0 }}>
+            {dialog.student
+              ? <><strong>{dialog.student.studentId}</strong> will be evaluated again.</>
+              : <>All <strong>{dialog.job.totalStudents}</strong> students in this job will be evaluated again, including those who already have a report.</>}
+          </p>
+          <ul className="aie-dialog-list">
+            <li>The result is saved as a new run. Earlier reports stay.</li>
+            <li>No email is sent.</li>
+            <li>The latest submission of each student is used.</li>
+            <li>Marks that a teacher already approved do not change. The new draft waits for the teacher.</li>
+          </ul>
+        </JobDialog>
+      )}
+      {dialog?.kind === 'export' && (
+        <JobDialog title="Export evaluation ZIP" busy={dialogBusy} error={dialogError} onConfirm={confirmDialog} onClose={() => setDialog(null)}
+          confirmLabel="Download ZIP">
+          <p style={{ marginTop: 0 }}>For each student: the evaluation, the OCR text and the report page (HTML). The lab manual PDF of the week is included.</p>
+          <label className="aie-check-line">
+            <input type="checkbox" checked={withPdfs} disabled={dialogBusy} onChange={(e) => setWithPdfs(e.target.checked)} />
+            <span>Add the students’ PDF records (larger file)</span>
+          </label>
+          <p className="aie-muted-sm" style={{ marginBottom: 0 }}>Older evaluations have no stored OCR text or report page. Re-run them to add these.</p>
+        </JobDialog>
       )}
     </div>
   );

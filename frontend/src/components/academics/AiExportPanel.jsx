@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { ACADEMIC_API, academicRequest } from '../../services/academicsService';
+import { ACADEMIC_API, academicRequest, downloadEvaluations } from '../../services/academicsService';
 import { EvaluationForm, EvaluationJobs } from './EvaluationJobs';
 import { AcademicTable, Notice, Panel, Status, currentTerm, sessionLabel } from './AcademicUI';
 
@@ -89,6 +89,8 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
   const [loadingOpts, setLoadingOpts] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [withPdfs, setWithPdfs] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -211,6 +213,20 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
     }
   };
 
+  const handleEvaluations = async () => {
+    setExporting(true);
+    setError('');
+    setNotice('');
+    try {
+      await downloadEvaluations({ workIds: selectedWorkIds, studentPdfs: withPdfs });
+      setNotice('Evaluation ZIP downloaded.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const rows = preview?.rows || [];
   const selectedRows = rows.filter((r) => selectedWorkIds.includes(r.workId));
   const totals = selectedWorkIds.length ? exact?.totals || {} : {};
@@ -237,7 +253,7 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
               onClick={handleDownload}
               disabled={downloading || !request}
             >
-              {downloading ? 'Preparing ZIP…' : `Download ZIP (${selectedWorkIds.length})`}
+              {downloading ? 'Preparing ZIP…' : `Download submissions ZIP (${selectedWorkIds.length})`}
             </button>
           </div>
         }
@@ -248,6 +264,20 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
           </p>
           <Notice error>{error}</Notice>
           <Notice>{notice}</Notice>
+
+          <div className="academic-instructions academic-detail">
+            <strong>Evaluation ZIP</strong>
+            <span>The newest AI evaluation of each student in the selected weeks: result, OCR text, report page (HTML) and the lab manual PDF of the week.</span>
+            <label className="aie-check-line" style={{ margin: 0 }}>
+              <input type="checkbox" checked={withPdfs} onChange={(e) => setWithPdfs(e.target.checked)} />
+              <span>Add the students’ PDF records (larger file)</span>
+            </label>
+            <div>
+              <button type="button" className="btn-secondary" onClick={handleEvaluations} disabled={exporting || !selectedWorkIds.length}>
+                {exporting ? 'Preparing ZIP…' : `Download evaluation ZIP (${selectedWorkIds.length})`}
+              </button>
+            </div>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '0.9rem', marginBottom: '0.75rem' }}>
             <MultiChipSelect

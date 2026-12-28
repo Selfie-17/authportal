@@ -430,3 +430,77 @@ test('issue 172: older feedback never replaces newer feedback, and the typed tex
   assert.deepEqual(saves.map((save) => save.version), ['v1', 'v2']);
   assert.equal(text, 'both texts');
 });
+
+test('AI evaluation jobs: true counts, forced re-run after a confirmation, and the evaluation ZIP', { skip }, async () => {
+  const job = (id, more) => ({
+    id, createdAt: '2026-01-15T10:00:00Z', status: 'PARTIAL', workIds: [11], workMeta: [{ courseName: LAB.labName, weekNumber: 1, sectionName: '1', branch: 'CSE' }],
+    totalStudents: 6, reportCount: 1, skipped: 3, failed: 2, canRetry: true, canRerun: true, runNo: 1, silent: false, notification: 'SENT', message: '', ...more,
+  });
+  const jobs = [job('done'), job('busy', { status: 'RUNNING', canRetry: false, canRerun: false, message: 'Reading page 2' })];
+  let refuse = true;
+  await open('/admin/academics?tab=ai-export', 'ADMIN', (url, method) => {
+    const path = url.pathname;
+    if (path.endsWith('/force-rerun')) {
+      if (refuse) throw Object.assign(new Error('Evaluation already queued or running'), { status: 409 });
+      jobs.unshift(job('again', { status: 'QUEUED', canRetry: false, canRerun: false, runNo: 2, silent: true, notification: 'NOT_SENT', reportCount: 0, skipped: 0, failed: 0 }));
+      return { id: 'again', studentCount: 6, leftOut: 0 };
+    }
+    if (path.endsWith('/export') && method === 'POST') return { zip: true };
+    if (path.endsWith('/ai-evaluations')) return jobs;
+    if (path.endsWith('/ai-evaluations/done')) {
+      return { ...jobs.find((j) => j.id === 'done'), results: [{ workId: 11, studentId: 'N290001', handinId: 5, revision: 1, status: 'SKIPPED', message: 'Held' }] };
+    }
+    return evaluation(url);
+  });
+  await page.until(shows('Evaluation Reports'));
+  await page.click('Evaluation Reports');
+  await page.until(shows('1 generated · 3 skipped · 2 failed'));
+  await page.click('View Results');
+  await page.until(shows('1 generated · 3 skipped · 2 failed · Email: SENT'));
+
+  const sent = (end) => page.requests.filter((r) => r.method === 'POST' && r.url.pathname.endsWith(end));
+  const menu = (row) => page.run(`document.querySelectorAll('.aie-menu-trigger')[${row}].click()`);
+  const item = (label) => `[...document.querySelectorAll('[role=menuitem]')].find((e) => e.textContent === ${JSON.stringify(label)})`;
+  await menu(1);
+  await page.until(item('Force re-run'));
+  assert.equal(await page.run(`${item('Force re-run')}.disabled`), true); // still running
+  await menu(1);
+  await page.until("!document.querySelector('.aie-menu')");
+
+  await menu(0);
+  await page.until("document.activeElement?.getAttribute('role') === 'menuitem'");
+  await page.run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await page.until("!document.querySelector('.aie-menu') && document.activeElement.classList.contains('aie-menu-trigger')");
+  await menu(0);
+  await page.run(`${item('Force re-run')}.click()`);
+  await page.until(shows('Force re-run?'));
+  assert.match(await page.text(), /All 6 students[\s\S]*already have a report[\s\S]*No email is sent/);
+  await page.click('Cancel');
+  await page.until("!document.querySelector('.aie-modal')");
+  assert.equal(sent('/force-rerun').length, 0);
+
+  await menu(0);
+  await page.run(`${item('Force re-run')}.click()`);
+  // Two quick clicks send one request, and a refusal stays visible in the box.
+  await page.run("(() => { const b = [...document.querySelectorAll('.aie-modal-foot button')].at(-1); b.click(); b.click(); })()");
+  await page.until("document.querySelector('.aie-modal')?.innerText.includes('already queued')");
+  assert.equal(sent('/force-rerun').length, 1);
+  refuse = false;
+  await page.click('Re-run all students');
+  await page.until(`${shows('Re-run queued for 6 students. No email will be sent.')} && ${shows('Run 2')}`);
+  assert.deepEqual(sent('/force-rerun').at(-1).body, {});
+
+  await page.run("[...document.querySelectorAll('.aie-report-item button')].find((b) => b.textContent === 'Re-run').click()");
+  await page.until(shows('N290001 will be evaluated again'));
+  await page.click('Re-run 1 student');
+  await page.until("!document.querySelector('.aie-modal')");
+  assert.deepEqual(sent('/force-rerun').at(-1).body, { students: [{ workId: 11, studentId: 'N290001' }] });
+
+  await menu(await page.run("[...document.querySelectorAll('.aie-jobs tbody tr')].findIndex((r) => r.innerText.includes('3 skipped'))"));
+  await page.run(`${item('Export evaluation ZIP')}.click()`);
+  await page.until(shows('Download ZIP'));
+  await page.run("document.querySelector('.aie-modal input[type=checkbox]').click()");
+  await page.click('Download ZIP');
+  await page.until(shows('Evaluation ZIP downloaded.'));
+  assert.deepEqual(sent('/ai-evaluations/export').at(-1).body, { jobId: 'done', studentPdfs: true });
+});

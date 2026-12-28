@@ -32,7 +32,19 @@ export function sendAcademic(path, body, method = 'POST') {
 }
 
 export async function downloadAcademic(path, filename) {
-  const response = await academicRequest(path);
+  await saveResponse(await academicRequest(path), filename);
+}
+
+/** ZIP of AI evaluations, for one job ({ jobId }) or for weeks ({ workIds }). */
+export async function downloadEvaluations(request) {
+  const response = await academicRequest(`${ACADEMIC_API}/ai-evaluations/export`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+  });
+  const name = (response.headers.get('Content-Disposition') || '').match(/filename="?([\w.-]+\.zip)"?/i);
+  await saveResponse(response, name ? name[1] : 'RGUKT_Evaluations.zip');
+}
+
+async function saveResponse(response, filename) {
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = url;

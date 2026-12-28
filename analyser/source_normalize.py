@@ -76,8 +76,60 @@ def _cell_text(value):
     return value if isinstance(value, str) else "".join(value)
 
 
+_TEXT_KEYWORD = re.compile(
+    r"(?i)^(?:q(?:uestion)?|problem|program|ex(?:ercise)?|task)[ \t]*(?:no\.?|number)?[ \t.:#_\-]*(\d{1,3})(?!\d)"
+)
+_TEXT_NUMBER = re.compile(r"^(\d{1,3})[.):](?!\d)")
+
+
+def _heading_numbers(source):
+    """Question numbers that head a notebook text cell, without repeats. Several numbers mean a list."""
+    named, marked, bare = [], [], []
+    for line in filter(str.strip, source.splitlines()):
+        text = re.sub(r"^[\s#*_>\-]+", "", line)
+        if match := _TEXT_KEYWORD.match(text):
+            named.append(int(match[1]))
+        elif match := _TEXT_NUMBER.match(text):
+            (marked if re.match(r"\s*(?:#{1,6}\s|\*\*|__)", line) else bare).append(int(match[1]))
+    first = next(filter(str.strip, source.splitlines()), "").strip()
+    # "Question 1" is clearer than "## 1.", and a plain "1." counts only when the cell starts with it.
+    return list(dict.fromkeys(named or marked or (bare if _TEXT_NUMBER.match(first) else [])))
+
+
+def _text_headings(cells):
+    """Map a text cell to the question it introduces, or nothing if that is not clear.
+
+    Headings written in the code always win. The numbers in text cells must go up, and a heading
+    counts only when code follows it. Anything else stays with a person.
+    """
+    from question_review import _match_code_header
+
+    for cell in cells:
+        if cell["cell_type"] == "code" and any(map(_match_code_header, _cell_text(cell.get("source", "")).splitlines())):
+            return {}
+    headings = []  # [cell number, question, code follows]
+    for idx, cell in enumerate(cells, 1):
+        source = _cell_text(cell.get("source", ""))
+        if cell["cell_type"] == "code":
+            if source.strip() and headings:
+                headings[-1][2] = True
+            continue
+        numbers = _heading_numbers(source) if cell["cell_type"] == "markdown" else []
+        if len(numbers) > 1 and headings:
+            return {}  # One heading for several questions. A list before the first question is fine.
+        if len(numbers) == 1 and not (headings and headings[-1][1] == numbers[0]):
+            headings.append([idx, numbers[0], False])
+    order = [number for _, number, _ in headings]
+    if any(later <= earlier for earlier, later in zip(order, order[1:])):
+        return {}
+    # Without code after it, the answer may stand above the heading, so no heading can be trusted.
+    if any(not followed for _, _, followed in headings[:-1]):
+        return {}
+    return {idx: number for idx, number, followed in headings if followed}
+
+
 def _extract_notebook_python(raw, origin_name):
-    """Extract Python code cells in order, ignoring markdown for code grading.
+    """Extract Python code cells in order. Text cells only supply clear question numbers.
 
     Returns (python_source, cell_count, cell_map) or raises ValueError for
     malformed notebooks. Never executes notebook code.
@@ -104,9 +156,13 @@ def _extract_notebook_python(raw, origin_name):
     cell_map = []
     line_no = 1
     code_count = 0
+    headings = _text_headings(cells)
     for idx, cell in enumerate(cells, 1):
         ctype = cell["cell_type"]
         if ctype != "code":
+            if idx in headings:
+                chunks.append(f"# Question {headings[idx]} [heading in text cell {idx}]")
+                line_no += 1
             # Markdown and raw cells are intentionally excluded from executable code grading.
             continue
         code_count += 1

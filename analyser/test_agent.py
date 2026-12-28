@@ -74,6 +74,20 @@ print("private stderr", file=sys.stderr)
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Worker-Token"], TOKEN)
         self.assertTrue(self.post.call_args.args[0].endswith("/job-1/complete"))
 
+    def test_forced_run_does_not_reuse_answers(self):
+        from portal_agent import CACHE
+        for claim, shared in ((CLAIM, True), (dict(CLAIM, fresh=False), True), (dict(CLAIM, fresh=True), False)):
+            self.post.side_effect = lambda *a, **k: reply(content=ARCHIVE)
+            with tempfile.TemporaryDirectory() as folder, patch("portal_agent.subprocess.Popen") as process:
+                process.return_value.__enter__.return_value.poll.return_value = 0
+                process.return_value.__enter__.return_value.returncode = 0
+                (Path(folder) / "result.json").write_text('{"results":[]}')
+                Job(self.portal, claim).analyse(Path(folder))
+                used = process.call_args.kwargs["env"]["RGUKT_REVIEW_CACHE"]
+            self.assertEqual(used == str(CACHE), shared)
+            self.assertNotIn("RGUKT_PARTIAL_REPORTS", process.call_args.kwargs["env"])
+            self.assertEqual(used.startswith(folder), not shared)
+
     def test_truncated_archive(self):
         self.post.side_effect = [reply(content=ARCHIVE, length=len(ARCHIVE)+1), reply(204)]
         self.assertFalse(self.job.run())
