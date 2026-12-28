@@ -26,6 +26,34 @@
   </div>
   {% endfor %}
 {% endfor %}
+{% if comparison %}
+  <div class="compare">
+    <h2>Saved output and record<span class="tag">Not a score</span></h2>
+    <p>Python compared the words and numbers only. No mark uses this table. OCR can misread handwriting, so look at the original page before you decide.</p>
+    {% if comparison.rows %}
+    <p class="counts">{% for name, number in comparison.counts %}{{ number }} {{ name }}{{ " &middot; " | safe if not loop.last }}{% endfor %}</p>
+    <table>
+      <thead><tr><th>Program</th><th>Saved output</th><th>Record</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for r in comparison.rows %}
+      <tr>
+        <td data-label="Program">{{ r.where }}</td>
+        <td data-label="Saved output">{% for line in r.saved %}<code>{{ line }}</code>{% else %}None{% endfor %}{% if r.more %}<em>{{ r.more }} more lines in the file</em>{% endif %}</td>
+        <td data-label="Record">{% for line in r.record %}<div>{{ line.text }} <span class="cite">page {{ line.page }}</span></div>{% else %}{{ "Not searched" if r.status == "not compared" else "No line found" }}{% endfor %}{% if r.record_more %}<em>{{ r.record_more }} more lines</em>{% endif %}</td>
+        <td data-label="Result"><span class="state {{ compare_dot[r.status] }}">{{ r.status }}{{ ":" if r.reason }}</span>{% if r.reason %} {{ r.reason }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="counts">not compared: no program was uploaded.</p>
+    {% endif %}
+    {% if comparison.left %}
+    <h3>Other output lines in the record</h3>
+    <ul>{% for line in comparison.left %}<li>{{ line.text }} <span class="cite">page {{ line.page }}</span></li>{% endfor %}{% if comparison.left_more %}<li>{{ comparison.left_more }} more lines are not shown.</li>{% endif %}</ul>
+    {% endif %}
+  </div>
+{% endif %}
 {% if reasons or notes or faculty.attention_flags or faculty.inconsistencies or faculty.viva_questions or faculty.limitations %}
   <div class="authcard">
     <h2>Things to check in person<span class="tag">Not a score</span></h2>

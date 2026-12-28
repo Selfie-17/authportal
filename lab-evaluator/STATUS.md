@@ -11,7 +11,7 @@ Branch `lab-evaluator-v2`, not pushed. V1 (`analyser/`, the portal and its worke
 | 3. Code reader | Built | Fake model, and qwen3.5:9b on one synthetic submission |
 | 4. Evaluator | Built | Fake model, and qwen3.5:9b on one synthetic submission |
 | 5. Reports and approval | Built | Fake model, the kit's fictional example and the same synthetic submission |
-| 6. Tests | 81 pass in the OCR environment | Synthetic data. No real student from upload to reports yet |
+| 6. Tests | 94 pass in the OCR environment | Synthetic data. No real student from upload to reports yet |
 
 ## Decisions
 
@@ -19,9 +19,11 @@ Branch `lab-evaluator-v2`, not pushed. V1 (`analyser/`, the portal and its worke
 - Code is judged from uploaded files only. Student code is never corrected or run.
 - Code found only in handwriting is marked "OCR unverified - faculty check needed" and blocks approval.
 - Every report needs a faculty check before approval, even when nothing is flagged. A changed or missing report resets the check and the approval.
+- The faculty report has a table of saved outputs beside record lines, built by Python without the model. It changes no mark and is not in the student report. No saved output means "not compared". An unclear or missing record line means "check".
+- num_predict is 12288, and the num_ctx choice reserves that much.
 - Page 1 is never treated as a cover. Every page is required.
 - **Temporary:** basic Python labs use `data_science_python_lab`. V2 has no basic Python profile. The weekly manual has priority over the profile, and conflicts are reported.
-- The V2 prompts and schemas stay unchanged. Every Ollama call sets num_ctx: 40960 by default, 65536 only when input + 8192 needs it, and needs_review when 65536 is too small. Nothing is cut.
+- The V2 prompts and schemas stay unchanged. Every Ollama call sets num_ctx: 40960 by default, 65536 only when input + 12288 needs it, and needs_review when 65536 is too small. Nothing is cut.
 - No downloads or installs without the user's approval. No email is sent.
 - Nobody but the user reads student files, names or OCR text. Scripts report numbers only.
 
@@ -59,6 +61,27 @@ The real token count was 0.27 to 1.17 of the estimate on synthetic text. So Olla
 
 Peak GPU is the whole card (16376 MiB) and includes about 1250 MiB used by the desktop. ollama ps showed 100% GPU in every call: 7.0 GB at 40960 and 7.7 GB at 65536. All 50 pages were in every evaluator prompt.
 
+The table above used num_predict 8192.
+
+## Answer limit test with num_predict 12288 (synthetic, typed text, no OCR)
+
+Every call ran 100% on the GPU. Peak GPU was 9073 MiB at 40960 and 9734 MiB at 65536.
+
+| Lab | Call | num_ctx | Input tokens | Output tokens | done_reason | Seconds | Why it was retried |
+|---|---|---|---|---|---|---|---|
+| 15 questions, 15 pages | Code reader | 40960 | 5969 | 2145 | stop | 36.7 | - |
+| | Evaluator | 40960 | 13528 | 6599 | stop | 116.6 | R1 to R15 and I1 cited as evidence in the two concept lists |
+| | Retry 1, passed | 40960 | 20535 | 6600 | stop | 114.9 | - |
+| 10 questions, 50 pages, 190 words a page | Evaluator | 40960 | 25825 | 9086 | stop | 163.0 | I1 to I10 cited as evidence |
+| | Retry 1, passed | 65536 | 35357 | 9085 | stop | 170.0 | - |
+| 10 questions, 50 pages, 345 words a page | Evaluator | 65536 | 37788 | 8879 | stop | 168.3 | R ids, I1 and names such as "cell 2" cited as evidence |
+| | Retry 1 | 65536 | 47232 | 6989 | stop | 137.1 | I1 cited in concepts_needing_practice |
+| | Retry 2, failed | 65536 | 44968 | 6990 | stop | 136.0 | The same single error, so needs_review |
+
+No answer was cut. The 15-question answers would also have fitted in 8192. The proof is in the 50-page records: their first answers were cut at 8192 before, and now end at 9086 and 8879 tokens.
+
+Planted wrong outputs: the model found 1 of 2 in the 15-question lab (page 14, not page 6) and 0 of 2 in the 190-word record. The comparison table marked all of them "check".
+
 ## Conflicts between the temporary profile and a basic Python manual
 
 - The profile's Exp 1 to Exp 4 are large data science experiments. A weekly manual that uses the same ids means something else.
@@ -82,8 +105,10 @@ Peak GPU is the whole card (16376 MiB) and includes about 1250 MiB used by the d
 3. Scores without cited evidence are listed in check_needed, so many reports may have an entry there.
 4. Other upload types, such as .csv datasets, send a student to review.
 5. A scanned manual does not work. It must contain real text.
-6. The answer limit of 8192 tokens is tight. With 10 questions, the first evaluator answer was cut off in both 50-page records, and a retry was needed. A larger week may go to review.
+6. **One wrong reference can lose a whole evaluation.** Every retry in the 12288 test was caused by wrong evidence ids, and none by the answer limit. The 345-word record ended in needs_review only because concepts_needing_practice cited I1. That list supports no mark. A retry at temperature 0 often repeats the same mistake.
 7. The model did not write the requested "Profile conflict:" item, and its D5 reason mentions the record guide of the substitute profile. Python now reports a shared experiment id.
 8. Older jsonschema releases cannot resolve the kit schema's relative $id. This is handled in memory.
 9. `evaluate.py --ocr` with cropping and the page limit has not run on the GPU through that command.
 10. Which crop or OCR result reads code most accurately is unknown. No typed reference pages exist yet.
+11. The comparison table reads words and numbers only. It links a record line to a program by the function or variable name. A student who uses another word, such as "greatest common divisor" for gcd_of, gets "check". Symbols, pictures and the correctness of the program are not compared. It has not been tried on real OCR text.
+12. Marks can be too generous. The 15-question lab got 98 with two wrong outputs in the record, and D3 mentions only one of them.

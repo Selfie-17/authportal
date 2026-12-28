@@ -63,11 +63,15 @@ check_needed lists what to look at first. An empty cell does not mean that the r
 - A record page gave no text.
 - The submission contains text that may be addressed to the evaluator.
 
+## Saved output and record
+
+The faculty report has a table with each saved notebook output beside the record lines that report it. Python builds it without the model, and no mark uses it. "same values" means that a record line names the program and shows exactly its words and numbers. "check" means a difference, or that no clear line was found. "not compared" means that there is no saved output, as in .py, .java and web files. The table does not say whether the program is correct.
+
 ## Rules built into the code
 
 - Code is judged only from uploaded files. Handwritten code is never corrected, and the evaluator is told not to judge it.
 - Every record page from page 1 is used. A missing or failed page stops that student's evaluation.
-- Every Ollama request sets num_ctx and reserves 8192 tokens for the answer. The default is 40960. When the estimate is close to that limit, Ollama counts the tokens, and 65536 is used only if input + 8192 does not fit in 40960. If it does not fit in 65536, the student goes to review. Nothing is cut.
+- Every Ollama request sets num_ctx and reserves 12288 tokens for the answer. The default is 40960. When the estimate is close to that limit, Ollama counts the tokens, and 65536 is used only if input + 12288 does not fit in 40960. If it does not fit in 65536, the student goes to review. Nothing is cut.
 - An answer that stops early, a prompt count that differs from the measured count or is far below the estimate, or a model that is not fully on the GPU counts as a failure.
 - Python calculates totals, averages, bands and every copy of the marks. It rejects citations of files, lines, cells or pages that do not exist. An answer that fails is retried twice with the errors.
 - The student report receives only student_view. File names, code positions, faculty terms and other students' ids are rejected.

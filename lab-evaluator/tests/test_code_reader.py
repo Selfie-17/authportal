@@ -107,7 +107,7 @@ class Reading(unittest.TestCase):
             self.assertTrue(fake.requests)
             for sent in fake.requests:  # loading and chatting alike
                 self.assertEqual(sent["options"]["num_ctx"], 40960)
-                self.assertEqual(sent["options"]["num_predict"], 8192)
+                self.assertEqual(sent["options"]["num_predict"], 12288)
                 self.assertIs(sent["think"], False)
             chat, = fake.chats()
             self.assertEqual(chat["messages"][0]["content"], PROMPT)  # the kit prompt, unchanged
@@ -180,7 +180,7 @@ class Reading(unittest.TestCase):
             self.assertEqual({r["options"]["num_ctx"] for r in fake.requests}, {65536})
 
     def test_a_retry_drops_the_old_answer_before_it_gives_up(self):
-        size = 48000  # leaves no room for the old answer
+        size = 46000  # leaves no room for the old answer
         code = "\n".join(f"int value_{i} = {i};" for i in range(2500)).encode()
         with FakeOllama() as fake:
             self.run_stage(fake, self.submission(a__c=code))
@@ -242,4 +242,4 @@ class Settings(unittest.TestCase):
     def test_estimate_counts_digits_and_other_scripts(self):
         self.assertGreaterEqual(estimate("12345"), 5)
         self.assertGreaterEqual(estimate("తెలుగు"), 6)
-        self.assertEqual(NUM_PREDICT, 8192)
+        self.assertEqual(NUM_PREDICT, 12288)

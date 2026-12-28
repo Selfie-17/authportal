@@ -72,6 +72,7 @@ class Submission:
     def __init__(self):
         self.units, self.parts, self.files, self.cells = [], [], {}, {}
         self.sources = {}  # (notebook, cell number) -> (cell type, text), to check citations
+        self.outputs = {}  # (notebook, cell number) -> saved outputs, for the faculty comparison table
         self.hidden_images = 0
 
     @property
@@ -103,6 +104,7 @@ class Submission:
             executed = cell.get("execution_count")
             executed = executed if type(executed) is int else None
             outputs = [output_text(o) for o in cell.get("outputs", [])]
+            self.outputs[name, index] = outputs
             self.hidden_images += sum(len(o[2]) for o in outputs)
             shown = any(o[1].strip() for o in outputs)
             self.units.append(dict(unit_id=unit, kind="code_cell" if cell["cell_type"] == "code" else "markdown_cell",

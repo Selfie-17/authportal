@@ -8,7 +8,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from .ocr import Halt
 
-NUM_PREDICT = 8192
+NUM_PREDICT = 12288    # 8192 cut the first answer for a lab with 10 questions
 CONTEXTS = (40960, 65536)
 MARGIN = 1.25          # real counts of synthetic text were 0.27 to 1.17 of the estimate
 TRUNCATED = 0.5        # a prompt count below this share of the estimate was cut

@@ -7,6 +7,7 @@ from .ingest import BASE
 
 BAND_DOT = dict(excellent="teal", good="teal", satisfactory="amber", weak="amber", very_weak="rose")
 STATUS_DOT = dict(met="teal", partly_met="amber", not_met="rose", cannot_determine="steel")
+COMPARE_DOT = {"same values": "teal", "check": "rose", "not compared": "steel"}
 SEVERITY_DOT = dict(minor="steel", moderate="amber", major="rose")
 
 
@@ -46,7 +47,7 @@ def total_fact(totals):
     return tidy(round(sum(totals) / len(totals), 1)), f"Average of {len(totals)} totals"
 
 
-def faculty_report(evaluation, meta, reasons, notes, env=None):
+def faculty_report(evaluation, meta, reasons, notes, env=None, comparison=None):
     faculty = evaluation["faculty_view"]
     inputs = evaluation["inputs_summary"]
     needs = [r for x in faculty["experiments"] for r in x["requirements"]]
@@ -58,7 +59,7 @@ def faculty_report(evaluation, meta, reasons, notes, env=None):
     return (env or environment()).get_template("faculty.html").render(
         title="Faculty review", topic=topic([x["title"] for x in faculty["experiments"]]), meta=meta, facts=facts,
         faculty=faculty, experiments=faculty["experiments"], evidence={e["id"]: e for e in faculty["evidence"]},
-        reasons=reasons, notes=notes, cite=cite, band_dot=BAND_DOT, status_dot=STATUS_DOT, severity_dot=SEVERITY_DOT,
+        reasons=reasons, notes=notes, comparison=comparison, compare_dot=COMPARE_DOT, cite=cite, band_dot=BAND_DOT, status_dot=STATUS_DOT, severity_dot=SEVERITY_DOT,
         practice=[c["concept"] for c in faculty["concepts_needing_practice"]] + faculty["recurring_issues"])
 
 

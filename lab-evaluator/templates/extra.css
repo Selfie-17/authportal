@@ -10,3 +10,27 @@
   .lens li{ overflow-wrap: anywhere; }
   .lede{ font-size: 0.95rem; line-height: 1.6; margin: 18px 0 0; }
   .authcard li .cite{ font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-soft); }
+  .compare{ margin: 34px 0 0; }
+  .compare h2{ font-family: var(--font-serif); font-size: 1.05rem; margin: 0 0 8px; }
+  .compare h2 .tag, .compare .cite{ font-family: var(--font-mono); font-size: 0.72rem; font-weight: 400; color: var(--ink-faint); margin-left: 6px; }
+  .compare h3{ font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); margin: 14px 0 8px; }
+  .compare p, .compare li{ font-size: 0.84rem; line-height: 1.5; margin: 0 0 8px; overflow-wrap: anywhere; }
+  .compare ul{ margin: 0; padding-left: 18px; }
+  .compare .counts{ font-weight: 600; }
+  .compare table{ width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.82rem; }
+  .compare th{ text-align: left; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
+  .compare th, .compare td{ padding: 8px 10px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: anywhere; line-height: 1.45; }
+  .compare th:first-child{ width: 16%; }
+  .compare th:last-child{ width: 24%; }
+  .compare code{ display: block; font-family: var(--font-mono); font-size: 0.78rem; white-space: pre-wrap; }
+  .compare em{ display: block; color: var(--ink-faint); }
+  .compare .state{ font-weight: 600; }
+  .compare .state.teal{ color: var(--accent); }
+  .compare .state.rose{ color: var(--rose); }
+  .compare .state.steel{ color: var(--ink-faint); }
+  @media (max-width: 560px){
+    .compare thead{ display: none; }
+    .compare tr{ display: block; border-bottom: 1px solid var(--rule-strong); padding: 8px 0; }
+    .compare td{ display: block; border: 0; padding: 3px 0; }
+    .compare td::before{ content: attr(data-label); display: block; font-size: 0.7rem; text-transform: uppercase; color: var(--ink-faint); }
+  }

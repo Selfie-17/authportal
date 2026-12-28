@@ -6,6 +6,7 @@ import re
 
 from .approval import sync
 from .checks import kit_check
+from .compare import compare
 from .code_reader import manual_pages, read_code
 from .evaluator import checked_transcription, evaluate, lab_name
 from .ingest import BASE, digest, directory, identifier, load_json, options, read, replace
@@ -118,7 +119,8 @@ class Batch:
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]
             meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"])
-            store("faculty.html", faculty_report(evaluation, meta, saved["reasons"], saved["notes"], self.env).encode(), key)
+            store("faculty.html", faculty_report(evaluation, meta, saved["reasons"], saved["notes"], self.env,
+                                                 compare(submission, transcription)).encode(), key)
             store("student.html", student_report(evaluation["student_view"], meta, self.env).encode(), key)
             state["status"] = "needs_review" if saved["reasons"] else "evaluated"
         except Halt:
