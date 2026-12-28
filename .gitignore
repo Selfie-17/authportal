@@ -40,3 +40,7 @@ test_run_metrics.prom
 /lab-evaluator/.venv/
 
 /lab-evaluator/reference/lab_evaluator_v2.zip
+
+# Runtime backend logs and PID files
+/authportal/logs/
+
