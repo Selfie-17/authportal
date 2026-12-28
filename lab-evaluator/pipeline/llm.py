@@ -9,7 +9,12 @@ from urllib.request import ProxyHandler, Request, build_opener
 from .ocr import Halt
 
 NUM_PREDICT = 12288    # 8192 cut the first answer for a lab with 10 questions
-CONTEXTS = (40960, 65536)
+# The smallest one that holds the prompt and the answer is used. 262144 is the maximum of qwen3.5:9b.
+CONTEXTS = (40960, 65536, 131072, 212992, 262144)
+# On the 16 GB card, 262144 leaves about 18% of the model in normal memory: 4 instead of 40 tokens a second.
+# That is accepted above ALL_ON_GPU only, and never below MIN_GPU_SHARE.
+ALL_ON_GPU = 131072
+MIN_GPU_SHARE = .7
 MARGIN = 1.25          # real counts of synthetic text were 0.27 to 1.17 of the estimate
 TRUNCATED = 0.5        # a prompt count below this share of the estimate was cut
 RETRIES = 2
@@ -46,7 +51,7 @@ def choose(client, messages, start=CONTEXTS[0]):
     """Return (smallest context that holds the prompt and the answer, exact tokens, placement).
 
     The estimate decides only when it leaves plenty of room. Otherwise Ollama counts the
-    tokens, so 65536 is used only when it is needed. The context is None when none is enough.
+    tokens, so a larger context is used only when it is needed. The context is None when none is enough.
     """
     if start == CONTEXTS[0] and math.ceil(estimated(messages) * MARGIN) + NUM_PREDICT <= start:
         return start, None, client.place(start)
@@ -64,7 +69,7 @@ class TooLong(Review):
 
 
 class Ollama:
-    def __init__(self, model, url="http://127.0.0.1:11434", timeout=1800):
+    def __init__(self, model, url="http://127.0.0.1:11434", timeout=7200):
         self.model, self.url, self.timeout = model, url, timeout
         self.placed = None  # context size this run loaded the model with
         self.open = build_opener(ProxyHandler({})).open
@@ -90,13 +95,14 @@ class Ollama:
                     options=dict(OPTIONS, num_ctx=num_ctx), **extra)
 
     def place(self, num_ctx):
-        """Load the model at this context and confirm that all of it is on the GPU."""
+        """Load the model at this context and confirm that it is on the GPU: all of it, or most of it for the largest sizes."""
         self.request("/api/chat", self.body([], num_ctx))
         self.placed = num_ctx
         ours = [m for m in self.loaded() if m.get("model") == self.model or m.get("name") == self.model]
         if not ours:
             raise Review("Ollama did not keep the model loaded.")
-        if ours[0].get("size_vram", 0) < ours[0].get("size", 1):
+        share = ours[0].get("size_vram", 0) / ours[0].get("size", 1)
+        if share < (1 if num_ctx <= ALL_ON_GPU else MIN_GPU_SHARE):
             raise Review(f"The model does not fit on the GPU with num_ctx {num_ctx}.")
         if ours[0].get("context_length", num_ctx) < num_ctx:
             raise Review("Ollama used a smaller context than requested.")

@@ -152,6 +152,15 @@ class Reading(unittest.TestCase):
                 self.run_stage(fake, code)
             self.assertEqual(fake.chats(), [])
 
+    def test_only_the_largest_contexts_may_use_some_normal_memory(self):
+        for share, num_ctx, allowed in ((.99, 131072, False), (.82, 212992, True), (.82, 262144, True), (.6, 262144, False)):
+            with self.subTest(share=share, num_ctx=num_ctx), FakeOllama(vram=share) as fake:
+                if allowed:
+                    self.assertEqual(fake.client.place(num_ctx)["gpu_percent"], round(100 * share))
+                else:
+                    with self.assertRaisesRegex(Review, "does not fit on the GPU"):
+                        fake.client.place(num_ctx)
+
     def test_context_grows_and_nothing_is_cut(self):
         with FakeOllama() as fake:
             big = "\n".join(f"int value_{i} = {i};" for i in range(2400))
@@ -159,8 +168,8 @@ class Reading(unittest.TestCase):
             self.assertEqual(fake.chats()[0]["options"]["num_ctx"], 65536)
             self.assertIn("int value_2399 = 2399;", fake.chats()[0]["messages"][1]["content"])
         with FakeOllama() as fake:
-            huge = "\n".join(f"int value_{i} = {i};" for i in range(9000))
-            with self.assertRaisesRegex(Review, "does not fit in 65536. Nothing was cut"):
+            huge = "\n".join(f"int value_{i} = {i};" for i in range(36000))
+            with self.assertRaisesRegex(Review, "does not fit in 262144. Nothing was cut"):
                 self.run_stage(fake, self.submission(a__c=huge.encode()))
             self.assertEqual(fake.chats(), [])  # only refused counts, no evaluation
         self.assertEqual(self.log[-1]["result"], "does_not_fit")
@@ -168,10 +177,11 @@ class Reading(unittest.TestCase):
     def test_the_larger_context_is_used_only_when_it_is_needed(self):
         messages = [dict(role="user", content="word " * 40000)]
         for real, expected in ((40960 - NUM_PREDICT, 40960), (40960 - NUM_PREDICT + 1, 65536), (40960, 65536), (40961, 65536),
-                               (65536 - NUM_PREDICT, 65536), (65536 - NUM_PREDICT + 1, None), (65537, None)):
+                               (65536 - NUM_PREDICT, 65536), (65536 - NUM_PREDICT + 1, 131072), (131072, 212992), (212992, 262144),
+                               (262144 - NUM_PREDICT, 262144), (262144 - NUM_PREDICT + 1, None), (262145, None)):
             with self.subTest(real), FakeOllama(ratio=(real + .5) / estimate(messages[0]["content"])) as fake:
                 context, exact, _ = choose(fake.client, messages)
-                self.assertEqual((context, exact), (expected, None if real > 65536 else real))
+                self.assertEqual((context, exact), (expected, None if real > 262144 else real))
         with FakeOllama() as fake:  # plenty of room: no extra request to count
             self.assertEqual(choose(fake.client, [dict(role="user", content="word " * 1000)])[:2], (40960, None))
             self.assertEqual(len(fake.requests), 1)
@@ -180,7 +190,7 @@ class Reading(unittest.TestCase):
             self.assertEqual({r["options"]["num_ctx"] for r in fake.requests}, {65536})
 
     def test_a_retry_drops_the_old_answer_before_it_gives_up(self):
-        size = 46000  # leaves no room for the old answer
+        size = 235000  # leaves no room for the old answer
         code = "\n".join(f"int value_{i} = {i};" for i in range(2500)).encode()
         with FakeOllama() as fake:
             self.run_stage(fake, self.submission(a__c=code))

@@ -23,7 +23,7 @@ V2 is part of the portal, next to V1. The last section describes how. The sectio
 - num_predict is 12288, and the num_ctx choice reserves that much.
 - Page 1 is never treated as a cover. Every page is required.
 - **Temporary:** basic Python labs use `data_science_python_lab`. V2 has no basic Python profile. The weekly manual has priority over the profile, and conflicts are reported.
-- The V2 prompts and schemas stay unchanged. Every Ollama call sets num_ctx: 40960 by default, 65536 only when input + 12288 needs it, and needs_review when 65536 is too small. Nothing is cut.
+- The V2 prompts and schemas stay unchanged. Every Ollama call sets num_ctx: 40960 by default, then the smallest of 65536, 131072, 212992 and 262144 that holds input + 12288, and needs_review when 262144 is too small. Nothing is cut.
 - No downloads or installs without the user's approval. No email is sent.
 - Nobody but the user reads student files, names or OCR text. Scripts report numbers only.
 
@@ -162,7 +162,7 @@ Profiles, chosen by the user, in `EvaluatorV2Profiles.java`. Never guess one:
 | WT | `web_technologies_lab` |
 | ML, Reinforcement Learning, Design Thinking and all others | none yet, so V2 cannot be chosen. The user will supply prompts later. |
 
-Checks: 464 backend, 69 worker, 111 V2 and 31 page tests pass. One synthetic submission went from upload to both reports with the real models: 3 pages, 165 s, GPU peak 9,190 MiB, all of it freed. A stopped job leaves no OCR process behind. The old portal version starts on the upgraded database.
+Checks: 464 backend, 69 worker, 112 V2 and 31 page tests pass. One synthetic submission went from upload to both reports with the real models: 3 pages, 165 s, GPU peak 9,190 MiB, all of it freed. A stopped job leaves no OCR process behind. The old portal version starts on the upgraded database.
 
 ### First real job: 6 submissions held, 0 reports (2026-12-28)
 
@@ -178,6 +178,21 @@ A student who uploads one notebook twice (.ipynb and saved as a web page) made t
 Repeated privately on the same 6 submissions with the real models: 5 of 5 got both reports in one run, 3 of them after removed references. The sixth had the two copies. A submission takes about 6 to 10 minutes after OCR, because most first answers fail a check and are asked again.
 
 If one page (or up to 10% of the pages) still cannot be read, the draft is written, says which pages it does not consider, and is marked "Needs review". With more unread pages there is no draft.
+
+### Maximum context 262144 (2026-12-28)
+
+The user set the maximum to 262144, the limit of qwen3.5:9b. Measured with invented text on the RTX A4000 (16 GB):
+
+| num_ctx | On the GPU | GPU memory free | Prompt tokens | Reading | Writing |
+|---|---|---|---|---|---|
+| 65536 | 100% | 6.1 GB | 50225 | 25 s | 45 tokens/s |
+| 131072 | 100% | 4.1 GB | 115225 | 70 s | 37 tokens/s |
+| 212992 | 100% | 1.5 GB | not measured | - | - |
+| 262144 | 82% | 0.8 GB | 231471 | 323 s | 4 tokens/s |
+
+- Below 131073 the whole model must be on the GPU, as before. The two largest sizes may keep up to 30% in normal memory.
+- At 262144 one long answer can take 30 to 50 minutes, and up to 3 attempts are made. The limit for one request is now 2 hours. Other jobs wait meanwhile.
+- The request path of V2 read 218975 tokens at 262144 and found all 3 planted facts. The quality of a real evaluation at that length is not tested.
 
 Next steps:
 1. Force re-run the 6 held submissions with V2, and let the teacher check the drafts.

@@ -178,7 +178,7 @@ class Evaluation(Week):
         self.ocr("DEMO01", pages)
 
     def test_too_long_or_incomplete_records_are_never_cut(self):
-        self.student("LONG01", pages=["word 12345 " * 700] * 50)
+        self.student("LONG01", pages=["word 12345 " * 3000] * 50)
         self.student("FAIL01", pages=[RuntimeError("x"), RuntimeError("x"), THEORY])
         self.student("LOST01", pages=[THEORY, THEORY])
         path = self.out / "LOST01/transcription.json"
