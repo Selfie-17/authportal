@@ -91,7 +91,8 @@ def evaluation(user):
 class FakeOllama:
     """script maps a stage to a list of functions(answer) -> answer or reply dict, used once each."""
 
-    def __init__(self, model="fake:1b", script=None, vram=1.0, shrink=None):
+    def __init__(self, model="fake:1b", script=None, vram=1.0, shrink=None, ratio=.85):
+        self.ratio = ratio  # real tokens for each estimated token
         self.model, self.script, self.vram, self.shrink = model, script or {}, vram, shrink
         self.requests, self.active = [], None
         outer = self
@@ -117,7 +118,15 @@ class FakeOllama:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.requests.append(body)
                 outer.active = body["options"]["num_ctx"] if body["keep_alive"] else None
-                self.send(outer.answer(body) if body["messages"] else dict(done=True, done_reason="load"))
+                size = int(outer.ratio * sum(estimate(m["content"]) for m in body["messages"]))
+                if size > body["options"]["num_ctx"]:  # as Ollama 0.40 does
+                    self.send(dict(error="the prompt is longer than the context length currently available to the model"), 400)
+                elif not body["messages"]:
+                    self.send(dict(done=True, done_reason="load"))
+                elif body["options"]["num_predict"] == 1:
+                    self.send(dict(done=True, done_reason="length", eval_count=1, prompt_eval_count=size))
+                else:
+                    self.send(outer.answer(body))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
@@ -131,14 +140,14 @@ class FakeOllama:
         self.server.server_close()
 
     def chats(self):
-        return [r for r in self.requests if r["messages"]]
+        return [r for r in self.requests if r["messages"] and r["options"]["num_predict"] > 1]
 
     def answer(self, body):
         user = body["messages"][1]["content"]
         stage = "evaluator" if "<report_transcription>" in user else "code"
         value = evaluation(user) if stage == "evaluator" else code_analysis(user)
         reply = dict(done=True, done_reason="stop", eval_count=900,
-                     prompt_eval_count=int(.85 * sum(estimate(m["content"]) for m in body["messages"])))
+                     prompt_eval_count=int(self.ratio * sum(estimate(m["content"]) for m in body["messages"])))
         if self.script.get(stage):
             changed = self.script[stage].pop(0)(value)
             if isinstance(changed, dict) and "_reply" in changed:

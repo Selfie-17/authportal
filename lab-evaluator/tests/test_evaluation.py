@@ -167,7 +167,7 @@ class Evaluation(Week):
 
     def test_every_page_from_page_one_reaches_the_evaluator(self):
         """A 50-page record: larger context, no page missing, nothing cut."""
-        pages = [f"Start of page {i}. " + "The stack grows with each push and shrinks with each pop. " * 28 + f"End {i}." for i in range(1, 51)]
+        pages = [f"Start of page {i}. " + "The stack grows with each push and shrinks with each pop. " * 45 + f"End {i}." for i in range(1, 51)]
         self.student("DEMO01", pages=pages)
         with FakeOllama() as fake:
             self.assertEqual(self.run_batch(fake), {"DEMO01": "evaluated"})

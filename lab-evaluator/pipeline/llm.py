@@ -10,7 +10,7 @@ from .ocr import Halt
 
 NUM_PREDICT = 8192
 CONTEXTS = (40960, 65536)
-MARGIN = 1.15          # the estimate ran up to 8% low against a real tokenizer
+MARGIN = 1.25          # real counts of synthetic text were 0.27 to 1.17 of the estimate
 TRUNCATED = 0.5        # a prompt count below this share of the estimate was cut
 RETRIES = 2
 OPTIONS = dict(num_predict=NUM_PREDICT, temperature=0, seed=0,
@@ -38,11 +38,29 @@ def estimate(text):
     return total
 
 
-def fit(messages):
-    """Return (estimated tokens, smallest context that holds prompt and answer, or None)."""
-    tokens = sum(estimate(m["content"]) + 8 for m in messages)
-    need = math.ceil(tokens * MARGIN) + NUM_PREDICT
-    return tokens, next((c for c in CONTEXTS if need <= c), None)
+def estimated(messages):
+    return sum(estimate(m["content"]) + 8 for m in messages)
+
+
+def choose(client, messages, start=CONTEXTS[0]):
+    """Return (smallest context that holds the prompt and the answer, exact tokens, placement).
+
+    The estimate decides only when it leaves plenty of room. Otherwise Ollama counts the
+    tokens, so 65536 is used only when it is needed. The context is None when none is enough.
+    """
+    if start == CONTEXTS[0] and math.ceil(estimated(messages) * MARGIN) + NUM_PREDICT <= start:
+        return start, None, client.place(start)
+    tokens = None
+    for num_ctx in (c for c in CONTEXTS if c >= start):
+        placed = client.place(num_ctx)
+        tokens = client.count(messages, num_ctx)
+        if tokens is not None and tokens + NUM_PREDICT <= num_ctx:
+            return num_ctx, tokens, placed
+    return None, tokens, {}
+
+
+class TooLong(Review):
+    pass
 
 
 class Ollama:
@@ -58,6 +76,8 @@ class Ollama:
                            timeout=self.timeout if body else 10) as reply:
                 return json.load(reply)
         except HTTPError as exc:
+            if exc.code == 400 and b"longer than the context" in exc.read(4096):
+                raise TooLong("The prompt is longer than the context.") from None
             raise Review(f"Ollama refused the request (HTTP {exc.code}).") from None
         except (URLError, OSError, ValueError):
             raise Halt("Ollama is not answering. Stopping evaluation.") from None
@@ -82,6 +102,18 @@ class Ollama:
             raise Review("Ollama used a smaller context than requested.")
         return dict(gpu_percent=round(100 * ours[0]["size_vram"] / ours[0]["size"]), context_length=ours[0].get("context_length"),
                     model_mib=ours[0]["size"] // 2**20)
+
+    def count(self, messages, num_ctx):
+        """Exact prompt tokens, or None when Ollama refuses the prompt as too long. It does not cut it."""
+        body = self.body(messages, num_ctx)
+        body["options"]["num_predict"] = 1
+        try:
+            tokens = self.request("/api/chat", body).get("prompt_eval_count")
+        except TooLong:
+            return None
+        if type(tokens) is not int:
+            raise Review("Ollama did not report the prompt size.")
+        return tokens
 
     def release(self):
         """Free the GPU for V1 when a batch ends. Only a model that this run loaded."""
@@ -109,30 +141,36 @@ def gpu_guard(client, first=False):
 def ask(client, system, user, schema, check, log, guard=gpu_guard):
     """Return a checked answer, or raise Review after two retries with the errors."""
     base = [dict(role="system", content=system), dict(role="user", content=user)]
-    previous, errors = None, []
+    previous, errors, smallest = None, [], CONTEXTS[0]
     for attempt in range(1 + RETRIES):
-        messages = base
+        options = [base]
         if errors:
-            fix = ("Your previous answer failed these checks. Return the complete corrected JSON object.\n"
-                   + "\n".join(f"- {e}" for e in errors[:40]))
-            messages = base + [dict(role="user", content=fix)]
+            fix = dict(role="user", content="Your previous answer failed these checks. Return the complete corrected JSON object.\n"
+                       + "\n".join(f"- {e}" for e in errors[:40]))
+            options = [base + [fix]]
             if previous is not None:
-                longer = base + [dict(role="assistant", content=previous), dict(role="user", content=fix)]
-                messages = longer if fit(longer)[1] else messages
-        tokens, num_ctx = fit(messages)
-        if num_ctx is None:
-            log(dict(attempt=attempt, estimated_tokens=tokens, result="does_not_fit"))
-            raise Review(f"The submission needs about {tokens} input tokens and does not fit. Nothing was cut.")
+                options.insert(0, base + [dict(role="assistant", content=previous), fix])
         guard(client)
         start = time.monotonic()
-        placed = client.place(num_ctx)
+        for messages in options:  # the previous answer is left out when it does not fit; the submission never is
+            num_ctx, exact, placed = choose(client, messages, smallest)
+            if num_ctx:
+                break
+        tokens = estimated(messages)
+        if num_ctx is None:
+            log(dict(attempt=attempt, estimated_tokens=tokens, measured_tokens=exact, result="does_not_fit"))
+            size = f"{exact} input tokens" if exact else f"more than {CONTEXTS[-1]} input tokens"
+            raise Review(f"The submission needs {size} plus {NUM_PREDICT} for the answer. "
+                         f"That does not fit in {CONTEXTS[-1]}. Nothing was cut.")
+        smallest = num_ctx  # a retry is never shorter, so do not load a smaller context again
         load_seconds = round(time.monotonic() - start, 1)
         start = time.monotonic()
         reply = client.chat(messages, schema, num_ctx)
         count, produced, reason = (reply.get(k) for k in ("prompt_eval_count", "eval_count", "done_reason"))
-        entry = dict(attempt=attempt, num_ctx=num_ctx, estimated_tokens=tokens, prompt_eval_count=count,
+        entry = dict(attempt=attempt, num_ctx=num_ctx, estimated_tokens=tokens, measured_tokens=exact, prompt_eval_count=count,
                      eval_count=produced, done_reason=reason, seconds=round(time.monotonic() - start, 1), load_seconds=load_seconds, **placed)
-        if type(count) is not int or count < TRUNCATED * tokens or count + NUM_PREDICT > num_ctx:
+        cut = count != exact if exact else type(count) is not int or count < TRUNCATED * tokens
+        if cut or count + NUM_PREDICT > num_ctx:
             log(dict(entry, result="prompt_not_confirmed"))
             raise Review("Ollama did not confirm that it read the whole prompt.")
         previous = reply.get("message", {}).get("content", "")

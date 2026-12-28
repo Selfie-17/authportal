@@ -8,7 +8,7 @@ import jsonschema
 
 from pipeline.code_reader import manual_pages, no_code, read_code
 from pipeline.ingest import KIT, digest, ingest, options
-from pipeline.llm import NUM_PREDICT, Review, estimate, fit
+from pipeline.llm import NUM_PREDICT, Review, choose, estimate
 from pipeline.ocr import Halt
 from pipeline.submission import addressed_to_grader, handwritten_code_pages, load
 from tests.fake_ollama import FakeOllama
@@ -153,17 +153,43 @@ class Reading(unittest.TestCase):
             self.assertEqual(fake.chats(), [])
 
     def test_context_grows_and_nothing_is_cut(self):
-        self.assertEqual(fit([dict(content="word " * 1000)])[1], 40960)
         with FakeOllama() as fake:
-            big = "\n".join(f"int value_{i} = {i};" for i in range(1800))
+            big = "\n".join(f"int value_{i} = {i};" for i in range(2400))
             self.run_stage(fake, self.submission(a__c=big.encode()))
             self.assertEqual(fake.chats()[0]["options"]["num_ctx"], 65536)
-            self.assertIn("int value_1799 = 1799;", fake.chats()[0]["messages"][1]["content"])
+            self.assertIn("int value_2399 = 2399;", fake.chats()[0]["messages"][1]["content"])
         with FakeOllama() as fake:
             huge = "\n".join(f"int value_{i} = {i};" for i in range(9000))
-            with self.assertRaisesRegex(Review, "does not fit. Nothing was cut"):
+            with self.assertRaisesRegex(Review, "does not fit in 65536. Nothing was cut"):
                 self.run_stage(fake, self.submission(a__c=huge.encode()))
-            self.assertEqual(fake.requests, [])
+            self.assertEqual(fake.chats(), [])  # only refused counts, no evaluation
+        self.assertEqual(self.log[-1]["result"], "does_not_fit")
+
+    def test_the_larger_context_is_used_only_when_it_is_needed(self):
+        messages = [dict(role="user", content="word " * 40000)]
+        for real, expected in ((40960 - NUM_PREDICT, 40960), (40960 - NUM_PREDICT + 1, 65536), (40960, 65536), (40961, 65536),
+                               (65536 - NUM_PREDICT, 65536), (65536 - NUM_PREDICT + 1, None), (65537, None)):
+            with self.subTest(real), FakeOllama(ratio=(real + .5) / estimate(messages[0]["content"])) as fake:
+                context, exact, _ = choose(fake.client, messages)
+                self.assertEqual((context, exact), (expected, None if real > 65536 else real))
+        with FakeOllama() as fake:  # plenty of room: no extra request to count
+            self.assertEqual(choose(fake.client, [dict(role="user", content="word " * 1000)])[:2], (40960, None))
+            self.assertEqual(len(fake.requests), 1)
+        with FakeOllama() as fake:  # a retry does not load the smaller context again
+            choose(fake.client, messages, 65536)
+            self.assertEqual({r["options"]["num_ctx"] for r in fake.requests}, {65536})
+
+    def test_a_retry_drops_the_old_answer_before_it_gives_up(self):
+        size = 48000  # leaves no room for the old answer
+        code = "\n".join(f"int value_{i} = {i};" for i in range(2500)).encode()
+        with FakeOllama() as fake:
+            self.run_stage(fake, self.submission(a__c=code))
+            ratio = (size + .5) / sum(estimate(m["content"]) for m in fake.chats()[0]["messages"])
+        with FakeOllama(ratio=ratio, script={"code": [lambda a: json.dumps(dict(a, units=[])) + " " * 200 + "x " * 25000]}) as fake:
+            self.run_stage(fake, self.submission(a__c=code))
+            first, second = fake.chats()
+            self.assertEqual([m["role"] for m in second["messages"]], ["system", "user", "user"])
+            self.assertEqual(first["messages"], second["messages"][:2])  # the submission is complete
 
     def test_busy_gpu_stops_the_batch(self):
         def busy(_):

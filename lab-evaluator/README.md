@@ -67,8 +67,8 @@ check_needed lists what to look at first. An empty cell does not mean that the r
 
 - Code is judged only from uploaded files. Handwritten code is never corrected, and the evaluator is told not to judge it.
 - Every record page from page 1 is used. A missing or failed page stops that student's evaluation.
-- Every Ollama request sets num_ctx (40960, or 65536 when needed) and reserves 8192 tokens for the answer. If the input does not fit, the student goes to review. Nothing is cut.
-- An answer that stops early, a prompt count far below the estimate, or a model that is not fully on the GPU counts as a failure.
+- Every Ollama request sets num_ctx and reserves 8192 tokens for the answer. The default is 40960. When the estimate is close to that limit, Ollama counts the tokens, and 65536 is used only if input + 8192 does not fit in 40960. If it does not fit in 65536, the student goes to review. Nothing is cut.
+- An answer that stops early, a prompt count that differs from the measured count or is far below the estimate, or a model that is not fully on the GPU counts as a failure.
 - Python calculates totals, averages, bands and every copy of the marks. It rejects citations of files, lines, cells or pages that do not exist. An answer that fails is retried twice with the errors.
 - The student report receives only student_view. File names, code positions, faculty terms and other students' ids are rejected.
 - The kit in reference/v2/ stays unchanged. --prompts-dir selects another version, and its results go to work/VERSION/.
