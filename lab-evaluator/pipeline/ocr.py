@@ -1,0 +1,131 @@
+"""Resumable OCR. No model imports or network activity in this module."""
+from pathlib import Path
+import json
+import re
+import subprocess
+import time
+from .ingest import digest, pdf_pages, read, save
+
+
+def render(pdf, page, edge):
+    proc = subprocess.run(["/usr/bin/pdftoppm", "-png", "-scale-to", str(edge),
+                           "-f", str(page), "-l", str(page), "-singlefile", "-"],
+                          input=pdf, capture_output=True, timeout=60, check=True)
+    if not proc.stdout.startswith(b"\x89PNG"):
+        raise ValueError("no image")
+    return proc.stdout
+
+
+def fingerprint(obj):
+    return digest(json.dumps(obj, sort_keys=True, allow_nan=False).encode())
+
+
+def reusable(path, key, count):
+    try:
+        doc = json.loads(read(path))
+        if doc["key"] == key and doc["page_count"] == count:
+            result = {}
+            for entry in doc["pages"]:
+                p = entry["page"]
+                if type(p) is not int or not 1 <= p <= count or p in result:
+                    return {}
+                if (entry["status"] == "ok" and entry["text"].strip()
+                        and entry["checksum"] == fingerprint({k:v for k,v in entry.items()
+                                                              if k != "checksum"})):
+                    result[p] = entry
+            return result
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        pass
+    return {}
+
+
+def transcript(doc):
+    sections, limits = [], ["Automatic OCR. Legibility is unverified."]
+    for row in doc["pages"]:
+        i = row["page"]
+        good = row["status"] == "ok"
+        if not good:
+            limits.append(f"Page {i}: {row['status']}. Review the original.")
+        sections.append(dict(section_id=f"R{i}", heading=None, pages=[i],
+                             text=row["text"] if good else "[illegible]",
+                             legibility="medium" if good else "low"))
+    return dict(schema_version="1.0", page_count=doc["page_count"],
+                sections=sections, limitations=limits)
+
+
+class Halt(RuntimeError):
+    """Resource guard. Never attempt additional pages once triggered."""
+
+
+def extract(pdf, out, engine, *, edge=1800, force=False, renderer=render, page_timeout=None):
+    if page_timeout is None:
+        return _extract(pdf, out, engine, edge, force, renderer, None)
+    from .page_worker import PageWorker
+    worker = PageWorker(engine)
+    try:
+        return _extract(pdf, out, worker, edge, force, renderer, page_timeout)
+    finally:
+        worker.close()
+
+
+def _extract(pdf, out, engine, edge, force, renderer, page_timeout):
+    if not 512 <= edge <= 4096:
+        raise ValueError("invalid image scale")
+    count = pdf_pages(pdf)
+    settings = dict(engine=engine.settings, renderer="pdftoppm-png-v1", edge=edge,
+                    poppler=digest(read(Path("/usr/bin/pdftoppm"))), format=1)
+    key = fingerprint([digest(pdf), settings])
+    cache = out / "ocr.json"
+    target = out / "transcription.json"
+    done = {} if force else reusable(cache, key, count)
+    missing = [i for i in range(1, count+1) if i not in done]
+    for i in missing:
+        done[i] = dict(page=i, status="pending", text="", seconds=None, peak_gpu_mib=None)
+    doc = dict(key=key, pdf_sha256=digest(pdf), settings=settings,
+               page_count=count, pages=[done[i] for i in range(1, count+1)])
+
+    def checkpoint():
+        peaks = [p["peak_gpu_mib"] for p in doc["pages"] if p["peak_gpu_mib"] is not None]
+        doc["peak_gpu_mib"] = max(peaks, default=None)
+        doc["status"] = "complete" if all(p["status"] == "ok" for p in doc["pages"]) else "needs_review"
+        save(cache, doc, False)
+
+    if missing:
+        target.unlink(missing_ok=True)
+    checkpoint()
+    for i in missing:
+        row = done[i]
+        start = time.perf_counter()
+        stop = None
+        engine.peak_gpu_mib = None
+        engine.metrics = {}
+        try:
+            deadline = time.monotonic() + page_timeout if page_timeout else None
+            image = renderer(pdf, i, edge)
+            text = engine.recognize_until(image, deadline) if deadline else engine.recognize(image)
+            if not isinstance(text, str):
+                raise ValueError("bad OCR response")
+            text.encode("utf-8")
+            visible = re.sub(r"!\[[^\]]*\]\([^)]*\)|<[^>]*>", "", text)
+            if visible.strip():
+                row.update(status="ok", text=text)
+            else:
+                row.update(status="empty")
+        except (TimeoutError, subprocess.TimeoutExpired):
+            row.update(status="needs_review", error_type="TimeoutError")
+        except Halt as exc:
+            stop = exc
+            row.update(status="failed")
+        except Exception:
+            # Avoid copying model diagnostics or student text into logs.
+            row.update(status="failed")
+        finally:
+            row.update(seconds=round(time.perf_counter() - start, 6),
+                       peak_gpu_mib=engine.peak_gpu_mib)
+            row["gpu_mib"] = engine.metrics
+            row["checksum"] = fingerprint(row)
+            checkpoint()
+        if stop:
+            raise stop
+    save(target, transcript(doc), False)
+    return doc, count - len(missing)

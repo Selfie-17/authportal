@@ -31,3 +31,10 @@ load-testing/bin/
 *.csv
 peak_threads.json
 test_run_metrics.prom
+
+# Private evaluator submissions, generated records and local Python artifacts
+/lab-evaluator/input/
+/lab-evaluator/work/
+/lab-evaluator/backup/
+/lab-evaluator/**/__pycache__/
+/lab-evaluator/.venv/

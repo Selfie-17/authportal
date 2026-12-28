@@ -1,0 +1,857 @@
+{
+  "schema_version": "1.0",
+  "status": "provisional",
+  "student": {
+    "id": "EXAMPLE-001",
+    "name": null,
+    "lab": "Machine Learning Lab",
+    "batch": null
+  },
+  "inputs_summary": {
+    "lab_profile": "data_science_python_lab",
+    "manual_provided": true,
+    "submission_type": "notebook",
+    "units_received": 14,
+    "report_pages": 4,
+    "report_low_legibility_sections": [],
+    "raw_code_provided": true,
+    "execution_verified": false
+  },
+  "marks_summary": {
+    "experiments": [
+      {
+        "experiment_id": "Exp 1",
+        "title": "Linear Regression",
+        "completion": "complete",
+        "total": 79,
+        "max_total": 100
+      },
+      {
+        "experiment_id": "Exp 2",
+        "title": "Logistic Regression",
+        "completion": "partial",
+        "total": 51,
+        "max_total": 100
+      },
+      {
+        "experiment_id": "Exp 3",
+        "title": "KNN",
+        "completion": "complete",
+        "total": 70,
+        "max_total": 100
+      },
+      {
+        "experiment_id": "Exp 4",
+        "title": "Decision Tree",
+        "completion": "partial",
+        "total": 36,
+        "max_total": 100
+      },
+      {
+        "experiment_id": "Exp 5",
+        "title": "SVM",
+        "completion": "not_found",
+        "total": 0,
+        "max_total": 100
+      }
+    ],
+    "average_total": 47.2
+  },
+  "faculty_view": {
+    "experiments": [
+      {
+        "experiment_id": "Exp 1",
+        "title": "Linear Regression",
+        "completion": "complete",
+        "mapping_confidence": "high",
+        "code_locations": [
+          {
+            "source": "notebook_cell",
+            "cell_index": 1
+          },
+          {
+            "source": "notebook_cell",
+            "cell_index": 2
+          },
+          {
+            "source": "notebook_cell",
+            "cell_index": 3
+          }
+        ],
+        "report_locations": [
+          {
+            "source": "report",
+            "page": 1,
+            "report_section_id": "R1"
+          }
+        ],
+        "requirements": [
+          {
+            "requirement": "Train a model and report MSE and R2",
+            "mandatory": true,
+            "status": "met",
+            "evidence_refs": [
+              "E1"
+            ]
+          }
+        ],
+        "implementation": {
+          "rating": "strong",
+          "note": "Standard sklearn workflow."
+        },
+        "results": {
+          "source": "saved_output",
+          "note": "MSE and R2 shown in saved output of cell 3."
+        },
+        "observations": {
+          "rating": "adequate",
+          "note": "States values; brief interpretation."
+        },
+        "understanding": {
+          "rating": "adequate",
+          "note": "Explains what R2 is; does not discuss residuals."
+        },
+        "feedback": "Model training and evaluation are present.",
+        "marks": {
+          "dimensions": [
+            {
+              "id": "D1",
+              "name": "Experiment completion and adherence to objectives",
+              "score": 18,
+              "max": 20,
+              "band": "excellent",
+              "confidence": "medium",
+              "rationale": "All required steps present.",
+              "evidence_refs": [
+                "E1"
+              ]
+            },
+            {
+              "id": "D2",
+              "name": "Implementation and logical correctness",
+              "score": 18,
+              "max": 20,
+              "band": "excellent",
+              "confidence": "medium",
+              "rationale": "Standard workflow, correct metrics.",
+              "evidence_refs": [
+                "E1"
+              ]
+            },
+            {
+              "id": "D3",
+              "name": "Results and observation quality",
+              "score": 14,
+              "max": 20,
+              "band": "good",
+              "confidence": "medium",
+              "rationale": "Values stated with brief interpretation.",
+              "evidence_refs": [
+                "E1"
+              ]
+            },
+            {
+              "id": "D4",
+              "name": "Conceptual understanding and code-report consistency",
+              "score": 13,
+              "max": 20,
+              "band": "good",
+              "confidence": "medium",
+              "rationale": "Explains R2 but not residuals.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D5",
+              "name": "Organization, documentation and demonstration readiness",
+              "score": 16,
+              "max": 20,
+              "band": "good",
+              "confidence": "medium",
+              "rationale": "Clear heading and cells.",
+              "evidence_refs": [
+                "E1"
+              ]
+            }
+          ],
+          "total": 79,
+          "max_total": 100
+        },
+        "course_outcomes": []
+      },
+      {
+        "experiment_id": "Exp 2",
+        "title": "Logistic Regression",
+        "completion": "partial",
+        "mapping_confidence": "high",
+        "code_locations": [
+          {
+            "source": "notebook_cell",
+            "cell_index": 4
+          },
+          {
+            "source": "notebook_cell",
+            "cell_index": 5
+          }
+        ],
+        "report_locations": [],
+        "requirements": [
+          {
+            "requirement": "Interpret the confusion matrix",
+            "mandatory": true,
+            "status": "not_met",
+            "evidence_refs": [
+              "E3"
+            ]
+          }
+        ],
+        "implementation": {
+          "rating": "adequate",
+          "note": "Model fitted correctly."
+        },
+        "results": {
+          "source": "saved_output",
+          "note": "Confusion matrix printed."
+        },
+        "observations": {
+          "rating": "absent",
+          "note": "No report section for this experiment."
+        },
+        "understanding": {
+          "rating": "cannot_determine",
+          "note": "No explanation given."
+        },
+        "feedback": "Model implemented, but result interpretation is missing.",
+        "marks": {
+          "dimensions": [
+            {
+              "id": "D1",
+              "name": "Experiment completion and adherence to objectives",
+              "score": 10,
+              "max": 20,
+              "band": "satisfactory",
+              "confidence": "medium",
+              "rationale": "Model done; required interpretation missing.",
+              "evidence_refs": [
+                "E3"
+              ]
+            },
+            {
+              "id": "D2",
+              "name": "Implementation and logical correctness",
+              "score": 15,
+              "max": 20,
+              "band": "good",
+              "confidence": "medium",
+              "rationale": "Model fitted correctly.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D3",
+              "name": "Results and observation quality",
+              "score": 6,
+              "max": 20,
+              "band": "weak",
+              "confidence": "medium",
+              "rationale": "Confusion matrix printed but not discussed.",
+              "evidence_refs": [
+                "E3"
+              ]
+            },
+            {
+              "id": "D4",
+              "name": "Conceptual understanding and code-report consistency",
+              "score": 7,
+              "max": 20,
+              "band": "weak",
+              "confidence": "medium",
+              "rationale": "No explanation given.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D5",
+              "name": "Organization, documentation and demonstration readiness",
+              "score": 13,
+              "max": 20,
+              "band": "good",
+              "confidence": "medium",
+              "rationale": "Readable cells.",
+              "evidence_refs": []
+            }
+          ],
+          "total": 51,
+          "max_total": 100
+        },
+        "course_outcomes": []
+      },
+      {
+        "experiment_id": "Exp 3",
+        "title": "KNN",
+        "completion": "complete",
+        "mapping_confidence": "high",
+        "code_locations": [
+          {
+            "source": "notebook_cell",
+            "cell_index": 6
+          },
+          {
+            "source": "notebook_cell",
+            "cell_index": 7
+          }
+        ],
+        "report_locations": [
+          {
+            "source": "report",
+            "page": 2,
+            "report_section_id": "R2"
+          }
+        ],
+        "requirements": [
+          {
+            "requirement": "Try at least three values of k",
+            "mandatory": true,
+            "status": "met",
+            "evidence_refs": [
+              "E4"
+            ]
+          }
+        ],
+        "implementation": {
+          "rating": "strong",
+          "note": "Loops over k = 1, 3, 5, 7."
+        },
+        "results": {
+          "source": "saved_output",
+          "note": "Accuracy per k shown."
+        },
+        "observations": {
+          "rating": "weak",
+          "note": "Report claims best k = 5; saved output shows k = 7 highest."
+        },
+        "understanding": {
+          "rating": "weak",
+          "note": "Choice of k not justified."
+        },
+        "feedback": "Implementation and evaluation are present; check the reported best k.",
+        "marks": {
+          "dimensions": [
+            {
+              "id": "D1",
+              "name": "Experiment completion and adherence to objectives",
+              "score": 18,
+              "max": 20,
+              "band": "excellent",
+              "confidence": "medium",
+              "rationale": "Three or more k values tried.",
+              "evidence_refs": [
+                "E4"
+              ]
+            },
+            {
+              "id": "D2",
+              "name": "Implementation and logical correctness",
+              "score": 17,
+              "max": 20,
+              "band": "excellent",
+              "confidence": "medium",
+              "rationale": "Correct loop over k.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D3",
+              "name": "Results and observation quality",
+              "score": 10,
+              "max": 20,
+              "band": "satisfactory",
+              "confidence": "medium",
+              "rationale": "Best k in report does not match output.",
+              "evidence_refs": [
+                "E4"
+              ]
+            },
+            {
+              "id": "D4",
+              "name": "Conceptual understanding and code-report consistency",
+              "score": 10,
+              "max": 20,
+              "band": "satisfactory",
+              "confidence": "medium",
+              "rationale": "Choice of k not justified.",
+              "evidence_refs": [
+                "E4"
+              ]
+            },
+            {
+              "id": "D5",
+              "name": "Organization, documentation and demonstration readiness",
+              "score": 15,
+              "max": 20,
+              "band": "good",
+              "confidence": "medium",
+              "rationale": "Clear layout.",
+              "evidence_refs": []
+            }
+          ],
+          "total": 70,
+          "max_total": 100
+        },
+        "course_outcomes": []
+      },
+      {
+        "experiment_id": "Exp 4",
+        "title": "Decision Tree",
+        "completion": "partial",
+        "mapping_confidence": "medium",
+        "mapping_note": "Cell 10 has no heading; grouped by variable flow from cell 9.",
+        "code_locations": [
+          {
+            "source": "notebook_cell",
+            "cell_index": 9
+          },
+          {
+            "source": "notebook_cell",
+            "cell_index": 10
+          }
+        ],
+        "report_locations": [],
+        "requirements": [
+          {
+            "requirement": "Preprocess data before training",
+            "mandatory": true,
+            "status": "partly_met",
+            "evidence_refs": [
+              "E2"
+            ]
+          }
+        ],
+        "implementation": {
+          "rating": "weak",
+          "note": "Scaler fitted on full data before split."
+        },
+        "results": {
+          "source": "none",
+          "note": "No saved output."
+        },
+        "observations": {
+          "rating": "absent",
+          "note": "Not discussed in report."
+        },
+        "understanding": {
+          "rating": "cannot_determine",
+          "note": "No explanation given."
+        },
+        "feedback": "Review the data preprocessing step.",
+        "marks": {
+          "dimensions": [
+            {
+              "id": "D1",
+              "name": "Experiment completion and adherence to objectives",
+              "score": 10,
+              "max": 20,
+              "band": "satisfactory",
+              "confidence": "medium",
+              "rationale": "Preprocessing only partly correct.",
+              "evidence_refs": [
+                "E2"
+              ]
+            },
+            {
+              "id": "D2",
+              "name": "Implementation and logical correctness",
+              "score": 9,
+              "max": 20,
+              "band": "satisfactory",
+              "confidence": "medium",
+              "rationale": "Scaler fitted before split (data leakage).",
+              "evidence_refs": [
+                "E2"
+              ]
+            },
+            {
+              "id": "D3",
+              "name": "Results and observation quality",
+              "score": 3,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "medium",
+              "rationale": "No saved output.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D4",
+              "name": "Conceptual understanding and code-report consistency",
+              "score": 4,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "medium",
+              "rationale": "Not discussed in report.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D5",
+              "name": "Organization, documentation and demonstration readiness",
+              "score": 10,
+              "max": 20,
+              "band": "satisfactory",
+              "confidence": "medium",
+              "rationale": "Cell 10 has no heading.",
+              "evidence_refs": []
+            }
+          ],
+          "total": 36,
+          "max_total": 100
+        },
+        "course_outcomes": []
+      },
+      {
+        "experiment_id": "Exp 5",
+        "title": "SVM",
+        "completion": "not_found",
+        "mapping_confidence": "high",
+        "code_locations": [],
+        "report_locations": [],
+        "requirements": [
+          {
+            "requirement": "Train an SVM and compare with KNN",
+            "mandatory": true,
+            "status": "not_met",
+            "evidence_refs": []
+          }
+        ],
+        "implementation": {
+          "rating": "absent",
+          "note": "No SVM code found."
+        },
+        "results": {
+          "source": "none",
+          "note": ""
+        },
+        "observations": {
+          "rating": "absent",
+          "note": ""
+        },
+        "understanding": {
+          "rating": "absent",
+          "note": ""
+        },
+        "feedback": "No corresponding implementation identified.",
+        "marks": {
+          "dimensions": [
+            {
+              "id": "D1",
+              "name": "Experiment completion and adherence to objectives",
+              "score": 0,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "high",
+              "rationale": "No work found for this experiment.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D2",
+              "name": "Implementation and logical correctness",
+              "score": 0,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "high",
+              "rationale": "No work found for this experiment.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D3",
+              "name": "Results and observation quality",
+              "score": 0,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "high",
+              "rationale": "No work found for this experiment.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D4",
+              "name": "Conceptual understanding and code-report consistency",
+              "score": 0,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "high",
+              "rationale": "No work found for this experiment.",
+              "evidence_refs": []
+            },
+            {
+              "id": "D5",
+              "name": "Organization, documentation and demonstration readiness",
+              "score": 0,
+              "max": 20,
+              "band": "very_weak",
+              "confidence": "high",
+              "rationale": "No work found for this experiment.",
+              "evidence_refs": []
+            }
+          ],
+          "total": 0,
+          "max_total": 100
+        },
+        "course_outcomes": []
+      }
+    ],
+    "unmapped": [
+      {
+        "location": {
+          "source": "notebook_cell",
+          "cell_index": 13
+        },
+        "description": "Empty code cell."
+      }
+    ],
+    "evidence": [
+      {
+        "id": "E1",
+        "location": {
+          "source": "notebook_cell",
+          "cell_index": 3
+        },
+        "finding": "Prints MSE and R2 for the test set.",
+        "basis": "verified",
+        "experiment_id": "Exp 1",
+        "dimensions": [
+          "D1",
+          "D3",
+          "D5"
+        ]
+      },
+      {
+        "id": "E2",
+        "location": {
+          "source": "notebook_cell",
+          "cell_index": 9,
+          "line_start": 2,
+          "line_end": 4
+        },
+        "finding": "StandardScaler is fitted on X before train_test_split, so test data leaks into scaling.",
+        "basis": "verified",
+        "experiment_id": "Exp 4",
+        "dimensions": [
+          "D2"
+        ]
+      },
+      {
+        "id": "E3",
+        "location": {
+          "source": "manual",
+          "section": "Experiment 2: Expected observations"
+        },
+        "finding": "Manual requires interpretation of the confusion matrix; report has no Logistic Regression section.",
+        "basis": "verified",
+        "experiment_id": "Exp 2",
+        "dimensions": [
+          "D1",
+          "D3"
+        ]
+      },
+      {
+        "id": "E4",
+        "location": {
+          "source": "report",
+          "page": 2,
+          "report_section_id": "R2"
+        },
+        "finding": "Report says k = 5 gave the best accuracy.",
+        "basis": "verified",
+        "experiment_id": "Exp 3",
+        "dimensions": [
+          "D3",
+          "D4"
+        ]
+      }
+    ],
+    "inconsistencies": [
+      {
+        "id": "I1",
+        "type": "output_vs_report",
+        "description": "Report says k = 5 is best, but saved output of cell 7 shows k = 7 with the highest accuracy.",
+        "locations": [
+          {
+            "source": "report",
+            "page": 2,
+            "report_section_id": "R2"
+          },
+          {
+            "source": "notebook_cell",
+            "cell_index": 7
+          }
+        ],
+        "severity": "moderate",
+        "experiment_id": "Exp 3"
+      }
+    ],
+    "recurring_issues": [
+      "Results are stated but not interpreted."
+    ],
+    "overall_strengths": [
+      "Clear notebook structure with a heading per experiment."
+    ],
+    "viva_questions": [
+      {
+        "question": "Why should the scaler be fitted only on the training data in your Decision Tree experiment?",
+        "checks": "Understanding of data leakage.",
+        "experiment_id": "Exp 4",
+        "related_refs": [
+          "E2"
+        ]
+      },
+      {
+        "question": "Your KNN output shows k = 7 with the highest accuracy, but the report says k = 5. Which did you choose, and why?",
+        "checks": "Whether the student read their own results.",
+        "experiment_id": "Exp 3",
+        "related_refs": [
+          "I1"
+        ]
+      },
+      {
+        "question": "What does each cell of your Logistic Regression confusion matrix tell you?",
+        "checks": "Interpretation of classification results.",
+        "experiment_id": "Exp 2",
+        "related_refs": [
+          "E3"
+        ]
+      }
+    ],
+    "limitations": [
+      "Code was not executed; results rely on saved notebook outputs.",
+      "Authorship and independent understanding cannot be established from files alone."
+    ],
+    "attention_flags": [
+      "SVM experiment not found."
+    ],
+    "concepts_understood": [
+      {
+        "concept": "Regression metrics (MSE, R2)",
+        "evidence_refs": [
+          "E1"
+        ]
+      }
+    ],
+    "concepts_needing_practice": [
+      {
+        "concept": "Train/test separation and data leakage",
+        "evidence_refs": [
+          "E2"
+        ]
+      },
+      {
+        "concept": "Interpreting classification results",
+        "evidence_refs": [
+          "E3",
+          "E4"
+        ]
+      }
+    ]
+  },
+  "student_view": {
+    "provisional_marks": {
+      "notice": "These marks are provisional. Your faculty will confirm your final marks after reviewing your work and your viva.",
+      "dimension_labels": {
+        "D1": "Finishing the experiment",
+        "D2": "Correct implementation",
+        "D3": "Results and observations",
+        "D4": "Understanding the concepts",
+        "D5": "Organisation and presentation"
+      },
+      "experiments": [
+        {
+          "title": "Linear Regression",
+          "scores": {
+            "D1": 18,
+            "D2": 18,
+            "D3": 14,
+            "D4": 13,
+            "D5": 16
+          },
+          "total": 79,
+          "max_total": 100,
+          "comment": "Complete and correct; explain your results more."
+        },
+        {
+          "title": "Logistic Regression",
+          "scores": {
+            "D1": 10,
+            "D2": 15,
+            "D3": 6,
+            "D4": 7,
+            "D5": 13
+          },
+          "total": 51,
+          "max_total": 100,
+          "comment": "Model works; add an explanation of the confusion matrix."
+        },
+        {
+          "title": "KNN",
+          "scores": {
+            "D1": 18,
+            "D2": 17,
+            "D3": 10,
+            "D4": 10,
+            "D5": 15
+          },
+          "total": 70,
+          "max_total": 100,
+          "comment": "Good work; re-check which k was best and say why."
+        },
+        {
+          "title": "Decision Tree",
+          "scores": {
+            "D1": 10,
+            "D2": 9,
+            "D3": 3,
+            "D4": 4,
+            "D5": 10
+          },
+          "total": 36,
+          "max_total": 100,
+          "comment": "Fix the preprocessing order and add results."
+        },
+        {
+          "title": "SVM",
+          "scores": {
+            "D1": 0,
+            "D2": 0,
+            "D3": 0,
+            "D4": 0,
+            "D5": 0
+          },
+          "total": 0,
+          "max_total": 100,
+          "comment": "Not attempted yet."
+        }
+      ]
+    },
+    "overall_summary": "You completed most of the experiments. Your notebook is easy to follow. The main gaps are the missing SVM experiment and explaining what your results mean.",
+    "did_well": [
+      "Linear Regression and KNN are complete and well organised.",
+      "You tested several values of k in KNN."
+    ],
+    "improve": [
+      "Explain what your results show, not only the numbers.",
+      "Fit preprocessing steps on training data only."
+    ],
+    "next_steps": [
+      "Complete the SVM experiment and compare it with KNN.",
+      "Add an observation section for Logistic Regression.",
+      "Re-check which k gave the best KNN accuracy."
+    ],
+    "concepts_to_revise": [
+      {
+        "concept": "Data leakage and train/test split",
+        "why": "Your Decision Tree scales data before splitting."
+      },
+      {
+        "concept": "Confusion matrix",
+        "why": "You will need to interpret it for Logistic Regression."
+      }
+    ],
+    "experiments_to_finish": [
+      "Logistic Regression",
+      "Decision Tree",
+      "SVM"
+    ]
+  }
+}

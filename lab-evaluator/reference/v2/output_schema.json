@@ -1,0 +1,1000 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/output_schema/v1",
+  "title": "First-level lab evaluation (provisional)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "student",
+    "inputs_summary",
+    "marks_summary",
+    "faculty_view",
+    "student_view"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "status": {
+      "const": "provisional",
+      "description": "AI marks are always provisional; faculty assigns final marks."
+    },
+    "student": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lab": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "batch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "inputs_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lab_profile",
+        "manual_provided",
+        "submission_type",
+        "units_received",
+        "report_pages",
+        "report_low_legibility_sections",
+        "raw_code_provided",
+        "execution_verified"
+      ],
+      "properties": {
+        "manual_provided": {
+          "const": true,
+          "description": "The manual is mandatory."
+        },
+        "submission_type": {
+          "enum": [
+            "source_files",
+            "notebook",
+            "mixed"
+          ]
+        },
+        "units_received": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of files or notebook cells received."
+        },
+        "execution_verified": {
+          "type": "boolean",
+          "description": "False in v1: no code is executed by the system."
+        },
+        "report_pages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "report_low_legibility_sections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Report section ids with low legibility."
+        },
+        "raw_code_provided": {
+          "type": "boolean"
+        },
+        "lab_profile": {
+          "enum": [
+            "data_structures_lab",
+            "oop_java_lab",
+            "data_science_python_lab",
+            "web_technologies_lab",
+            "ann_lab",
+            "ads_python_lab",
+            "dbms_lab",
+            "python_for_data_science_lab"
+          ],
+          "description": "dbms_lab and python_for_data_science_lab are reserved until their syllabi arrive."
+        }
+      }
+    },
+    "marks_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "experiments",
+        "average_total"
+      ],
+      "description": "Per-experiment totals, repeated from faculty_view.experiments[].marks.",
+      "properties": {
+        "experiments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "experiment_id",
+              "title",
+              "completion",
+              "total",
+              "max_total"
+            ],
+            "properties": {
+              "experiment_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "completion": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "not_found",
+                  "cannot_determine"
+                ]
+              },
+              "total": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "max_total": {
+                "const": 100
+              }
+            }
+          }
+        },
+        "average_total": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Simple average of experiment totals; reference only."
+        }
+      }
+    },
+    "faculty_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "experiments",
+        "unmapped",
+        "evidence",
+        "inconsistencies",
+        "recurring_issues",
+        "overall_strengths",
+        "viva_questions",
+        "limitations",
+        "attention_flags",
+        "concepts_understood",
+        "concepts_needing_practice"
+      ],
+      "properties": {
+        "experiments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/experiment"
+          }
+        },
+        "unmapped": {
+          "type": "array",
+          "description": "Code or report content that does not belong to any manual experiment.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "location",
+              "description"
+            ],
+            "properties": {
+              "location": {
+                "$ref": "#/$defs/location"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "inconsistencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inconsistency"
+          }
+        },
+        "recurring_issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Mistakes seen across several experiments."
+        },
+        "overall_strengths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "viva_questions": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "question",
+              "checks",
+              "experiment_id",
+              "related_refs"
+            ],
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "checks": {
+                "type": "string",
+                "description": "What understanding this question verifies."
+              },
+              "experiment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "related_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Evidence or inconsistency ids that prompted the question."
+              }
+            }
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attention_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Things faculty should check first. Observable facts only; no plagiarism verdicts."
+        },
+        "concepts_understood": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "concept",
+              "evidence_refs"
+            ],
+            "properties": {
+              "concept": {
+                "type": "string"
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "Level 2: concepts the student shows good evidence of understanding, across experiments."
+        },
+        "concepts_needing_practice": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "concept",
+              "evidence_refs"
+            ],
+            "properties": {
+              "concept": {
+                "type": "string"
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "description": "Level 2: concepts needing further practice, across experiments."
+        }
+      }
+    },
+    "student_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provisional_marks",
+        "overall_summary",
+        "did_well",
+        "improve",
+        "next_steps",
+        "concepts_to_revise",
+        "experiments_to_finish"
+      ],
+      "description": "Emailed to the student. Plain English. No file paths, line numbers, cell indices or static-analysis terms.",
+      "properties": {
+        "provisional_marks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "notice",
+            "dimension_labels",
+            "experiments"
+          ],
+          "properties": {
+            "notice": {
+              "type": "string",
+              "description": "States the marks are provisional and faculty confirms final marks after review and viva."
+            },
+            "dimension_labels": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "D1",
+                "D2",
+                "D3",
+                "D4",
+                "D5"
+              ],
+              "properties": {
+                "D1": {
+                  "type": "string"
+                },
+                "D2": {
+                  "type": "string"
+                },
+                "D3": {
+                  "type": "string"
+                },
+                "D4": {
+                  "type": "string"
+                },
+                "D5": {
+                  "type": "string"
+                }
+              },
+              "description": "Plain labels, e.g. D1: 'Finishing the experiment'."
+            },
+            "experiments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "title",
+                  "scores",
+                  "total",
+                  "max_total",
+                  "comment"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "scores": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "D1",
+                      "D2",
+                      "D3",
+                      "D4",
+                      "D5"
+                    ],
+                    "properties": {
+                      "D1": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 20
+                      },
+                      "D2": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 20
+                      },
+                      "D3": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 20
+                      },
+                      "D4": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 20
+                      },
+                      "D5": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 20
+                      }
+                    }
+                  },
+                  "total": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "max_total": {
+                    "const": 100
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 250
+                  }
+                }
+              }
+            }
+          }
+        },
+        "overall_summary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "did_well": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string"
+          }
+        },
+        "improve": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string"
+          }
+        },
+        "next_steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string"
+          }
+        },
+        "concepts_to_revise": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "concept",
+              "why"
+            ],
+            "properties": {
+              "concept": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "experiments_to_finish": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "code_file",
+            "notebook_cell",
+            "report",
+            "manual",
+            "code_analysis"
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "cell_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "line_start": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Code lines only."
+        },
+        "line_end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Code lines only."
+        },
+        "section": {
+          "type": "string",
+          "description": "Manual or report section heading."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Report page number."
+        },
+        "report_section_id": {
+          "type": "string",
+          "description": "Section id from the report transcription, e.g. R3."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "code_file"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "file"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "notebook_cell"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "cell_index"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "report"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "page"
+            ]
+          }
+        }
+      ]
+    },
+    "dimension_score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "score",
+        "max",
+        "band",
+        "confidence",
+        "rationale",
+        "evidence_refs"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "D1",
+            "D2",
+            "D3",
+            "D4",
+            "D5"
+          ]
+        },
+        "name": {
+          "enum": [
+            "Experiment completion and adherence to objectives",
+            "Implementation and logical correctness",
+            "Results and observation quality",
+            "Conceptual understanding and code-report consistency",
+            "Organization, documentation and demonstration readiness"
+          ]
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "max": {
+          "const": 20
+        },
+        "band": {
+          "enum": [
+            "excellent",
+            "good",
+            "satisfactory",
+            "weak",
+            "very_weak"
+          ]
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "experiment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "experiment_id",
+        "title",
+        "completion",
+        "marks",
+        "course_outcomes",
+        "mapping_confidence",
+        "code_locations",
+        "report_locations",
+        "requirements",
+        "implementation",
+        "results",
+        "observations",
+        "understanding",
+        "feedback"
+      ],
+      "properties": {
+        "experiment_id": {
+          "type": "string",
+          "description": "As numbered in the manual, e.g. 'Exp 3'."
+        },
+        "title": {
+          "type": "string"
+        },
+        "completion": {
+          "enum": [
+            "complete",
+            "partial",
+            "not_found",
+            "cannot_determine"
+          ]
+        },
+        "mapping_confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "mapping_note": {
+          "type": "string",
+          "description": "Why cells/files were grouped this way, if not obvious."
+        },
+        "code_locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/location"
+          }
+        },
+        "report_locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/location"
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requirement",
+              "mandatory",
+              "status",
+              "evidence_refs"
+            ],
+            "properties": {
+              "requirement": {
+                "type": "string",
+                "description": "Quoted or closely paraphrased from the manual."
+              },
+              "mandatory": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Null if the manual does not say."
+              },
+              "status": {
+                "enum": [
+                  "met",
+                  "partly_met",
+                  "not_met",
+                  "cannot_determine"
+                ]
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "from": {
+                "enum": [
+                  "manual",
+                  "record_guide"
+                ],
+                "description": "Where the requirement comes from."
+              }
+            }
+          }
+        },
+        "implementation": {
+          "$ref": "#/$defs/assessment_note"
+        },
+        "results": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "note"
+          ],
+          "properties": {
+            "source": {
+              "enum": [
+                "saved_output",
+                "reported_only",
+                "verified_execution",
+                "none"
+              ],
+              "description": "Where the shown results come from."
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        "observations": {
+          "$ref": "#/$defs/assessment_note"
+        },
+        "understanding": {
+          "$ref": "#/$defs/assessment_note"
+        },
+        "feedback": {
+          "type": "string",
+          "description": "One or two sentences for faculty, as in the experiment table."
+        },
+        "marks": {
+          "$ref": "#/$defs/experiment_marks"
+        },
+        "course_outcomes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "CO ids this experiment provides evidence for, from the course context; empty if none listed."
+        }
+      }
+    },
+    "assessment_note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rating",
+        "note"
+      ],
+      "properties": {
+        "rating": {
+          "enum": [
+            "strong",
+            "adequate",
+            "weak",
+            "absent",
+            "cannot_determine"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "location",
+        "finding",
+        "basis",
+        "experiment_id",
+        "dimensions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^E[0-9]+$"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "finding": {
+          "type": "string"
+        },
+        "basis": {
+          "enum": [
+            "verified",
+            "inferred"
+          ],
+          "description": "Verified = directly visible in the inputs."
+        },
+        "inferred_from": {
+          "type": "string",
+          "description": "Required in practice when basis is 'inferred'."
+        },
+        "experiment_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5"
+            ]
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "basis": {
+            "const": "inferred"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "inferred_from"
+        ]
+      }
+    },
+    "inconsistency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "description",
+        "locations",
+        "severity"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^I[0-9]+$"
+        },
+        "type": {
+          "enum": [
+            "report_vs_code",
+            "output_vs_code",
+            "output_vs_report",
+            "manual_vs_submission",
+            "suspicious_content",
+            "other"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "locations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/location"
+          }
+        },
+        "severity": {
+          "enum": [
+            "minor",
+            "moderate",
+            "major"
+          ]
+        },
+        "experiment_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "experiment_marks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dimensions",
+        "total",
+        "max_total"
+      ],
+      "properties": {
+        "dimensions": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/dimension_score"
+          }
+        },
+        "total": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Sum of the five dimension scores."
+        },
+        "max_total": {
+          "const": 100
+        }
+      }
+    }
+  }
+}

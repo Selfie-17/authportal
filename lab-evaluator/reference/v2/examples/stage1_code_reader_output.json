@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "lab_profile": "data_science_python_lab",
+  "submission_type": "notebook",
+  "units": [
+    {
+      "unit_id": "cell 6",
+      "kind": "code_cell",
+      "execution_count": 7,
+      "description": "Fits KNeighborsClassifier for k in 1,3,5,7 and prints test accuracy for each.",
+      "defines": [],
+      "imports": [
+        "sklearn.neighbors.KNeighborsClassifier"
+      ],
+      "uses_from_earlier": [
+        "X_train",
+        "X_test",
+        "y_train",
+        "y_test"
+      ],
+      "saved_output": {
+        "present": true,
+        "summary": "k=1 0.86, k=3 0.89, k=5 0.90, k=7 0.92",
+        "is_error": false
+      },
+      "notes": ""
+    },
+    {
+      "unit_id": "cell 9",
+      "kind": "code_cell",
+      "execution_count": null,
+      "description": "Scales features with StandardScaler, then splits into train and test sets.",
+      "defines": [],
+      "imports": [
+        "sklearn.preprocessing.StandardScaler"
+      ],
+      "uses_from_earlier": [
+        "X",
+        "y"
+      ],
+      "saved_output": {
+        "present": false,
+        "summary": ""
+      },
+      "notes": "Not executed."
+    }
+  ],
+  "groups": [
+    {
+      "group_id": "G3",
+      "unit_ids": [
+        "cell 6",
+        "cell 7"
+      ],
+      "suggested_experiment_id": "Exp 3",
+      "confidence": "high",
+      "reason": "Markdown heading 'KNN' above cell 6.",
+      "methods": [
+        "KNeighborsClassifier, k in [1,3,5,7]"
+      ]
+    },
+    {
+      "group_id": "G4",
+      "unit_ids": [
+        "cell 9",
+        "cell 10"
+      ],
+      "suggested_experiment_id": "Exp 4",
+      "confidence": "medium",
+      "reason": "DecisionTreeClassifier in cell 10 uses data from cell 9; no heading.",
+      "methods": [
+        "StandardScaler",
+        "train_test_split(test_size=0.2)",
+        "DecisionTreeClassifier()"
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "issue_id": "C1",
+      "category": "logic",
+      "location": {
+        "file_or_cell": "cell 9",
+        "line_start": 2,
+        "line_end": 4
+      },
+      "description": "StandardScaler is fitted on the full X before train_test_split, so test data influences scaling.",
+      "severity": "moderate",
+      "basis": "verified",
+      "group_id": "G4"
+    }
+  ],
+  "limitations": [
+    "Code not executed; outputs are as saved by the student."
+  ]
+}
