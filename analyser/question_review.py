@@ -10,8 +10,27 @@ from review_cache import cached
 log = logging.getLogger("evaluation")
 QUESTION = re.compile(r"(?im)^\s*(?:[\d.]+\s*)?(?:questions? (?:to be covered|for (?:the )?lab)|questions|exercises|programs to be implemented)\s*:?\s*$")
 NUMBER = re.compile(r"(?m)^\s*(\d{1,3})[.)]\s+(?=\S)")
-CODE = re.compile(r"""(?im)^[ \t]*(?:'{3}|"{3})?\s*\#\s*(?:(?:q(?:uestion)?|program)\s*(?:no)?[.: -]*)?(\d{1,3})(?=\D|$)""")
-RECORD = re.compile(r"(?im)^[ \t*#_-]*(?:q(?:uestion)?|program)\s*(?:no|number)?[.,: #_()\-]*(?:[a-z][.:])?(\d{1,3})\b")
+CODE = re.compile(
+    r"""(?im)^[ \t]*(?:'{3}|"{3})?[ \t]*(?:#[ \t]*)?"""
+    r"""(?:"""
+    r"""(?P<kw>q(?:uestion)?|problem|program|ex(?:ercise)?)[ \t]*(?:no\.?|number)?[.: #_\-]*(?P<kn>\d{1,3})"""
+    r"""|(?P<bare>\d{1,3})[.):\-](?=[ \t]*\S|[ \t]*$)"""
+    r""")(?=\D|$)"""
+)
+# Require '#' or triple-quote opener for bare numbers so lines like "1. foo" inside strings don't misfire.
+CODE_COMMENT_BARE = re.compile(
+    r"""(?im)^[ \t]*(?:'{3}|"{3})?[ \t]*#[ \t]*(\d{1,3})[.):\-](?=[ \t]*\S|[ \t]*$)(?=\D|$)"""
+)
+CODE_KEYWORD = re.compile(
+    r"""(?im)^[ \t]*(?:'{3}|"{3})?[ \t]*(?:#[ \t]*)?(?:q(?:uestion)?|problem|program|ex(?:ercise)?)[ \t]*(?:no\.?|number)?[.: #_\-]*(\d{1,3})(?=\D|$)"""
+)
+CODE_TRIPLE_KW = re.compile(
+    r"""(?im)^[ \t]*(?:'{3}|"{3})[ \t]*(?:q(?:uestion)?|problem|program|ex(?:ercise)?)[ \t]*(?:no\.?|number)?[.: #_\-]*(\d{1,3})(?=\D|$)"""
+)
+FILENAME_Q = re.compile(
+    r"(?i)(?:^|[-_/])(?:q(?:uestion)?|problem|program|ex(?:ercise)?)[ _-]*(\d{1,3})\.py$|(?:^|/)(\d{1,2})[_-][A-Za-z].*\.py$"
+)
+RECORD = re.compile(r"(?im)^[ \t*#_-]*(?:q(?:uestion)?|problem|program|ex(?:ercise)?)\s*(?:no\.?|number)?[.,: #_()\-]*(?:[a-z][.:])?(\d{1,3})\b")
 
 
 def parse_manual(text):
@@ -86,51 +105,194 @@ def issues(tree):
             yield node.lineno, "Dynamic code requires manual inspection."
 
 
-def split_python(paths, count):
-    """Locate numbered blocks and classify statement activity using the full AST."""
+def _match_code_header(line):
+    """Match a question header line and return (number, format_label) or None.
+
+    Accepts '# Q1', '# Question 1', '# Problem 1', '# QUESTION 1', '# Exercise 1',
+    '# Program No. 1', triple-quoted variants, and '# 1.' / '# 1)' / '# 1:'.
+    Rejects bare uncommented numbers (unless preceded by a keyword inside quotes)
+    and notebook provenance markers.
+    """
+    stripped = line.strip()
+    if not stripped or stripped.startswith("# [notebook cell "):
+        return None
+    m = CODE_KEYWORD.match(line)
+    if m:
+        # Require comment '#' or triple-quote opener so assignments like 'q1 = 5' never match.
+        if stripped.startswith(("#", "'''", '"""')):
+            return int(m[1]), "keyword_header"
+    m = CODE_TRIPLE_KW.match(line)
+    if m:
+        return int(m[1]), "quoted_keyword_header"
+    m = CODE_COMMENT_BARE.match(line)
+    if m:
+        return int(m[1]), "numbered_comment"
+    # Also accept '# 1' with space/EOL when it is purely a short comment label.
+    m = re.match(r"""^[ \t]*(?:'{3}|"{3})?[ \t]*#[ \t]*(\d{1,3})[ \t]*$""", line)
+    if m:
+        return int(m[1]), "bare_hash_number"
+    return None
+
+
+def _classify_block(lines, start, end, full_invalid, executable, inactive, warnings):
+    """Classify one block independently when full-file parsing fails."""
+    if not full_invalid:
+        if any(start <= ln <= end for ln in executable):
+            state = "active"
+        elif any(first <= start and last >= end for first, last in inactive):
+            state = "string_literal"
+        elif all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines[start - 1:end]):
+            state = "comments_only"
+        else:
+            state = "uncertain"
+        checks = [f"L{j}: {msg}" for j, msg in warnings if start <= j <= end]
+        return state, checks
+
+    # Full-file SyntaxError: isolate whether THIS specific block is valid or broken.
+    block_text = "\n".join(lines[start - 1:end])
+    import textwrap
+    dedented = textwrap.dedent(block_text)
+    if all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines[start - 1:end]):
+        return "comments_only", []
+    try:
+        btree = ast.parse(dedented)
+    except SyntaxError as exc:
+        offset = start - 1 + (exc.lineno or 1)
+        return "syntax_error", [f"L{offset}: Syntax or indentation error prevents parsing this block."]
+    b_inactive = {
+        (node.lineno, node.end_lineno) for node in ast.walk(btree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+    b_exec = {
+        node.lineno for node in ast.walk(btree)
+        if isinstance(node, ast.stmt) and (node.lineno, node.end_lineno) not in b_inactive
+    }
+    if b_exec:
+        state = "active"
+    elif b_inactive:
+        state = "string_literal"
+    else:
+        state = "comments_only"
+    checks = [f"L{start - 1 + j}: {msg}" for j, msg in issues(btree)]
+    return state, checks
+
+
+def split_python_detailed(paths, count, *, display_names=None):
+    """Locate numbered blocks with per-block AST isolation and mapping diagnostics.
+
+    Never invents mappings or silently overwrites duplicate question headers.
+    Returns a dict with blocks, mapped, unmapped, duplicates, out_of_range,
+    syntax_error_blocks, detected_count, header_formats, and confidence.
+    """
     blocks = {}
-    for path in paths:
+    duplicates = set()
+    out_of_range = set()
+    header_formats = set()
+    detected_count = 0
+    display_names = display_names or [p.name for p in paths]
+
+    for path, display in zip(paths, display_names):
         src = path.read_text(encoding="utf-8-sig")
         lines = src.splitlines()
-        starts = [(i, int(m[1])) for i, line in enumerate(lines, 1) if (m := CODE.match(line))]
+        starts = []
+        for i, line in enumerate(lines, 1):
+            found = _match_code_header(line)
+            if found:
+                num, fmt = found
+                starts.append((i, num))
+                header_formats.add(fmt)
+                detected_count += 1
         if not starts:
-            m = re.search(r"(?i)(?:^|[-_])(?:q(?:uestion)?|program)[ _-]*(\d+)\.py$", path.name)
-            if not m:
-                return None
-            starts = [(1, int(m[1]))]
+            m = FILENAME_Q.search(display)
+            if m:
+                num = int(m[1] or m[2])
+                starts = [(1, num)]
+                header_formats.add("filename_number")
+                detected_count += 1
+            else:
+                continue
+
         try:
             tree = ast.parse(src)
-            inactive = [(node.lineno, node.end_lineno) for node in ast.walk(tree)
-                        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-                        and isinstance(node.value.value, str)]
-            inactive = set(inactive)
-            executable = {node.lineno for node in ast.walk(tree) if isinstance(node, ast.stmt)
-                          and (node.lineno, node.end_lineno) not in inactive}
+            inactive = {
+                (node.lineno, node.end_lineno) for node in ast.walk(tree)
+                if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            }
+            executable = {
+                node.lineno for node in ast.walk(tree)
+                if isinstance(node, ast.stmt) and (node.lineno, node.end_lineno) not in inactive
+            }
             warnings = list(issues(tree))
-            invalid = False
+            full_invalid = False
         except SyntaxError as exc:
+            inactive, executable = set(), set()
             warnings = [(exc.lineno or 1, "Syntax or indentation error prevents parsing this file.")]
-            invalid = True
+            full_invalid = True
+
         for i, (start, n) in enumerate(starts):
-            if n in blocks or not 1 <= n <= count:
-                return None
-            end = starts[i+1][0]-1 if i+1 < len(starts) else len(lines)
-            while end > start and not lines[end-1].strip():
+            if not 1 <= n <= count:
+                out_of_range.add(n)
+                continue
+            if n in blocks:
+                duplicates.add(n)
+                # Remove the earlier block so an ambiguous duplicate is never auto-graded.
+                blocks.pop(n, None)
+                continue
+            if n in duplicates:
+                continue
+            end = starts[i + 1][0] - 1 if i + 1 < len(starts) else len(lines)
+            while end > start and not lines[end - 1].strip():
                 end -= 1
-            if invalid:
-                state = "syntax_error"
-            elif any(start <= line <= end for line in executable):
-                state = "active"
-            elif any(first <= start and last >= end for first, last in inactive):
-                state = "string_literal"
-            elif all(not line.strip() or line.lstrip().startswith("#") for line in lines[start-1:end]):
-                state = "comments_only"
-            else:
-                state = "uncertain"
-            blocks[n] = dict(file=path.name, start=start, end=end, state=state,
-                             lines={str(j): lines[j-1] for j in range(start, end+1) if lines[j-1].strip()},
-                             checks=[f"L{j}: {msg}" for j,msg in warnings if start <= j <= end])
-    return blocks
+            state, checks = _classify_block(
+                lines, start, end, full_invalid, executable, inactive, warnings
+            )
+            blocks[n] = dict(
+                file=display,
+                start=start,
+                end=end,
+                state=state,
+                lines={str(j): lines[j - 1] for j in range(start, end + 1) if lines[j - 1].strip()},
+                checks=checks,
+            )
+
+    mapped = sorted(blocks)
+    unmapped = sorted(set(range(1, count + 1)) - set(mapped))
+    syntax_errs = sorted(n for n, b in blocks.items() if b["state"] == "syntax_error")
+    if not mapped:
+        confidence = "low"
+    elif not unmapped and not duplicates and not out_of_range and not syntax_errs:
+        confidence = "high"
+    elif duplicates or len(mapped) < max(1, count // 2):
+        confidence = "low"
+    else:
+        confidence = "medium"
+
+    return dict(
+        blocks=blocks,
+        mapped=mapped,
+        unmapped=unmapped,
+        duplicates=sorted(duplicates),
+        out_of_range=sorted(out_of_range),
+        syntax_error_blocks=syntax_errs,
+        detected_count=detected_count,
+        header_formats=sorted(header_formats),
+        confidence=confidence,
+    )
+
+
+def split_python(paths, count):
+    """Backward-compatible strict mapper: returns blocks dict or None on ambiguity."""
+    report = split_python_detailed(paths, count)
+    if (not report["blocks"] or report["duplicates"] or report["out_of_range"]
+            or report["unmapped"]):
+        # Preserve strict behavior for files without headers or with invalid/duplicate numbering.
+        if report["duplicates"] or report["out_of_range"] or not report["blocks"]:
+            return None
+        # Partial mappings (missing some headers) also return None in strict mode.
+        return None
+    return report["blocks"]
 
 
 def test_rows(pages):

@@ -318,3 +318,185 @@ def build_report(args, plan, items, report, code):
         diagnostics.error("stage=scoring validation=%s", validation_rule(errors))
         raise ValueError("Question report validation failed")
     return result
+
+
+def build_partial_report(args, plan, items, report, code, *, mapping_info=None, failures=None):
+    """Assemble a schema-valid partial draft when some questions need manual review.
+
+    Never fabricates marks for ungraded or failed questions. Averages strictly
+    over questions that were cleanly reviewed, marks completion='cannot_determine'
+    and confidence='low', and lists every unresolved question in unmapped and
+    attention_flags.
+    """
+    reviewed_items = [item for item in items if item.get("status", "reviewed") == "reviewed"]
+    pending_items = [item for item in items if item.get("status", "reviewed") != "reviewed"]
+    if not reviewed_items:
+        raise ValueError("No questions could be graded; manual review required for all questions.")
+
+    calibrated = getattr(args, "calibrated", False)
+    rows = []
+    if calibrated:
+        from calibration import NeedsModeration, calibrate
+        kept_reviewed = []
+        for item in reviewed_items:
+            row = grade(item, plan)
+            block = item.get("code")
+            try:
+                if (not block or block["state"] in {"uncertain", "syntax_error"}
+                        or not item.get("record") or item.get("uncertain")):
+                    raise NeedsModeration(f'Q{item["number"]} requires manual source or scan mapping.')
+                calibrate(row, item, plan, intended_tree(block))
+                rows.append(row)
+                kept_reviewed.append(item)
+            except NeedsModeration as exc:
+                # Never mix V2 and V3 scores in the same report: move failing item to manual review.
+                item = dict(item, status="manual_review", failure_reason=str(exc), uncertain=True)
+                pending_items.append(item)
+        if not rows:
+            raise ValueError("No questions passed V3 calibration prerequisites; manual review required.")
+        reviewed_items = kept_reviewed
+        items = sorted(reviewed_items + pending_items, key=lambda x: x["number"])
+    else:
+        rows = [grade(item, plan) for item in reviewed_items]
+
+    eid = args.ids[0]
+    evidence, requirements, vivas, inconsistencies, unmapped_entries = [], [], [], [], []
+    code_locations = []
+    report_pages = set()
+    rows_by_num = {r["number"]: r for r in rows}
+
+    for item in items:
+        n = item["number"]
+        if n in rows_by_num:
+            r = rows_by_num[n]
+            refs = []
+            def cite(loc, fact):
+                key = f"E{len(evidence) + 1}"
+                refs.append(key)
+                if loc["source"] == "code_file":
+                    code_locations.append(loc)
+                elif loc["source"] == "report":
+                    report_pages.add(loc["page"])
+                evidence.append(dict(
+                    id=key, location=loc, finding=f"Q{n}: {fact}",
+                    basis="verified", experiment_id=eid, dimensions=list(DIMS),
+                ))
+            if r["file"]:
+                cite(dict(source="code_file", file=r["file"], line_start=r["start"], line_end=r["end"]),
+                     "Source classification: " + r["state"].replace("_", " ") + ".")
+            for page in r["pages"]:
+                cite(dict(source="report", page=page), "Mapped observation page (automatic transcription).")
+            r["evidence_refs"] = refs
+            if "D4" in r["deductions"]:
+                inconsistencies.append(dict(
+                    id=f"I{len(inconsistencies) + 1}", type="report_vs_code",
+                    description=f'Q{n}: {r["deductions"]["D4"]}', severity="moderate",
+                    locations=[e["location"] for e in evidence if e["id"] in refs],
+                ))
+            status = "partly_met" if r["deductions"] else "cannot_determine" if r["review"] else "met"
+            if calibrated and r["scores"]["D1"] == 0:
+                status = "not_met"
+            requirements.append(dict(
+                requirement=f'Q{n}. {r["task"]}', status=status, mandatory=True, evidence_refs=refs
+            ))
+            vivas.append(dict(question=r["viva"], checks=r["answer"], experiment_id=eid, related_refs=refs))
+        else:
+            reason = item.get("failure_reason") or f"Q{n} requires manual review."
+            block = item.get("code")
+            if block and block.get("file"):
+                loc = dict(source="code_file", file=block["file"],
+                           line_start=block["start"], line_end=block["end"])
+            elif item.get("pages"):
+                loc = dict(source="report", page=item["pages"][0])
+            else:
+                loc = dict(source="report", page=1)
+            unmapped_entries.append(dict(location=loc, description=reason))
+            requirements.append(dict(
+                requirement=f'Q{n}. {item["task"]}', status="cannot_determine",
+                mandatory=True, evidence_refs=[],
+            ))
+
+    if len(vivas) < 3:
+        vivas.append(dict(
+            question="How would you check a reported test result?",
+            checks="Repeat the test with the recorded input and compare the actual output.",
+            experiment_id=eid, related_refs=[],
+        ))
+
+    pending_nums = [str(item["number"]) for item in sorted(pending_items, key=lambda x: x["number"])]
+    graded_nums = [str(r["number"]) for r in rows]
+    inactive = [str(r["number"]) for r in rows if r["state"] in INACTIVE]
+    flagged = [str(r["number"]) for r in rows if r["review"]]
+    dims = []
+    for dim in DIMS:
+        affected = [r for r in rows if dim in r["deductions"]]
+        why = (f"Graded {len(rows)} of {len(items)} questions. "
+               + ("Deductions: Q" + ", Q".join(str(r["number"]) for r in affected) + "."
+                  if affected else "No corroborated deduction on graded questions."))
+        dims.append(dict(
+            id=dim, max=20, score=round(mean(r["scores"][dim] for r in rows), 1),
+            confidence="low", rationale=why,
+            evidence_refs=[ref for r in (affected or rows) for ref in r["evidence_refs"]],
+        ))
+
+    summary = (
+        f"Partial review: {len(rows)} of {len(items)} questions graded. "
+        f"{len(pending_items)} questions need manual review. "
+        f"{len(inactive)} graded blocks are inactive or blocked."
+    )
+    flags = []
+    if pending_nums:
+        flags.append(f"Partial grading: Q{', Q'.join(pending_nums)} require manual review before assigning a grade.")
+    flags.append("Provisional average covers graded questions only (Q" + ", Q".join(graded_nums) + ").")
+    if mapping_info and mapping_info.get("confidence") != "high":
+        flags.append(f"Source mapping confidence: {mapping_info['confidence']}.")
+    if inactive:
+        flags.append("Inactive or blocked source: Q" + ", Q".join(inactive))
+    if flagged:
+        flags.append("Verify before approval: Q" + ", Q".join(flagged))
+
+    note = dict(rating="cannot_determine", note="Partial question-level review. No execution was verified.")
+    exp = dict(
+        experiment_id=eid, title="Python exercises (partial review)", mapping_confidence="low",
+        completion="cannot_determine", requirements=requirements,
+        code_locations=code_locations,
+        report_locations=[dict(source="report", page=p) for p in sorted(report_pages)],
+        implementation=note, understanding=note, observations=note,
+        results=dict(source="reported_only" if any(r["cases"] for r in rows) else "none",
+                     note="Sample rows reflect automatic transcription, not verified runs."),
+        feedback=summary, marks=dict(dimensions=dims, max_total=100), course_outcomes=[],
+    )
+    faculty = dict(
+        experiments=[exp], unmapped=unmapped_entries, evidence=evidence,
+        inconsistencies=inconsistencies, recurring_issues=[], attention_flags=flags,
+        overall_strengths=[
+            f"Graded {len(rows)} of {len(items)} questions individually without overflowing model context.",
+            f"Preserved {sum(len(r['cases']) for r in rows)} transcribed test rows on graded questions.",
+        ],
+        viva_questions=vivas[:5], concepts_understood=[], concepts_needing_practice=[],
+        limitations=[
+            "Partial fallback draft. Ungraded questions are excluded from the average and listed under unmapped.",
+            "Do not publish marks until every flagged question is reviewed manually.",
+            "Both readings use the same model. Confirm OCR and code behavior manually.",
+        ],
+    )
+    steps = ["Wait for faculty review of any ungraded questions.",
+             "Compare each recorded test case with your submitted program."]
+    if inactive:
+        steps.insert(0, "Make inactive code blocks executable and test each one.")
+    student = dict(
+        overall_summary=summary,
+        did_well=faculty["overall_strengths"],
+        improve=steps, next_steps=steps,
+        concepts_to_revise=[], provisional_marks={"experiments": []},
+    )
+    result = dict(
+        schema_version="1.0", status="provisional", inputs_summary={},
+        faculty_view=faculty, student_view=student,
+    )
+    errors = reconcile(result, report, {}, code, args.student, args.lab, args.ids)
+    if errors:
+        from analyser import validation_rule, diagnostics
+        diagnostics.error("stage=partial_scoring validation=%s", validation_rule(errors))
+        raise ValueError("Partial report validation failed")
+    return result

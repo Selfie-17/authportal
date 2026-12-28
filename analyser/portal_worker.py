@@ -12,11 +12,13 @@ from types import SimpleNamespace
 from requests import RequestException
 
 from analyser import EvaluationError, KIT, diagnostics, evaluate, scan, schema
-from calibration import NeedsModeration
+from calibration import NeedsModeration, supports_v3
 from kit.validate_output import check
 from portal_import import prepare_export
+from question_review import parse_manual, split_python_detailed
 from reader import MODEL
-from review_cache import directory, expire
+from review_cache import cached, directory, expire
+from source_normalize import normalize_sources
 from transcript_store import TranscriptStore, default_root, readable
 
 PROFILES = {d.name for d in (KIT / "prompts").iterdir() if d.is_dir()}
@@ -54,6 +56,68 @@ def manual_for(folder, item, batch):
     return manual
 
 
+def preflight_v3_mapping(row, item, folder, manual):
+    """Reject unmappable or malformed V3 Python submissions before expensive OCR.
+
+    Returns (status, message) to skip immediately, or None to continue to OCR
+    and evaluation. Preserves partial mappings whenever enough questions are
+    uniquely mapped for bounded fallback grading.
+    """
+    if len(item["experimentIds"]) != 1:
+        return None
+    manual_text = manual.read_text(encoding="utf-8").strip()
+    plan = cached("manual", ["numbered-2", manual_text], lambda: parse_manual(manual_text))
+    if not plan or plan["custom_marks"] or not supports_v3(plan):
+        return None
+    code_paths = [folder / path for path in row["code"]]
+    with tempfile.TemporaryDirectory(dir=folder) as preflight_dir:
+        norm = normalize_sources(code_paths, preflight_dir)
+        if norm.issues:
+            diagnostics.info(
+                "eval_summary formats=%s extracted_files=%d mapping_confidence=low "
+                "grading_mode=v3_preflight reason=malformed_or_unsafe_source final_status=SKIPPED",
+                ",".join(norm.raw_formats), len(norm.units),
+            )
+            return "SKIPPED", norm.issues[0]
+        if not norm.units or not norm.is_python_only:
+            return None
+        mapping = split_python_detailed(
+            norm.paths, len(plan["tasks"]),
+            display_names=[u.virtual_name for u in norm.units],
+        )
+        diagnostics.info(
+            "stage=preflight formats=%s extracted_files=%d detected=%d mapped=%d "
+            "unmapped=%d duplicates=%d syntax_errors=%d confidence=%s",
+            ",".join(norm.raw_formats), len(norm.units), mapping["detected_count"],
+            len(mapping["mapped"]), len(mapping["unmapped"]),
+            len(mapping["duplicates"]), len(mapping["syntax_error_blocks"]),
+            mapping["confidence"],
+        )
+        if not mapping["blocks"]:
+            diagnostics.info(
+                "eval_summary formats=%s extracted_files=%d detected_questions=%d "
+                "mapped_questions=0 unmapped_questions=%d mapping_confidence=low "
+                "grading_mode=v3_preflight reason=no_question_headers final_status=SKIPPED",
+                ",".join(norm.raw_formats), len(norm.units),
+                mapping["detected_count"], len(plan["tasks"]),
+            )
+            return "SKIPPED", "Check the numbered Python source mapping before grading."
+        if len(mapping["mapped"]) < max(2, len(plan["tasks"]) // 2):
+            diagnostics.info(
+                "eval_summary formats=%s extracted_files=%d detected_questions=%d "
+                "mapped_questions=%d unmapped_questions=%d mapping_confidence=%s "
+                "grading_mode=v3_preflight reason=insufficient_mapping final_status=SKIPPED",
+                ",".join(norm.raw_formats), len(norm.units), mapping["detected_count"],
+                len(mapping["mapped"]), len(mapping["unmapped"]), mapping["confidence"],
+            )
+            return (
+                "SKIPPED",
+                f"Only {len(mapping['mapped'])} of {len(plan['tasks'])} questions mapped cleanly. "
+                "Check the numbered Python source mapping before grading.",
+            )
+    return None
+
+
 def assess(row, item, folder, manual, store=None):
     if row["status"] == "not_submitted":
         return "SKIPPED", "No submission.", None
@@ -61,8 +125,13 @@ def assess(row, item, folder, manual, store=None):
         return "SKIPPED", "Check incomplete or unsupported files. One PDF and source code are required.", None
     if manual is None:
         return "SKIPPED", "Supply manual text. No unambiguous text-based lab manual was available.", None
-    stage = "transcription"
+    stage = "preflight"
     try:
+        skip = preflight_v3_mapping(row, item, folder, manual)
+        if skip is not None:
+            diagnostics.info("stage=moderation rubric=V3 preflight=skip")
+            return skip[0], skip[1], None
+        stage = "transcription"
         # Bound disk use to one student's rendered pages at a time.
         with tempfile.TemporaryDirectory(dir=folder) as scratch:
             out = Path(scratch)

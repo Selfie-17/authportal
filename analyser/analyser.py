@@ -36,9 +36,14 @@ def validation_rule(errors):
     for pattern, rule in (
         ("schema:", "report_schema"), ("STE ", "writing_standard"),
         ("line range", "line_range"), ("report page", "report_page"),
-        ("experiment", "experiment_id"), ("evidence", "evidence_reference"),
+        ("Duplicate ID", "duplicate_id"), ("duplicate experiment_id", "experiment_id"),
+        ("Unknown experiment", "experiment_id"), ("missing from output", "experiment_id"),
+        ("not in manual", "experiment_id"), ("experiment", "experiment_id"),
+        ("Unknown concept evidence", "evidence_reference"), ("evidence", "evidence_reference"),
         ("viva ref", "viva_reference"), ("dimension", "dimensions"),
-        ("discrepancy", "discrepancy"),
+        ("discrepancy", "discrepancy"), ("No numbered source", "missing_unit"),
+        ("missing or ambiguous source", "missing_unit"), ("saved notebook output", "submission_type"),
+        ("code execution was not verified", "execution_flag"),
     ):
         if any(pattern in error for error in errors):
             return rule
@@ -89,7 +94,7 @@ def infer(model, system, data, spec, verify=None, *, stage="evaluation"):
         except ValueError as exc:
             rule = type(exc).__name__
             reason=str(exc)
-        diagnostics.warning("stage=%s attempt=%d validation=%s", stage, attempt+1, rule)
+        diagnostics.warning("stage=%s attempt=%d validation=%s retries=%d", stage, attempt+1, rule, attempt)
         message['content']=data+'\nRegenerate carefully. Previous validation errors: '+reason[:1000]
     raise EvaluationError("Model output failed validation after three attempts. Review manually.")
 
@@ -181,6 +186,32 @@ def sources(paths):
     if not chunks: raise ValueError('No source files found')
     return '\n'.join(chunks)
 
+def _normalized_code_text(norm):
+    """Build line-numbered code display matching NormalizedSubmission virtual names."""
+    chunks = []
+    for unit in norm.units:
+        text = unit.path.read_text(encoding="utf-8-sig")
+        chunks.append("File " + unit.virtual_name)
+        chunks.append("\n".join(f"{i}: {line}" for i, line in enumerate(text.splitlines(), 1)))
+    return "\n".join(chunks)
+
+
+def _log_eval_summary(*, formats, extracted_files, detected_questions=0, mapped_questions=0,
+                      unmapped_questions=0, mapping_confidence="n/a", grading_mode="whole_submission",
+                      graded_questions=0, validation_failures=0, retries=0, reason="none",
+                      final_status="unknown"):
+    diagnostics.info(
+        "eval_summary formats=%s extracted_files=%d detected_questions=%d "
+        "mapped_questions=%d unmapped_questions=%d mapping_confidence=%s "
+        "grading_mode=%s graded_questions=%d validation_failures=%d retries=%d "
+        "reason=%s final_status=%s",
+        ",".join(formats), extracted_files, detected_questions,
+        mapped_questions, unmapped_questions, mapping_confidence,
+        grading_mode, graded_questions, validation_failures, retries,
+        reason, final_status,
+    )
+
+
 def evaluate(a):
     manual=a.manual.read_text().strip()
     if not manual: raise ValueError('Manual required')
@@ -188,29 +219,166 @@ def evaluate(a):
     jsonschema.validate(report,schema('report_transcription'))
     checks=inspect_values(report,getattr(a,'checks',None),a.ids)
     save(a.out/'checks.json',checks)
-    code=sources(a.code)
     if not report['sections'] or not report['page_count']: raise ValueError('A record is required')
-    evidence_sheet(a.out,a.student,a.lab,report,code,checks)
-    if (getattr(a, "weekly", False) and len(a.ids) == 1 and not checks
-            and all(path.suffix.lower() == ".py" for path in a.code)):
-        from question_review import parse_manual, review_questions, split_python
-        from question_scores import build_report
+
+    raw_formats = sorted({Path(p).suffix.lower() or "(none)" for p in a.code})
+    plan = None
+    mapping = None
+    norm = None
+    code = None
+
+    if getattr(a, "weekly", False) and len(a.ids) == 1 and not checks:
+        from source_normalize import normalize_sources
+        from question_review import parse_manual, review_questions, split_python_detailed
+        from question_scores import build_partial_report, build_report
+        from calibration import NeedsModeration, supports_v3
+        from question_fallback import review_questions_resilient
+
         plan = cached("manual", ["numbered-2", manual], lambda: parse_manual(manual))
-        if plan and not plan["custom_marks"]:
-            from calibration import NeedsModeration, supports_v3
-            if getattr(a, "auto_calibrate", False) and supports_v3(plan):
+        with tempfile.TemporaryDirectory(dir=a.out) as norm_dir:
+            norm = normalize_sources(a.code, norm_dir)
+            if plan and not plan["custom_marks"] and getattr(a, "auto_calibrate", False) and supports_v3(plan):
                 a.calibrated = True
-            blocks = split_python(a.code, len(plan["tasks"]))
-            if not blocks and getattr(a, "calibrated", False):
-                raise NeedsModeration("Check the numbered Python source mapping before grading.")
-            if blocks:
-                diagnostics.info("stage=rubric version=%s", "V3" if getattr(a, "calibrated", False) else "V2")
-                items = review_questions(plan, report, blocks, a.model, infer)
-                diagnostics.info("stage=scoring")
-                result = build_report(a, plan, items, report, code)
-                save(a.out / "evaluation.json", result)
-                publish(a.out, result, report, code)
-                return
+            if norm.issues:
+                diagnostics.warning("stage=normalize formats=%s issues=%d",
+                                    ",".join(norm.raw_formats), len(norm.issues))
+            if plan and not plan["custom_marks"] and norm.units and norm.is_python_only and not norm.issues:
+                use_norm_display = any(Path(p).suffix.lower() != ".py" for p in a.code)
+                if use_norm_display:
+                    effective_code = _normalized_code_text(norm)
+                    display_names = [u.virtual_name for u in norm.units]
+                else:
+                    effective_code = sources(a.code)
+                    display_names = [Path(p).name for p in a.code]
+                code = effective_code
+                evidence_sheet(a.out, a.student, a.lab, report, effective_code, checks)
+                mapping = split_python_detailed(norm.paths, len(plan["tasks"]), display_names=display_names)
+
+                # Strict V3 path when every question 1..N is uniquely mapped with zero duplicates.
+                if (mapping["blocks"] and not mapping["duplicates"]
+                        and not mapping["out_of_range"] and not mapping["unmapped"]):
+                    diagnostics.info("stage=rubric version=%s", "V3" if getattr(a, "calibrated", False) else "V2")
+                    diagnostics.info(
+                        "stage=mapping formats=%s extracted_files=%d detected=%d mapped=%d unmapped=%d confidence=%s headers=%s",
+                        ",".join(norm.raw_formats), len(norm.units), mapping["detected_count"],
+                        len(mapping["mapped"]), len(mapping["unmapped"]), mapping["confidence"],
+                        ",".join(mapping["header_formats"]) or "none",
+                    )
+                    items = review_questions(plan, report, mapping["blocks"], a.model, infer)
+                    diagnostics.info("stage=scoring")
+                    try:
+                        result = build_report(a, plan, items, report, effective_code)
+                        save(a.out / "evaluation.json", result)
+                        publish(a.out, result, report, effective_code)
+                        _log_eval_summary(
+                            formats=norm.raw_formats, extracted_files=len(norm.units),
+                            detected_questions=mapping["detected_count"],
+                            mapped_questions=len(mapping["mapped"]),
+                            unmapped_questions=len(mapping["unmapped"]),
+                            mapping_confidence=mapping["confidence"],
+                            grading_mode="v3_question" if getattr(a, "calibrated", False) else "v2_question",
+                            graded_questions=len(items), final_status="DRAFT",
+                        )
+                        return
+                    except NeedsModeration as exc:
+                        # If some questions are cleanly reviewable in a calibrated assignment, preserve strict
+                        # moderation when running directly without auto_calibrate (keeps calibration invariants exact).
+                        if not getattr(a, "auto_calibrate", False):
+                            raise
+                        _log_eval_summary(
+                            formats=norm.raw_formats, extracted_files=len(norm.units),
+                            detected_questions=mapping["detected_count"],
+                            mapped_questions=len(mapping["mapped"]),
+                            unmapped_questions=len(mapping["unmapped"]),
+                            mapping_confidence=mapping["confidence"],
+                            grading_mode="v3_question", reason="moderation_gate",
+                            final_status="SKIPPED",
+                        )
+                        raise exc
+
+                # Partial or ambiguous mapping: never invent question assignments or discard valid ones.
+                if mapping["mapped"] and getattr(a, "calibrated", False):
+                    diagnostics.info(
+                        "stage=mapping mode=partial_fallback formats=%s extracted_files=%d detected=%d mapped=%d unmapped=%d duplicates=%d syntax_errors=%d confidence=%s",
+                        ",".join(norm.raw_formats), len(norm.units), mapping["detected_count"],
+                        len(mapping["mapped"]), len(mapping["unmapped"]), len(mapping["duplicates"]),
+                        len(mapping["syntax_error_blocks"]), mapping["confidence"],
+                    )
+                    # Only invoke bounded fallback when enough questions are uniquely mapped; otherwise hold for moderation.
+                    if len(mapping["mapped"]) < max(2, len(plan["tasks"]) // 2):
+                        _log_eval_summary(
+                            formats=norm.raw_formats, extracted_files=len(norm.units),
+                            detected_questions=mapping["detected_count"],
+                            mapped_questions=len(mapping["mapped"]),
+                            unmapped_questions=len(mapping["unmapped"]),
+                            mapping_confidence=mapping["confidence"],
+                            grading_mode="v3_moderation", reason="insufficient_mapping",
+                            final_status="SKIPPED",
+                        )
+                        raise NeedsModeration(
+                            f"Only {len(mapping['mapped'])} of {len(plan['tasks'])} questions mapped cleanly. "
+                            "Check the numbered Python source mapping before grading."
+                        )
+                    items, failures = review_questions_resilient(
+                        plan, report, mapping["blocks"], a.model, infer,
+                        unmapped=mapping["unmapped"], ambiguous=mapping["duplicates"],
+                    )
+                    if not any(i.get("status") == "reviewed" for i in items):
+                        _log_eval_summary(
+                            formats=norm.raw_formats, extracted_files=len(norm.units),
+                            detected_questions=mapping["detected_count"],
+                            mapped_questions=len(mapping["mapped"]),
+                            unmapped_questions=len(mapping["unmapped"]),
+                            mapping_confidence=mapping["confidence"],
+                            grading_mode="v3_partial_fallback",
+                            validation_failures=len(failures), reason="no_question_graded",
+                            final_status="FAILED",
+                        )
+                        raise NeedsModeration("No questions could be cleanly reviewed. Manual review required.")
+                    result = build_partial_report(
+                        a, plan, items, report, effective_code,
+                        mapping_info=mapping, failures=failures,
+                    )
+                    save(a.out / "partial_questions.json", dict(items=items, failures=failures, mapping=mapping))
+                    save(a.out / "evaluation.json", result)
+                    publish(a.out, result, report, effective_code)
+                    graded_cnt = sum(i.get("status") == "reviewed" for i in items)
+                    _log_eval_summary(
+                        formats=norm.raw_formats, extracted_files=len(norm.units),
+                        detected_questions=mapping["detected_count"],
+                        mapped_questions=len(mapping["mapped"]),
+                        unmapped_questions=len(mapping["unmapped"]),
+                        mapping_confidence=mapping["confidence"],
+                        grading_mode="v3_partial_fallback",
+                        graded_questions=graded_cnt,
+                        validation_failures=len(failures),
+                        reason="partial_questions_manual_review" if failures or mapping["unmapped"] else "none",
+                        final_status="DRAFT",
+                    )
+                    return
+
+                if not mapping["blocks"] and getattr(a, "calibrated", False):
+                    _log_eval_summary(
+                        formats=norm.raw_formats, extracted_files=len(norm.units),
+                        detected_questions=mapping["detected_count"],
+                        mapped_questions=0, unmapped_questions=len(plan["tasks"]),
+                        mapping_confidence="low", grading_mode="v3_moderation",
+                        reason="no_question_headers", final_status="SKIPPED",
+                    )
+                    raise NeedsModeration("Check the numbered Python source mapping before grading.")
+
+            elif norm.issues and getattr(a, "calibrated", False):
+                _log_eval_summary(
+                    formats=norm.raw_formats, extracted_files=len(norm.units),
+                    mapping_confidence="low", grading_mode="normalize_rejected",
+                    reason="malformed_or_unsafe_source", final_status="SKIPPED",
+                )
+                raise NeedsModeration(norm.issues[0])
+
+    if code is None:
+        code = sources(a.code)
+        evidence_sheet(a.out, a.student, a.lab, report, code, checks)
+
     if getattr(a, "calibrated", False):
         raise EvaluationError("V3 needs one numbered weekly Python assignment. Check the manual and source mapping.")
     diagnostics.info("stage=whole_submission")
@@ -246,26 +414,65 @@ Use reported_only for results shown in the record, none for absent results. Use 
         except EvaluationError as exc:
             label = "Code analysis" if stage == "code_reader" else "Report generation"
             raise EvaluationError(f"{label}: {exc}") from exc
-    analysis=run('code_reader',tag('lab_manual_experiments',manual)+common,'code_reader',
-        lambda o: [] if o['lab_profile']==a.lab and o['units'] else ['Include code units and use profile '+a.lab])
-    save(a.out/'analysis.json',analysis)
-    data=tag('lab_manual',manual)+tag('code_analysis',json.dumps(analysis))+common+tag('report_transcription',json.dumps(report))+tag('student',json.dumps(dict(id=a.student,lab=a.lab)))
-    if checks:
-        data+=tag('instructor_result_comparisons',json.dumps(checks))
-    def verify(obj):
-        from report_checks import reconcile
-        expand(obj)
-        fv=obj['faculty_view']
-        fv['attention_flags'][:0]=warnings(checks)
-        errors=reconcile(obj,report,analysis,code,a.student,a.lab,a.ids,manual=manual)
-        for c in checks:
-            if c['state']=='discrepancy':
-                if not any(includes_discrepancy(item,c) for item in fv['inconsistencies']):
-                    errors.append('Include the discrepancy in inconsistencies with both numbers: '+json.dumps(c))
-        return errors
-    result=run('evaluator',data,'output',verify)
+    try:
+        analysis=run('code_reader',tag('lab_manual_experiments',manual)+common,'code_reader',
+            lambda o: [] if o['lab_profile']==a.lab and o['units'] else ['Include code units and use profile '+a.lab])
+        save(a.out/'analysis.json',analysis)
+        data=tag('lab_manual',manual)+tag('code_analysis',json.dumps(analysis))+common+tag('report_transcription',json.dumps(report))+tag('student',json.dumps(dict(id=a.student,lab=a.lab)))
+        if checks:
+            data+=tag('instructor_result_comparisons',json.dumps(checks))
+        def verify(obj):
+            from report_checks import reconcile
+            expand(obj)
+            fv=obj['faculty_view']
+            fv['attention_flags'][:0]=warnings(checks)
+            errors=reconcile(obj,report,analysis,code,a.student,a.lab,a.ids,manual=manual)
+            for c in checks:
+                if c['state']=='discrepancy':
+                    if not any(includes_discrepancy(item,c) for item in fv['inconsistencies']):
+                        errors.append('Include the discrepancy in inconsistencies with both numbers: '+json.dumps(c))
+            return errors
+        result=run('evaluator',data,'output',verify)
+    except EvaluationError as exc:
+        # Bounded question-level fallback if whole_submission overflows context or fails validation
+        # and we have a parsed numbered manual with at least half of questions uniquely mapped.
+        if (plan and mapping and mapping.get("mapped")
+                and len(mapping["mapped"]) >= max(2, len(plan["tasks"]) // 2)
+                and any(k in str(exc).lower() for k in ("too long", "validation", "split"))):
+            from question_fallback import review_questions_resilient
+            from question_scores import build_partial_report
+            diagnostics.warning("stage=whole_submission fallback=question_level reason=%s",
+                                "context_limit" if "too long" in str(exc).lower() or "split" in str(exc).lower()
+                                else "validation_failed")
+            items, failures = review_questions_resilient(
+                plan, report, mapping["blocks"], a.model, infer,
+                unmapped=mapping["unmapped"], ambiguous=mapping["duplicates"],
+            )
+            if any(i.get("status") == "reviewed" for i in items):
+                result = build_partial_report(a, plan, items, report, code,
+                                              mapping_info=mapping, failures=failures)
+                save(a.out / "partial_questions.json", dict(items=items, failures=failures, mapping=mapping))
+                save(a.out / "evaluation.json", result)
+                publish(a.out, result, report, code)
+                _log_eval_summary(
+                    formats=raw_formats, extracted_files=len(norm.units) if norm else len(a.code),
+                    detected_questions=mapping["detected_count"],
+                    mapped_questions=len(mapping["mapped"]),
+                    unmapped_questions=len(mapping["unmapped"]),
+                    mapping_confidence=mapping["confidence"],
+                    grading_mode="fallback_question_level",
+                    graded_questions=sum(i.get("status") == "reviewed" for i in items),
+                    validation_failures=len(failures),
+                    reason="whole_submission_fallback", final_status="DRAFT",
+                )
+                return
+        raise
     save(a.out/'evaluation.json',result)
     publish(a.out,result,report,code)
+    _log_eval_summary(
+        formats=raw_formats, extracted_files=len(a.code),
+        grading_mode="whole_submission", final_status="DRAFT",
+    )
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
