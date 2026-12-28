@@ -237,7 +237,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                 const done = (job.reportCount || 0) + (job.skipped || 0);
                 const pct = isActiveJob(job) ? 0 : total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
                 const isSelected = selectedJobId === job.id;
-                const tone = job.status === 'COMPLETED' ? 'good' : isActiveJob(job) ? 'info' : job.status === 'PARTIAL' ? 'warn' : 'bad';
+                const tone = job.status === 'COMPLETED' ? 'good' : isActiveJob(job) ? 'info' : (job.status === 'PARTIAL' || job.status === 'NEEDS_REVIEW') ? 'warn' : 'bad';
                 return (
                   <tr key={job.id} className={isSelected ? 'aie-row-selected' : ''}>
                     <td data-label="Subject / Lab"><strong>{meta ? meta.courseName : job.workIds.map((id) => `#${id}`).join(', ')}</strong></td>

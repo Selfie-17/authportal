@@ -129,6 +129,18 @@ export function Draft({ data }) {
       ]} />
     </div>)}
     <QuestionReviews rows={faculty.question_reviews} />
+    {!!faculty.unmapped?.length && <section className="aie-unmapped">
+      <h3>Unresolved / unmapped items ({faculty.unmapped.length})</h3>
+      <p>These items were excluded from automatic scoring and require manual review before publishing marks.</p>
+      <ul>
+        {faculty.unmapped.map((item, i) => {
+          const loc = item.location || {};
+          const address = [loc.file, loc.page && `Page ${loc.page}`, loc.cell_index && `Cell ${loc.cell_index}`,
+            loc.line_start && `Lines ${loc.line_start}–${loc.line_end ?? loc.line_start}`].filter(Boolean).join(' · ');
+          return <li key={i}><strong>{address || 'Unmapped'}:</strong> {item.description}</li>;
+        })}
+      </ul>
+    </section>}
     <details><summary>Evidence ({faculty.evidence.length})</summary>
       {faculty.evidence.map(item => {
         const loc = item.location;

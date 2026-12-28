@@ -506,8 +506,20 @@ public class LabEvaluationService {
         var job=active(id,lease);
         int count=validate(job.payload(),batch);
         int skipped=batch.results().size()-count;
-        String state=count==0 ? "FAILED" : skipped>0 ? "PARTIAL" : "COMPLETED";
-        String message=count==0 ? "No reports generated. Review the job details." : "Private drafts ready for admin review.";
+        long failed=batch.results().stream().filter(r -> "FAILED".equals(r.status())).count();
+        String state;
+        String message;
+        if (count > 0) {
+            state = skipped > 0 ? "PARTIAL" : "COMPLETED";
+            message = "Private drafts ready for admin review.";
+        } else if (failed == 0 && skipped > 0) {
+            // Every submission was cleanly held by moderation/preflight; no technical failure occurred.
+            state = "NEEDS_REVIEW";
+            message = "Completed — all submissions require manual review.";
+        } else {
+            state = "FAILED";
+            message = "No reports generated. Review the job details.";
+        }
         // Only the winning lease may trigger a single notification, after saving the reports.
         tx.executeWithoutResult(status -> {
         int updated=db.update("""

@@ -195,4 +195,69 @@ class LabEvaluationTest {
         mvc.perform(post("/api/academics/ai-evaluations/" + jobId + "/retry-failed").with(user(principal)))
                 .andExpect(status().isAccepted());
     }
+
+    @Test void skippedOnlyJobIsNeedsReviewWhileTechnicalFailureRemainsFailed() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(app).apply(springSecurity()).build();
+        var admin = account("lab-review-owner", Role.ADMIN);
+        var principal = new CustomUserDetails(admin);
+        var work = new AiExportService.WorkRow(42, 1, 1, "Python", "", true, true, true, null, 1L,
+                null, null, 1, 2, "DSP", null, 3, "1", "CSE", "Week 1", 2098, 2);
+        var s1 = new AiExportService.StudentExportItem("R001", 701L, 1, 1L, false, "submitted",
+                false, false, List.of(), List.of(), List.of());
+        var s2 = new AiExportService.StudentExportItem("R002", 702L, 1, 1L, false, "submitted",
+                false, false, List.of(), List.of(), List.of());
+        var snapshot = new AiExportService.ExportSnapshot("test-rev", Instant.now(), "snap-rev", null,
+                List.of(work), Map.of(), Map.of(42L, List.of(s1, s2)));
+        when(exports.prepareDownload(any(), any())).thenReturn(new AiExportService.ExportDescriptor("rev.zip", snapshot));
+        String req = """
+            {"filters":{},"selectedWorkIds":[42],"expectedSnapshotHash":"snap-rev",
+             "assignments":[{"workId":42,"profile":"data_science_python_lab","manual":"Manual","experimentIds":["Week 1"]}]}
+            """;
+
+        // Case 1: drafts=0, skipped=2, failed=0 -> NEEDS_REVIEW (not FAILED)
+        var r1 = mvc.perform(post("/api/academics/ai-evaluations").with(user(principal))
+                .contentType("application/json").content(req))
+                .andExpect(status().isAccepted()).andReturn().getResponse();
+        String job1 = json.readTree(r1.getContentAsString()).get("id").asText();
+        var c1 = mvc.perform(post("/api/analysis-worker/claim").header("X-Worker-Token", KEY))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String lease1 = json.readTree(c1.getContentAsString()).get("lease").asText();
+        var skippedOnly = new LabEvaluationService.ResultBatch(List.of(
+                new LabEvaluationService.Result(42L, "R001", 701L, 1, "SKIPPED", "Check mapping.", null),
+                new LabEvaluationService.Result(42L, "R002", 702L, 1, "SKIPPED", "Unreadable scan.", null)
+        ));
+        mvc.perform(post("/api/analysis-worker/" + job1 + "/complete").header("X-Worker-Token", KEY)
+                .header("X-Job-Lease", lease1).contentType("application/json")
+                .content(json.writeValueAsString(skippedOnly)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/academics/ai-evaluations/" + job1).with(user(principal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$.reportCount").value(0))
+                .andExpect(jsonPath("$.skipped").value(2))
+                .andExpect(jsonPath("$.canRetry").value(false))
+                .andExpect(jsonPath("$.notification").value("NOT_SENT"));
+
+        // Case 2: drafts=0, skipped=1, failed=1 -> FAILED with retry enabled
+        var r2 = mvc.perform(post("/api/academics/ai-evaluations").with(user(principal))
+                .contentType("application/json").content(req))
+                .andExpect(status().isAccepted()).andReturn().getResponse();
+        String job2 = json.readTree(r2.getContentAsString()).get("id").asText();
+        var c2 = mvc.perform(post("/api/analysis-worker/claim").header("X-Worker-Token", KEY))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String lease2 = json.readTree(c2.getContentAsString()).get("lease").asText();
+        var mixedFail = new LabEvaluationService.ResultBatch(List.of(
+                new LabEvaluationService.Result(42L, "R001", 701L, 1, "SKIPPED", "Check mapping.", null),
+                new LabEvaluationService.Result(42L, "R002", 702L, 1, "FAILED", "Model unavailable.", null)
+        ));
+        mvc.perform(post("/api/analysis-worker/" + job2 + "/complete").header("X-Worker-Token", KEY)
+                .header("X-Job-Lease", lease2).contentType("application/json")
+                .content(json.writeValueAsString(mixedFail)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/academics/ai-evaluations/" + job2).with(user(principal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.canRetry").value(true));
+        verifyNoInteractions(email);
+    }
 }
