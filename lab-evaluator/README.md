@@ -1,40 +1,82 @@
-# Lab evaluator V2 — Phases 1 and 2
+# Lab evaluator V2
 
-The default command validates a local submission inventory. It performs no OCR, inference, grading, emailing or portal writes. It never executes submitted source. Use Python 3.12 and Ubuntu's poppler-utils package (/usr/bin/pdfinfo). Inventory needs no pip dependencies. The full test suite also uses Pillow and jsonschema. Run from lab-evaluator/.
+Evaluates a weekly lab on this computer: a handwritten record (PDF) and uploaded code, against that week's manual. It writes a faculty report, a student report and an approval list. Marks are always provisional. It never executes student code, sends email or writes to the portal.
+
+**Status.** Inventory, OCR and cropping have run on real pages. The code reader, evaluator, reports and approval list have run only with a fake model and synthetic submissions. The real language model has not been tried yet.
+
+## Setup
+
+Ubuntu packages poppler-utils (pdfinfo, pdftotext, pdftoppm, pdfimages) and an Ollama server on this computer with the model from settings.json. Use the OCR environment for every command, because it has Jinja2, jsonschema, OpenCV and PaddleOCR.
+
+```sh
+PYTHON="$HOME/Report-Analyser/.venv-paddle18/bin/python"
+```
+
+settings.json holds two choices:
+
+- model: the Ollama model name.
+- basic_python_profile: V2 has no basic Python profile. For such a lab, write "lab_profile": "basic_python" in week.json. The run stops until this setting names a folder in reference/v2/prompts/. Ask the user which one. Never guess.
+
+## Input
 
 ```text
 input/W01/
-  manual.pdf
+  manual.pdf            this week's manual only, with real text (not a scan)
   week.json
   students.csv          (optional, header id,email)
   DEMO01/
-    report.pdf
-    src/main.c
+    report.pdf          exactly one PDF
+    src/main.c          code files in any folder
 ```
-
-Example week.json for a C lab
 
 ```json
 {"lab_profile":"data_structures_lab","experiment_ids":["Exp 1"]}
 ```
 
-Supply only the current week's manual. List each experiment once. For a single weekly lab use one experiment ID and treat numbered questions as mandatory requirements later. Choose a matching ID under reference/v2/prompts/. Basic Python has no V2 profile. Ask the user which profile to use before testing a real submission.
+One weekly lab is normally one experiment, and its numbered questions are mandatory requirements. IDs start with a letter or digit and allow letters, digits, periods, underscores and hyphens, up to 100 characters. See pipeline/ingest.py for the accepted code extensions. Any other file type, a link or an invalid notebook sends the student to review. The limits are 128 MiB per submission, 500 files and 12 nested folders.
+
+## Run
 
 ```sh
-python3 -m unittest -v
-python3 evaluate.py W01
-python3 evaluate.py W01 DEMO01 --force --prompts-dir reference/v2/prompts
+"$PYTHON" -B evaluate.py W01                    # check the files only
+"$PYTHON" -B evaluate.py --preflight            # GPU, V1 and Ollama status
+"$PYTHON" -B evaluate.py W01 --all              # OCR the whole batch, then evaluate it
+"$PYTHON" -B evaluate.py W01 DEMO01 --all       # selected students
+"$PYTHON" -B evaluate.py W01 --ocr              # or one stage at a time
+"$PYTHON" -B evaluate.py W01 --evaluate
+"$PYTHON" -B evaluate.py W01 --approvals        # after faculty edit review.csv (no GPU)
 ```
 
-A batch includes student folders and any additional IDs from the roster. Selected IDs limit processing. IDs start with a letter or digit and allow ASCII letters, digits, periods, underscores and hyphens up to 100 characters. A student needs exactly one readable PDF and at least one UTF-8 source file or notebook. Nested source folders are supported. See pipeline/ingest.py for extensions. Unsupported files, links, invalid notebooks or unreadable submissions require review. The safety limits are 128 MiB per submission, 500 files and 12 nested folders. The manual is limited to 128 MiB. Files are never silently trimmed.
+GPU commands ask for OK and refuse to start while V1, an Ollama model or another GPU program is active. They check again before every page and every model call, and stop if V1 starts work. A rerun continues and skips finished work. --force redoes it. A changed input is processed again. Exit codes are 0 for success, 1 when a student needs review and 2 when the run could not start or had to stop.
 
-The parent of the prompts directory names the version and holds the schemas and lab_profiles folder. Each work/v2/W01/DEMO01/ingest.json stores paths, hashes, PDF page counts, experiment IDs and status. Keep input/ and work/ private. Ingestion compares file contents, relevant week settings and selected kit files on each run. Unchanged successful inventories skip rewriting. Email is validated separately and never copied into the manifest. A skipped inventory says nothing about later evaluation stages. Exit codes are 0 for success, 1 for individual failures and 2 for batch configuration errors.
+Results are private files in work/v2/W01/DEMO01/: ocr.json, transcription.json, code_analysis.json, evaluation.json, faculty.html, student.html and llm_log.jsonl (token counts and stop reasons for each call).
 
-## Constraints for later phases
+## Approval
 
-- Keep the original kit unchanged. A dimension score with no supporting evidence must trigger needs_review without changing any marks. Track this outside the faculty schema.
-- Before any GPU or Ollama run, check V1 usage and report the result to the user. Never stop or reconfigure V1 services.
-- Work on each phase requires separate approval. Use synthetic tests before real data.
+work/v2/W01/review.csv lists every student with approved=no. Faculty write yes in the approved column, then run --approvals. If check_needed is not empty, approval is refused until faculty_checked is also yes. When a report changes, both answers go back to no. These cases need a check:
+
+- "OCR unverified - faculty check needed": code exists only in handwriting, for the whole submission or for one experiment.
+- A score cites no evidence. The mark is not changed.
+- A record page gave no text.
+- The submission contains text that may be addressed to the evaluator.
+
+## Rules built into the code
+
+- Code is judged only from uploaded files. Handwritten code is never corrected, and the evaluator is told not to judge it.
+- Every record page from page 1 is used. A missing or failed page stops that student's evaluation.
+- Every Ollama request sets num_ctx (40960, or 65536 when needed) and reserves 8192 tokens for the answer. If the input does not fit, the student goes to review. Nothing is cut.
+- An answer that stops early, a prompt count far below the estimate, or a model that is not fully on the GPU counts as a failure.
+- Python calculates totals, averages, bands and every copy of the marks. It rejects citations of files, lines, cells or pages that do not exist. An answer that fails is retried twice with the errors.
+- The student report receives only student_view. File names, code positions, faculty terms and other students' ids are rejected.
+- The kit in reference/v2/ stays unchanged. --prompts-dir selects another version, and its results go to work/VERSION/.
+
+## Tests
+
+```sh
+"$PYTHON" -B -m unittest
+```
+
+They use synthetic data, a fake OCR engine and a fake Ollama server on a local port. They need no GPU.
 
 ## Phase 2 — local report OCR
 
@@ -63,7 +105,7 @@ Each report has a private work/v2/W01/STUDENT_ID/ocr.json checkpoint. The PDF di
 
 Pages are cropped to the paper and straightened by default, and kept whole when the paper edge is unclear or the crop fails. ocr.json records what happened to each page. Use --full-page to turn cropping off. Each page has a 120-second limit, including model startup on the first page. A page that exceeds it is marked needs_review, its worker process is replaced and the batch continues. One worker is shared by the whole batch, so the model loads once. The limit has only been tested with a fake model.
 
-Empty and failed pages require review and are retried on rerun. A resource halt leaves remaining pages pending. Only consume transcription.json alongside a matching complete ocr.json and a current successful inventory. The transcription uses one section per page, null headings and unverified medium legibility for nonempty OCR. A failed page gets a low-legibility placeholder and a limitation. Review all automatic transcriptions against the source. No grading runs in this phase.
+Empty and failed pages require review and are retried on rerun. A resource halt leaves remaining pages pending. Only consume transcription.json alongside a matching complete ocr.json and a current successful inventory. The transcription uses one section per page, null headings and unverified medium legibility for nonempty OCR. A failed page gets a low-legibility placeholder and a limitation. Review all automatic transcriptions against the source. The evaluator refuses a record with a failed or missing page. A page without text is evaluated and held for a faculty check.
 
 ## Phase 2 GPU diagnostics
 

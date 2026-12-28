@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block content %}
+{{ m.facts(facts) }}
+  <div class="notice plain">{{ student.provisional_marks.notice }}</div>
+  <p class="lede">{{ student.overall_summary }}</p>
+{% for d in ("D1", "D2", "D3", "D4", "D5") %}
+  <div class="dim">
+    <h2>{{ student.provisional_marks.dimension_labels[d] }}<span class="tag">{{ d }}</span></h2>
+    <ul>
+    {% for x in student.provisional_marks.experiments %}
+      {% call m.point(score_dot(x.scores[d])) %}<strong>{{ x.scores[d] }} / 20</strong>{% if student.provisional_marks.experiments | length > 1 %} for {{ x.title }}{% endif %}{% endcall %}
+    {% endfor %}
+    </ul>
+  </div>
+{% endfor %}
+  <div class="dim">
+    <h2>About your marks</h2>
+    <ul>{% for x in student.provisional_marks.experiments %}{% call m.point("steel") %}<strong>{{ x.title }}: {{ x.total }} / 100.</strong> {{ x.comment }}{% endcall %}{% endfor %}</ul>
+  </div>
+{% if student.concepts_to_revise %}
+  <div class="authcard neutral">
+    <h2>Revise before the viva</h2>
+    <ul>{% for c in student.concepts_to_revise %}{% call m.point("steel") %}<strong>{{ c.concept }}.</strong> {{ c.why }}{% endcall %}{% endfor %}</ul>
+  </div>
+{% endif %}
+  <div class="lenses">
+    {{ m.lens("stretch", "What you did well", student.did_well) }}
+    {{ m.lens("support", "What to improve next", student.improve + student.next_steps) }}
+  </div>
+{% if student.experiments_to_finish %}
+  <div class="dim">
+    <h2>Experiments to finish</h2>
+    <ul>{% for title in student.experiments_to_finish %}{% call m.point("amber") %}{{ title }}{% endcall %}{% endfor %}</ul>
+  </div>
+{% endif %}
+  <div class="disclaimer">This feedback is provisional. Speak to your faculty if you think something was read incorrectly.</div>
+{% endblock %}

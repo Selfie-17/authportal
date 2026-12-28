@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block content %}
+{{ m.facts(facts) }}
+{% for reason in reasons %}
+  <div class="notice">{{ reason }}</div>
+{% endfor %}
+{% for x in experiments %}
+  <div class="exphead">{{ x.experiment_id }} &middot; {{ x.title }}<span class="tag">{{ x.marks.total }} / 100</span></div>
+  {% for d in x.marks.dimensions %}
+  <div class="dim">
+    <h2>{{ d.name }}<span class="tag">{{ d.id }}</span></h2>
+    <ul>
+      {% call m.point(band_dot[d.band]) %}<strong>{{ d.score }} / 20</strong> ({{ d.band | replace("_", " ") }}). {{ d.rationale }}{% endcall %}
+      {% call m.point("steel") %}Confidence: {{ d.confidence }}.{% endcall %}
+      {% for ref in d.evidence_refs %}
+      {% call m.point("steel") %}{{ evidence[ref].finding }} <span class="cite">{{ cite(evidence[ref].location) }} &middot; {{ evidence[ref].basis }}{% if evidence[ref].inferred_from is defined %} from {{ evidence[ref].inferred_from }}{% endif %}</span>{% endcall %}
+      {% else %}
+      {% call m.point("amber") %}No evidence is cited for this score.{% endcall %}
+      {% endfor %}
+    </ul>
+    {% if d.id == "D1" and x.requirements %}
+    <h3>Requirements</h3>
+    <ul>{% for r in x.requirements %}{% call m.point(status_dot[r.status]) %}{{ r.requirement }} <span class="cite">{{ r.status | replace("_", " ") }}{% if r.mandatory %} &middot; mandatory{% endif %}</span>{% endcall %}{% endfor %}</ul>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% endfor %}
+{% if reasons or notes or faculty.attention_flags or faculty.inconsistencies or faculty.viva_questions or faculty.limitations %}
+  <div class="authcard">
+    <h2>Things to check in person<span class="tag">Not a score</span></h2>
+    {{ m.group("Check before approval", reasons, "rose") }}
+    {{ m.group("Attention flags", faculty.attention_flags, "rose") }}
+    {% if faculty.inconsistencies %}
+    <h3>Record and code do not agree</h3>
+    <ul>{% for i in faculty.inconsistencies %}{% call m.point(severity_dot[i.severity]) %}{{ i.description }} <span class="cite">{{ i.severity }}{% for p in i.locations %} &middot; {{ cite(p) }}{% endfor %}</span>{% endcall %}{% endfor %}</ul>
+    {% endif %}
+    {% if faculty.viva_questions %}
+    <h3>Viva questions</h3>
+    <ul>{% for q in faculty.viva_questions %}{% call m.point("steel") %}{{ q.question }} <span class="cite">checks: {{ q.checks }}</span>{% endcall %}{% endfor %}</ul>
+    {% endif %}
+    {{ m.group("Limitations", faculty.limitations + notes, "steel") }}
+  </div>
+{% endif %}
+{% if faculty.overall_strengths or practice %}
+  <div class="lenses">
+    {{ m.lens("stretch", "Strengths", faculty.overall_strengths) }}
+    {{ m.lens("support", "Needs practice", practice) }}
+  </div>
+{% endif %}
+  <div class="disclaimer">These marks are provisional and advisory. They come from an automatic first reading of the uploaded code and an OCR transcription of the record. No student code was executed. The faculty member decides the final marks.</div>
+{% endblock %}

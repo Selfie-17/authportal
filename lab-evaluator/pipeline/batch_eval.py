@@ -1,0 +1,179 @@
+"""Phases 3 to 5 for a batch: read code, evaluate, render, and list for approval."""
+from datetime import date
+import json
+import os
+import re
+
+from .approval import sync
+from .checks import kit_check
+from .code_reader import manual_pages, read_code
+from .evaluator import checked_transcription, evaluate, lab_name
+from .ingest import BASE, digest, directory, identifier, load_json, options, read, replace
+from .llm import CONTEXTS, OPTIONS, Ollama, Review, gpu_guard
+from .ocr import Halt, fingerprint
+from .reports import environment, faculty_report, student_report
+from .submission import load
+
+# Raise this when a change to the pipeline must redo finished evaluations.
+VERSION = 1
+OUTPUTS = ("code_analysis.json", "evaluation.json", "faculty.html", "student.html")
+
+
+def dump(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def optional(path):
+    return load_json(read(path)) if os.path.lexists(path) else None
+
+
+class Batch:
+    def __init__(self, week, prompts, base=BASE, client=None, guard=gpu_guard, force=False, today=None, settings=None):
+        self.week, self.base, self.force = identifier(week), base, force
+        self.kit = prompts.parent
+        self.prompts = prompts
+        self.input = directory(directory(base / "input") / self.week)
+        self.out = directory(base / "work")
+        for part in (identifier(self.kit.resolve().name), self.week):
+            self.out = directory(self.out / part)
+        self.client = client or Ollama((settings or options())["model"])
+        self.raw_guard, self.started = guard, False
+        self.today = today or date.today().isoformat()
+        self.schemas = {n: load_json(read(self.kit / f"{n}.json")) for n in
+                        ("code_reader_schema", "report_transcription_schema", "output_schema")}
+        self.kit_check = kit_check(self.kit / "validate_output.py")
+        self.manual = read(self.input / "manual.pdf")
+        self.pages = manual_pages(self.manual)
+        self.env = environment()
+
+    def guard(self, client):
+        self.raw_guard(client, first=not self.started)
+        self.started = True
+
+    def one(self, sid):
+        """Evaluate one student. Return the state that describes the result."""
+        out = directory(self.out / identifier(sid))
+        record = load_json(read(out / "ingest.json"))
+        state_path = out / "state.json"
+        state = optional(state_path) or {}
+        if self.force:
+            state = {}
+
+        def store(name, value, key, **extra):
+            data = value if isinstance(value, bytes) else dump(value)
+            replace(out / name, data)
+            state[name] = dict(key=key, sha256=digest(data), **extra)
+            replace(state_path, dump(state))
+
+        def reuse(name, key):
+            saved = state.get(name)
+            if saved and saved["key"] == key and os.path.lexists(out / name):
+                data = read(out / name)
+                if digest(data) == saved["sha256"]:
+                    return load_json(data)
+            # A stale result must not be approved or read by mistake.
+            for later in OUTPUTS[OUTPUTS.index(name):]:
+                (out / later).unlink(missing_ok=True)
+                state.pop(later, None)
+            return None
+
+        def log(stage):
+            def add(entry):
+                with os.fdopen(os.open(out / "llm_log.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as f:
+                    f.write(json.dumps(dict(stage=stage, model=self.client.model, **entry)) + "\n")
+            return add
+        try:
+            state.pop("reason", None)
+            if (record["status"], record["week"], record["student_id"]) != ("ingested", self.week, sid):
+                raise Review(record.get("reason", "The submission was not accepted."))
+            if record["manual"]["sha256"] != digest(self.manual):
+                raise Review("The manual changed during this run. Run it again.")
+            code_files = [f for f in record["files"] if not f["path"].lower().endswith(".pdf")]
+            common = [VERSION, self.client.model, OPTIONS, CONTEXTS, record["kit_hashes"], record["manual"]["sha256"],
+                      record["lab_profile"], record["experiment_ids"]]
+            submission = load(self.input / sid, record)
+            key = fingerprint(["code", common, code_files])
+            analysis = reuse("code_analysis.json", key)
+            if analysis is None:
+                prompt = read(self.prompts / record["lab_profile"] / "code_reader.md").decode()
+                analysis = read_code(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
+                                     submission, log("code_reader"), self.guard)
+                store("code_analysis.json", analysis, key)
+            ocr, transcription = optional(out / "ocr.json"), optional(out / "transcription.json")
+            if ocr is None or transcription is None:
+                reuse("evaluation.json", None)
+                raise Review("The record has no finished OCR result. Run OCR first.")
+            blank = checked_transcription(ocr, transcription, record, self.schemas["report_transcription_schema"])
+            key = fingerprint(["evaluation", common, state["code_analysis.json"]["sha256"], digest(read(out / "transcription.json")),
+                               blank, record["code_uploaded"], record["requested_profile"]])
+            lab = lab_name(read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode())
+            evaluation = reuse("evaluation.json", key)
+            if evaluation is None:
+                prompt = read(self.prompts / record["lab_profile"] / "evaluator.md").decode()
+                evaluation, reasons, notes = evaluate(
+                    self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
+                    analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard)
+                store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
+            saved = state["evaluation.json"]
+            meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"])
+            store("faculty.html", faculty_report(evaluation, meta, saved["reasons"], saved["notes"], self.env).encode(), key)
+            store("student.html", student_report(evaluation["student_view"], meta, self.env).encode(), key)
+            state["status"] = "needs_review" if saved["reasons"] else "evaluated"
+        except Halt:
+            state["status"], state["reason"] = "pending", "The run stopped before this student finished."
+            replace(state_path, dump(state))
+            raise
+        except Review as exc:
+            state["status"], state["reason"] = "needs_review", str(exc)
+        except Exception as exc:  # whatever is wrong with one student must not stop the others
+            state["status"], state["reason"] = "needs_review", f"This submission could not be processed ({type(exc).__name__})."
+        replace(state_path, dump(state))
+        return state
+
+    def others(self, sid):
+        """Ids that would identify another student. Very short names would match normal words."""
+        return {p.name for p in self.input.iterdir() if p.name != sid and len(p.name) >= 4 and re.search(r"\d", p.name)}
+
+    def approvals(self):
+        rows = []
+        for folder in self.out.iterdir():
+            if not folder.is_dir() or not os.path.lexists(folder / "ingest.json"):
+                continue
+            state = optional(folder / "state.json") or {}
+            record = load_json(read(folder / "ingest.json"))
+            total = sha = ""
+            reasons = [state["reason"]] if state.get("reason") else []
+            files = [folder / n for n in ("faculty.html", "student.html")]
+            current = state.get("status") in ("evaluated", "needs_review") and not reasons \
+                and record["status"] == "ingested" and all(os.path.lexists(f) for f in files)
+            if current:
+                evaluation = load_json(read(folder / "evaluation.json"))
+                total = evaluation["marks_summary"]["average_total"]
+                # Hash what faculty actually read, so an edited file also resets approval.
+                sha = digest(b"\0".join(read(f) for f in files))
+                reasons = state["evaluation.json"]["reasons"]
+            elif not reasons:
+                reasons = [record.get("reason", "Not evaluated yet.")]
+            rows.append(dict(student_id=folder.name, status=state.get("status", "needs_review") if record["status"] == "ingested"
+                             else "needs_review", average_total=total, check_needed=" ".join(reasons), report_sha256=sha))
+        return sync(self.out / "review.csv", rows)
+
+    def run(self, results):
+        """One failed student never stops the batch. A busy GPU does, and a rerun continues."""
+        halted = None
+        for sid, status in results.items():
+            if status not in ("ingested", "skipped", "complete"):
+                continue
+            if halted:
+                results[sid] = "pending"
+                continue
+            try:
+                results[sid] = self.one(sid)["status"]
+            except Halt as exc:
+                halted, results[sid] = exc, "pending"
+            except Exception:
+                results[sid] = "write_failed"
+        refused = self.approvals()
+        if halted:
+            raise halted
+        return refused

@@ -1,0 +1,12 @@
+  /* Additions to the reference design. design.css is an exact copy of it. */
+  .notice{ margin: 14px 0 0; padding: 10px 14px; border-left: 3px solid var(--rose); background: var(--rose-soft); font-size: 0.86rem; line-height: 1.5; }
+  .notice.plain{ border-left-color: var(--steel); background: var(--steel-soft); }
+  .exphead{ margin: 34px 0 0; padding: 9px 14px; background: var(--accent-soft); border-radius: 3px; font-family: var(--font-serif); font-weight: 600; font-size: 1rem; }
+  .exphead .tag{ float: right; font-family: var(--font-mono); font-size: 0.8rem; color: var(--accent); }
+  .dim h3, .authcard h3{ font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); margin: 14px 0 8px; }
+  .authcard.neutral{ border-color: var(--rule-strong); background: var(--paper); }
+  .authcard.neutral h2{ color: var(--ink); }
+  .dim li > span, .authcard li > span{ min-width: 0; overflow-wrap: anywhere; }
+  .lens li{ overflow-wrap: anywhere; }
+  .lede{ font-size: 0.95rem; line-height: 1.6; margin: 18px 0 0; }
+  .authcard li .cite{ font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-soft); }

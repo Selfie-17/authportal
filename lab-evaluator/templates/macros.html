@@ -1,0 +1,18 @@
+{% macro facts(items) %}
+  <h2 class="factshead">Submission at a glance</h2>
+  <div class="factbar">
+  {% for n, label in items %}
+    <div class="fact"><span class="n">{{ n }}</span><span class="l">{{ label }}</span></div>
+  {% endfor %}
+  </div>
+{% endmacro %}
+{% macro point(colour) %}<li><i class="dot {{ colour }}"></i><span>{{ caller() }}</span></li>{% endmacro %}
+{% macro group(title, items, colour) %}
+  {% if items %}
+    <h3>{{ title }}</h3>
+    <ul>{% for item in items %}<li><i class="dot {{ colour }}"></i><span>{{ item }}</span></li>{% endfor %}</ul>
+  {% endif %}
+{% endmacro %}
+{% macro lens(kind, title, items) %}
+  {% if items %}<div class="lens {{ kind }}"><div class="lh">{{ title }}</div><ul>{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endif %}
+{% endmacro %}
