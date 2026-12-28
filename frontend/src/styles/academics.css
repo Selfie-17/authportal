@@ -4036,8 +4036,8 @@
   gap: 0.12rem;
 }
 
-.aie-evaluator { min-width: 7rem; }
-.aie-sticky-bar .aie-evaluator { flex-direction: row; align-items: center; margin-left: auto; }
+.aie-sticky-bar .aie-evaluator { flex-direction: row; align-items: center; margin-left: auto; white-space: nowrap; }
+.aie-sticky-bar .aie-evaluator .aie-select { width: auto; }
 .aie-modal-body .aie-evaluator { max-width: 18rem; margin-bottom: 0.75rem; }
 
 .aie-profile-kicker {

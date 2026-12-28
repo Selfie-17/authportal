@@ -1,6 +1,6 @@
 # Status: 2026-12-28
 
-Branch `lab-evaluator-v2`, not pushed. V1 (`analyser/`, the portal and its worker) is live and must not be changed.
+V2 is part of the portal, next to V1. The last section describes how. The sections before it are the history of the stand-alone tool.
 
 ## Phases
 
@@ -127,7 +127,7 @@ This part is about the live V1 portal, not about the V2 evaluator.
 | 4. Backup, go live, re-run one student, then one small job | Backup and restart done. Re-runs wait for the user's confirmation |
 | 5. Re-run all jobs through a queue, one student at a time, with pause and resume | Not started. Needs an OK, with the student count and a time estimate from stage 4 |
 
-- Code: worktree `/home/cse/Documents/authportal-ai-fixes`, branch `ai-evaluation-fixes`, merged into local `main` as c1679a7, not pushed. The live worker reads `analyser/` from disk for every job, so never edit it in the main folder.
+- Code: worktree `/home/cse/Documents/authportal-ai-fixes`, branch `ai-evaluation-fixes`, merged into `main` as adce4b5. The live worker reads `analyser/` from disk for every job, so never edit it in the main folder.
 - Database: migration V36 adds three columns to `lab_evaluation_jobs` and the table `lab_evaluation_artifacts` (OCR text and report HTML). It only adds.
 - Worker: numbered headings in notebook text cells, prompts up to 130,000 characters (num_ctx up to 65536), notes files ignored but listed, exact hold reasons, and the code line of a crash in the log.
 - Page: true counts of generated, skipped and failed, a three-dot menu with Force re-run and Export evaluation ZIP, and a re-run of one student.
@@ -138,19 +138,34 @@ This part is about the live V1 portal, not about the V2 evaluator.
 - The portal runs in the background (log `authportal/logs/portal.log`, process ID in `authportal/logs/portal.pid`), started by `start-portal.sh` in the backup folder. It does not start by itself after a reboot.
 - Start the portal only from a terminal inside the IDE. Ubuntu blocks `bwrap` for processes outside it, and the portal then runs student programs without isolation (only a warning in the log). A lasting fix is an AppArmor rule for `bwrap` (needs sudo) and `COMPILER_SANDBOX=required`.
 
-## Next: V2 as a second evaluator in the portal (2026-12-28)
+## V2 as a second evaluator in the portal (2026-12-28)
 
-**Order from the user:** make V2 (`lab-evaluator`) live in the portal beside V1 and push it to `main`. Stop and ask if a step fails or anything is unsafe.
+**Order from the user:** make V2 live in the portal beside V1 and push it to `main`. Stop and ask if a step fails or anything is unsafe.
 
-- Code: worktree `/home/cse/Documents/authportal-v2`, branch `evaluator-v2-portal`, started from local `main`.
-- Admin only: an "Evaluator" choice, V1 or V2, beside Evaluate and in Force re-run. V1 is the default. The version is saved with the job and shown on every job and report. "Retry failed" keeps the version of the job.
-- Only the chosen version runs. No silent fallback. One queue and one GPU job at a time for both. A re-run is a new revision and old reports stay.
-- Reports are drafts until faculty check them. No automatic email. V2 never runs student code. Unsupported or too long work becomes needs_review with the reason.
-- The user names the V2 profile of each subject. Never guess it.
-- Release order: all tests, one synthetic submission end to end, backup and rollback commands, scan for private data, merge and push without force, restart from an IDE terminal when no job runs, sandbox check, sudo command for the page. After the user's login check, one student with V2, then wait.
-- **Not included:** unfinished V1 matching fixes (notebooks saved as HTML, several PDFs, headings by wording or order, a report for every student). They are uncommitted in `/home/cse/Documents/authportal-ai-fixes`. Do not merge or delete them.
+How it works:
+- `analyser/portal_agent.py` takes one job at a time, for both versions. For V1 it starts `analyser/portal_worker.py`, for V2 `lab-evaluator/portal_run.py` with the Python of the OCR environment (`RGUKT_V2_PYTHON`, default `~/Report-Analyser/.venv-paddle18/bin/python`). A version that cannot run fails the job. Nothing falls back.
+- `portal_run.py` unpacks the export with `portal_import.py`, builds the V2 folder layout in the private job folder, reads all records with PaddleOCR, frees the GPU, then evaluates. It waits up to 10 minutes for the GPU, because the model of a V1 job stays loaded for about 5. It never unloads a model that somebody else loaded.
+- Admin only: "Evaluator" beside the Evaluate button and in Force re-run. V1 is the default. The version is stored in `lab_evaluation_jobs.evaluator` (migration V37) and shown on jobs, reports and teacher drafts. "Retry failed" keeps the version.
+- The portal refuses results that name another version than the job.
+- V2 jobs never send an email. V1 jobs still tell the administrator who started them, as before.
+- Unsupported files (also .zip and .txt), more than one PDF, unreadable pages and too long work become NEEDS_REVIEW with the reason. A busy GPU becomes FAILED, so that "Retry failed" works.
+- V2 needs exactly one lab manual PDF for the week. Pasted manual text is refused. The typed instructions of a week are not used, and the report says so.
+- Reports are drafts. Only a teacher of the lab can make marks official. V2 never runs student code.
 
-| Step | State |
+Profiles, chosen by the user, in `EvaluatorV2Profiles.java`. Never guess one:
+
+| Subject | V2 profile |
 |---|---|
-| Build | Started |
-| Release | Not started |
+| DSP | `basic_python` (temporary substitute: Data Science Python) |
+| DS | `ads_python_lab` |
+| OOPS, oops lab E-04 | `oop_java_lab` |
+| WT | `web_technologies_lab` |
+| ML, Reinforcement Learning, Design Thinking and all others | none yet, so V2 cannot be chosen. The user will supply prompts later. |
+
+Checks: 464 backend, 69 worker, 102 V2 and 31 page tests pass. One synthetic submission went from upload to both reports with the real models: 3 pages, 165 s, GPU peak 9,190 MiB, all of it freed. A stopped job leaves no OCR process behind. The old portal version starts on the upgraded database.
+
+Next steps:
+1. Start the new portal and worker, and let the user copy the page to nginx.
+2. After the user's login check, one student with V2. Show the result and wait before any batch.
+
+**Not included:** unfinished V1 matching fixes (notebooks saved as HTML, several PDFs, headings by wording or order, a report for every student). They are uncommitted in the worktree `authportal-ai-fixes`. Do not merge or delete them.
