@@ -112,3 +112,25 @@ Planted wrong outputs: the model found 1 of 2 in the 15-question lab (page 14, n
 10. Which crop or OCR result reads code most accurately is unknown. No typed reference pages exist yet.
 11. The comparison table reads words and numbers only. It links a record line to a program by the function or variable name. A student who uses another word, such as "greatest common divisor" for gcd_of, gets "check". Symbols, pictures and the correctness of the program are not compared. It has not been tried on real OCR text.
 12. Marks can be too generous. The 15-question lab got 98 with two wrong outputs in the record, and D3 mentions only one of them.
+
+## V1 portal: AI Evaluations work (2026-12-28)
+
+This part is about the live V1 portal, not about the V2 evaluator.
+
+**Rules from the user:** work in stages and wait for an OK after each. No push. Force re-run sends no email. Do not print student names, IDs or report contents. Partial reports are OFF by default. Do not force re-run anything until the user confirms that login, upload and the AI Evaluations page work.
+
+| Stage | State |
+|---|---|
+| 1. Causes of failed and held jobs | Done |
+| 2. Fixes | Built and tested in the separate copy, not live at the time of writing |
+| 3. Force re-run menu, evaluation ZIP | Built and tested in the separate copy, not live at the time of writing |
+| 4. Backup, go live, re-run one student, then one small job | Backup and go-live approved. Re-runs wait for the user's confirmation |
+| 5. Re-run all jobs through a queue, one student at a time, with pause and resume | Not started. Needs an OK, with the student count and a time estimate from stage 4 |
+
+- Code: worktree `/home/cse/Documents/authportal-ai-fixes`, branch `ai-evaluation-fixes`, to be merged into local `main`. The live worker reads `analyser/` from disk for every job, so never edit it in the main folder.
+- Database: migration V36 adds three columns to `lab_evaluation_jobs` and the table `lab_evaluation_artifacts` (OCR text and report HTML). It only adds.
+- Worker: numbered headings in notebook text cells, prompts up to 130,000 characters (num_ctx up to 65536), notes files ignored but listed, exact hold reasons, and the code line of a crash in the log.
+- Page: true counts of generated, skipped and failed, a three-dot menu with Force re-run and Export evaluation ZIP, and a re-run of one student.
+- Export ZIP: evaluation, OCR text, report HTML, lab PDF of the week, and student PDFs only on request. Evaluations made before the update have no stored OCR text or report HTML.
+- Numbers from stage 1: 48 jobs, 272 attempts, 139 submissions, 31 with a report. With the new code 18 of 55 notebooks without question numbers match at least 7 of 15 questions, 14 of them all 15.
+- Go-live order: backup and rollback commands, commit and merge, build, check that no job is queued or running, restart portal and worker, check logs. The user copies the page to `/var/www/authportal` with sudo.
