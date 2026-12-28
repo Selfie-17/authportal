@@ -105,7 +105,7 @@ Planted wrong outputs: the model found 1 of 2 in the 15-question lab (page 14, n
 3. Scores without cited evidence are listed in check_needed, so many reports may have an entry there.
 4. Other upload types, such as .csv datasets, send a student to review.
 5. A scanned manual does not work. It must contain real text.
-6. **One wrong reference can lose a whole evaluation.** Every retry in the 12288 test was caused by wrong evidence ids, and none by the answer limit. The 345-word record ended in needs_review only because concepts_needing_practice cited I1. That list supports no mark. A retry at temperature 0 often repeats the same mistake.
+6. **One wrong reference could lose a whole evaluation (handled since 2026-12-28, see the first real job below).** Every retry in the 12288 test was caused by wrong evidence ids, and none by the answer limit. The 345-word record ended in needs_review only because concepts_needing_practice cited I1. That list supports no mark. A retry at temperature 0 often repeats the same mistake.
 7. The model did not write the requested "Profile conflict:" item, and its D5 reason mentions the record guide of the substitute profile. Python now reports a shared experiment id.
 8. Older jsonschema releases cannot resolve the kit schema's relative $id. This is handled in memory.
 9. `evaluate.py --ocr` with cropping and the page limit has not run on the GPU through that command.
@@ -148,7 +148,7 @@ How it works:
 - Admin only: "Evaluator" beside the Evaluate button and in Force re-run. V1 is the default. The version is stored in `lab_evaluation_jobs.evaluator` (migration V37) and shown on jobs, reports and teacher drafts. "Retry failed" keeps the version.
 - The portal refuses results that name another version than the job.
 - V2 jobs never send an email. V1 jobs still tell the administrator who started them, as before.
-- Unsupported files (also .zip and .txt), more than one PDF, unreadable pages and too long work become NEEDS_REVIEW with the reason. A busy GPU becomes FAILED, so that "Retry failed" works.
+- Unsupported files (also .zip and .txt), several handwritten PDFs, records with many unread pages and too long work become NEEDS_REVIEW with the reason. A busy GPU becomes FAILED, so that "Retry failed" works.
 - V2 needs exactly one lab manual PDF for the week. Pasted manual text is refused. The typed instructions of a week are not used, and the report says so.
 - Reports are drafts. Only a teacher of the lab can make marks official. V2 never runs student code.
 
@@ -162,10 +162,24 @@ Profiles, chosen by the user, in `EvaluatorV2Profiles.java`. Never guess one:
 | WT | `web_technologies_lab` |
 | ML, Reinforcement Learning, Design Thinking and all others | none yet, so V2 cannot be chosen. The user will supply prompts later. |
 
-Checks: 464 backend, 69 worker, 102 V2 and 31 page tests pass. One synthetic submission went from upload to both reports with the real models: 3 pages, 165 s, GPU peak 9,190 MiB, all of it freed. A stopped job leaves no OCR process behind. The old portal version starts on the upgraded database.
+Checks: 464 backend, 69 worker, 111 V2 and 31 page tests pass. One synthetic submission went from upload to both reports with the real models: 3 pages, 165 s, GPU peak 9,190 MiB, all of it freed. A stopped job leaves no OCR process behind. The old portal version starts on the upgraded database.
+
+### First real job: 6 submissions held, 0 reports (2026-12-28)
+
+| Reason shown | Cause | Change |
+|---|---|---|
+| Too long for 65536 tokens (2) | A notebook saved as a web page holds about 300 KB of Jupyter's own styling. 165,000 to 174,000 tokens for about 5,000 tokens of work. | `pipeline/notebook_page.py` reads its cells and saved outputs. If any other visible text exists, the whole file is used as before. On the 3 real pages, no visible character was lost. |
+| OCR incomplete for one page (2) | The OCR model loops on one image of a page until the 120 s limit. | The page is read again: full page without the crop, then at 1400 and 1100 pixels, 60 s each. |
+| Two PDFs (1) | A typed printout beside the handwritten record. | The only PDF without its own text is the record. The typed one is named on the teacher's page. Two handwritten PDFs are still not guessed between. |
+| Failed checks 3 times (1) | Known problem 6: `concepts_needing_practice` cited I1 on every retry. | After one failed model retry, references to things that are not evidence are removed and named as a reason for a check. Marks and text stay as they are, and all checks run again. |
+
+A student who uploads one notebook twice (.ipynb and saved as a web page) made the model forget which one it cites. When all cells and outputs are the same, the copy is read once and named in the notes. Notebooks that differ are both read.
+
+Repeated privately on the same 6 submissions with the real models: 5 of 5 got both reports in one run, 3 of them after removed references. The sixth had the two copies. A submission takes about 6 to 10 minutes after OCR, because most first answers fail a check and are asked again.
+
+If one page (or up to 10% of the pages) still cannot be read, the draft is written, says which pages it does not consider, and is marked "Needs review". With more unread pages there is no draft.
 
 Next steps:
-1. Start the new portal and worker, and let the user copy the page to nginx.
-2. After the user's login check, one student with V2. Show the result and wait before any batch.
+1. Force re-run the 6 held submissions with V2, and let the teacher check the drafts.
 
 **Not included:** unfinished V1 matching fixes (notebooks saved as HTML, several PDFs, headings by wording or order, a report for every student). They are uncommitted in the worktree `authportal-ai-fixes`. Do not merge or delete them.

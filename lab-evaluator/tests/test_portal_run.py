@@ -10,6 +10,7 @@ import zipfile
 import portal_run
 from pipeline.ocr import Halt
 from tests.fake_ollama import FakeOllama
+from tests.test_code_reader import text_pdf
 
 FIXTURE = Path(__file__).resolve().parents[2] / "analyser/portal-fixture.zip"
 FREE = lambda: None  # noqa: E731
@@ -127,7 +128,27 @@ class PortalJob(unittest.TestCase):
             answer = ValueError("x")
         rows = self.run_job(engine=Bad)
         self.assertEqual(rows["DEMO001"]["status"], "NEEDS_REVIEW")
-        self.assertIn("OCR is incomplete", rows["DEMO001"]["message"])
+        self.assertIn("OCR could not read page(s)", rows["DEMO001"]["message"])
+
+    def test_a_typed_extra_pdf_is_named_and_two_records_are_not_guessed(self):
+        def second(pdf):
+            def change(files):
+                path = next(n for n in files if n.endswith("DEMO001/metadata.json"))
+                meta = json.loads(files[path])
+                meta["report_files"].append(dict(meta["report_files"][0], file_id=998, original_filename="second.pdf", path="report/second.pdf",
+                                                 size_bytes=len(pdf), sha256=hashlib.sha256(pdf).hexdigest()))
+                meta["warnings"] = ["multiple_reports_ordered_by_file_id"]
+                files[path] = json.dumps(meta).encode()
+                files[path.replace("metadata.json", "report/second.pdf")] = pdf
+            return change
+        row = self.run_job(second(text_pdf([["printed words of the program output"] * 12])))["DEMO001"]
+        self.assertEqual(row["status"], "DRAFT")
+        self.assertIn("second.pdf", row["message"])
+        self.assertIn("second.pdf", row["reportHtml"])
+        self.assertNotIn("second.pdf", row["studentHtml"])
+        row = self.run_job(second(text_pdf([["two words"]])))["DEMO001"]
+        self.assertEqual(row["status"], "NEEDS_REVIEW")
+        self.assertIn("found 2", row["message"])
 
     def test_a_job_of_another_version_is_refused(self):
         with self.assertRaises(ValueError):

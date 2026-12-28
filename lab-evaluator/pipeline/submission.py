@@ -4,6 +4,7 @@ import json
 import re
 
 from .ingest import digest, directory, load_json, read
+from .notebook_page import notebook_page
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # Loose on purpose: OCR changes brackets and keywords. A false hit only asks for a check.
@@ -66,6 +67,19 @@ def output_text(output):
     return kind, "\n".join(parts), hidden
 
 
+def content(book):
+    """What a notebook says, for comparing two copies. Code keeps its indentation. Markdown signs are not on a web page."""
+    cells = []
+    for cell in book["cells"]:
+        source = joined(cell["source"])
+        if cell["cell_type"] == "code":
+            source = "\n".join(row.rstrip() for row in lines(source)).strip("\n")
+        else:
+            source = "".join(re.sub(r"[#*`_]", "", source).split())
+        cells.append((cell["cell_type"], source, "".join("".join(output_text(o)[1] for o in cell.get("outputs", [])).split())))
+    return cells
+
+
 class Submission:
     """Everything later stages may cite: files, cells and their exact line counts."""
 
@@ -74,6 +88,8 @@ class Submission:
         self.sources = {}  # (notebook, cell number) -> (cell type, text), to check citations
         self.outputs = {}  # (notebook, cell number) -> saved outputs, for the faculty comparison table
         self.hidden_images = 0
+        self.saved_pages = []  # notebooks that were uploaded as a web page
+        self.copies = []  # (web page, notebook with exactly the same cells and outputs)
 
     @property
     def text(self):
@@ -121,7 +137,7 @@ def load(folder, record):
     """Read the exact files that were inventoried. A changed file stops this student."""
     result = Submission()
     entries = [f for f in record["files"] if not f["path"].lower().endswith(".pdf")]
-    several = sum(f["path"].lower().endswith(".ipynb") for f in entries) > 1
+    contents = []
     for entry in entries:
         path = directory(folder)
         parts = entry["path"].split("/")
@@ -132,10 +148,27 @@ def load(folder, record):
         data = read(path / parts[-1])
         if digest(data) != entry["sha256"]:
             raise ValueError("changed since ingestion")
-        if entry["path"].lower().endswith(".ipynb"):
-            result.add_notebook(entry["path"], load_json(data), several)
+        name = entry["path"].lower()
+        text = None if name.endswith(".ipynb") else data.decode("utf-8-sig")
+        book = load_json(data) if text is None else notebook_page(text) if name.endswith((".html", ".htm")) else None
+        if book and text is not None:
+            result.saved_pages.append(entry["path"])
+        contents.append((entry["path"], text, book))
+    notebooks = {name: content(book) for name, text, book in contents if book is not None and text is None}
+    for name in list(result.saved_pages):
+        page = content(next(book for other, _, book in contents if other == name))
+        same = next((other for other, value in notebooks.items() if value == page), None)
+        if same:
+            result.saved_pages.remove(name)
+            result.copies.append((name, same))
+    dropped = {name for name, _ in result.copies}
+    contents = [c for c in contents if c[0] not in dropped]
+    several = sum(book is not None for _, _, book in contents) > 1
+    for name, text, book in contents:
+        if book is None:
+            result.add_file(name, text)
         else:
-            result.add_file(entry["path"], data.decode("utf-8-sig"))
+            result.add_notebook(name, book, several)
     return result
 
 

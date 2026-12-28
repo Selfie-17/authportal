@@ -61,7 +61,29 @@ class OCR(unittest.TestCase):
         self.assertNotIn("private", str(doc))
         self.fake.responses.clear()
         self.assertEqual(self.run_fake()[1], 1)
-        self.assertEqual(self.fake.calls, [1,2,3,1,2])
+        self.assertEqual(self.fake.calls, [1,2,2,2,3,1,2])  # the failed page was tried at three sizes
+
+    def test_a_stuck_page_is_read_at_another_size(self):
+        sizes = []
+
+        def recognize(image):
+            sizes.append(image)
+            if image == [2, 1800]:
+                raise TimeoutError
+            return "text"
+        self.fake.recognize = recognize
+        with patch("pipeline.ocr.pdf_pages", return_value=3):
+            doc, _ = extract(b"fake", self.out, self.fake, renderer=lambda _, page, edge: [page, edge])
+        self.assertEqual(doc["status"], "complete")
+        self.assertEqual(sizes, [[1, 1800], [2, 1800], [2, 1400], [3, 1800]])
+        self.assertEqual([p.get("retried") for p in doc["pages"]], [None, 1400, None])
+
+    def test_a_stuck_crop_is_read_from_the_full_page_first(self):
+        self.fake.recognize = lambda image: "text" if image == b"full" else self.fail("crop is stuck")
+        crop = lambda _, page, edge: (b"crop", dict(status="cropped"))
+        with patch("pipeline.ocr.pdf_pages", return_value=1), patch("pipeline.ocr.render", return_value=b"full"):
+            doc, _ = extract(b"fake", self.out, self.fake, renderer=crop)
+        self.assertEqual((doc["status"], doc["pages"][0]["retried"]), ("complete", "full page"))
 
     def test_corrupt_page(self):
         doc, _ = self.run_fake()

@@ -138,8 +138,11 @@ def gpu_guard(client, first=False):
         raise Halt("V1 worker or another Ollama model is active. Stopping evaluation.")
 
 
-def ask(client, system, user, schema, check, log, guard=gpu_guard):
-    """Return a checked answer, or raise Review after two retries with the errors."""
+def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None):
+    """Return a checked answer, or raise Review after two retries with the errors.
+
+    repair(answer) may fix formal mistakes that the model did not correct itself. The result is checked again.
+    """
     base = [dict(role="system", content=system), dict(role="user", content=user)]
     previous, errors, smallest = None, [], CONTEXTS[0]
     for attempt in range(1 + RETRIES):
@@ -184,6 +187,9 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard):
                 errors = ["The answer was not valid JSON."]
             else:
                 errors = check(answer)
+                if errors and repair and attempt and repair(answer) and not check(answer):
+                    log(dict(entry, result="ok_after_repair", errors=errors[:40]))
+                    return answer
         log(dict(entry, result="ok" if not errors else "failed_checks", errors=errors[:40]))
         if not errors:
             return answer

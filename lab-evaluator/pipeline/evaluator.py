@@ -4,7 +4,7 @@ import re
 
 import jsonschema
 
-from .checks import blocking_reasons, citation_errors, finish, reference_help, student_errors, wrong_cells
+from .checks import blocking_reasons, citation_errors, drop_references, finish, reference_help, student_errors, wrong_cells
 from .code_reader import compact, manual_text
 from .llm import Review, ask, gpu_guard
 from .submission import addressed_to_grader, handwritten_code_pages
@@ -16,6 +16,17 @@ SUBSTITUTE = (
     "Its experiment list and record guide describe other experiments, even where an id is the same. "
     "Do not use them as requirements. If the course context conflicts with the manual, follow the manual and "
     "describe the conflict in one faculty_view.limitations item that starts with \"Profile conflict:\".\n")
+
+
+# A record with more unread pages than this share (one page is always allowed) is not evaluated at all.
+UNREAD_SHARE = .1
+
+
+def unread_reason(ocr):
+    """Pages marked [illegible] in the transcription. The draft is then held for a person."""
+    failed = [str(p["page"]) for p in ocr["pages"] if p["status"] not in ("ok", "empty")]
+    return [f"OCR could not read record page(s) {', '.join(failed)}. The draft does not consider them. "
+            "Read the original pages before using these marks."] if failed else []
 
 
 def lab_name(profile_text):
@@ -36,8 +47,8 @@ def checked_transcription(ocr, transcription, record, schema):
     if pages != list(range(1, count + 1)) or covered != pages:
         raise Review("The transcription does not cover every page from page 1.")
     failed = [p["page"] for p in ocr["pages"] if p["status"] not in ("ok", "empty")]
-    if failed:
-        raise Review(f"OCR is incomplete for page(s) {', '.join(map(str, failed))}. Run OCR again.")
+    if len(failed) == count or len(failed) > max(1, count * UNREAD_SHARE):
+        raise Review(f"OCR could not read page(s) {', '.join(map(str, failed))}, also not at other sizes. Review the record by hand.")
     text = {s["pages"][0]: s["text"] for s in transcription["sections"]}
     if any(p["status"] == "ok" and text[p["page"]] != p["text"] for p in ocr["pages"]):
         raise Review("The transcription does not match the OCR result. Run OCR again.")
@@ -82,15 +93,28 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
         found += citation_errors(answer, submission, transcription)
         return reference_help(answer, found) + found + wrong_cells(answer, submission) \
             + student_errors(answer["student_view"], names, other_ids)
+    removed = []
+
+    def repair(answer):
+        found = drop_references(answer)
+        removed[:] = [answer, found]
+        return found
     answer = ask(client, prompt, message(pages, record, submission, code_analysis, transcription, schema, lab),
-                 schema, check, log, guard)
+                 schema, check, log, guard, repair)
     code_pages = handwritten_code_pages(transcription)
     flagged = addressed_to_grader(submission.text, *(s["text"] for s in transcription["sections"]))
     reasons = blocking_reasons(answer, record, submission, transcription, code_pages, flagged, blank_pages)
+    if removed and removed[0] is answer:
+        reasons.append(f"The evaluator cited {', '.join(removed[1])}, which are not evidence items. These references were removed. "
+                       "The marks were not changed. Check the reasons for the marks.")
     notes = []
     if code_pages:
         notes.append(f"Handwritten code may appear on record page(s) {', '.join(map(str, code_pages))}. "
                      "It was not used to judge the program.")
+    if submission.saved_pages:
+        notes.append(f"{', '.join(submission.saved_pages)}: a notebook saved as a web page. All cells and saved outputs were read. "
+                     "Jupyter's own page styling was left out.")
+    notes += [f"{page} has exactly the same cells and outputs as {same}, so only {same} is cited." for page, same in submission.copies]
     if submission.hidden_images:
         notes.append(f"{submission.hidden_images} saved picture(s) in the notebook could not be read.")
     empty = [i for i, p in enumerate(pages, 1) if not p.strip()]

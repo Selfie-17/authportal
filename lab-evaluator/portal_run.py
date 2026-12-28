@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -59,12 +60,32 @@ class Pages(PageWorker):
 class Student:
     def __init__(self, work, row):
         self.work, self.sid, self.meta = work, row["student_id"], row["portal"]
-        self.done = None
+        self.done, self.reasons = None, []
 
     def finish(self, status, message, **extra):
         self.done = dict(workId=self.work, studentId=self.sid, handinId=self.meta["handin_id"],
                          revision=self.meta["revision"], status=status, message=message[:2000],
                          **{"evaluation": None, **extra})
+
+
+def typed(path):
+    """A PDF with its own text, such as a printout. A photographed or scanned record has none."""
+    done = subprocess.run(["/usr/bin/pdftotext", str(path), "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    return done.returncode == 0 and len(done.stdout.split()) >= 50
+
+
+def one_record(row, source):
+    """With several PDFs, use the only handwritten one. Two handwritten PDFs are never guessed between."""
+    pdfs = [f for f in row["files"] if f["filename"].lower().endswith(".pdf")]
+    if row["status"] == "ready" or len(pdfs) < 2 or not all("path" in f for f in pdfs):
+        return row, []
+    scans = [f for f in pdfs if not typed(source / f["path"])]
+    issues = [i for i in row["issues"] if not i.startswith("Expected one PDF") and i != "multiple_reports_ordered_by_file_id"]
+    if len(scans) != 1 or issues:
+        return row, []
+    names = ", ".join(f["filename"] for f in pdfs if f is not scans[0])
+    return dict(row, status="ready", files=[f for f in row["files"] if f not in pdfs or f is scans[0]]), \
+        [f"More than one PDF was uploaded. Only the handwritten record was read. Check the typed PDF by hand: {names}."]
 
 
 def problem(row):
@@ -105,6 +126,8 @@ class Week:
             part.mkdir(mode=0o700)
         ready = []
         for student, row in zip(self.students, manifest["students"]):
+            if row["status"] != "not_submitted":
+                row, student.reasons = one_record(row, folder)
             why = problem(row) if row["status"] != "not_submitted" else None
             if row["status"] == "not_submitted":
                 student.finish("SKIPPED", "No submission.")
@@ -145,6 +168,7 @@ class Week:
     def evaluate(self, student, client, guard):
         if self.batch is None:
             self.batch = Batch(self.name, PROMPTS, self.base, client, guard)
+        self.batch.known[student.sid] = student.reasons
         state = self.batch.one(student.sid)
         out = self.out / student.sid
         text = out / "transcription.json"
@@ -159,8 +183,9 @@ class Week:
             notes.append("V2 used the lab manual PDF only. The typed instructions of this week were not used.")
         # The teacher's page shows the evaluation, so the reasons for a check must be in it too.
         flags = result["faculty_view"]["attention_flags"]
-        flags[:0] = [WARNING, *saved["reasons"], *notes]
-        message = "Needs review: " + " ".join(saved["reasons"]) if saved["reasons"] else WARNING
+        reasons = saved["reasons"]
+        flags[:0] = [WARNING, *reasons, *notes]
+        message = "Needs review: " + " ".join(reasons) if reasons else WARNING
         student.finish("DRAFT", message, evaluation=result, **extra,
                        reportHtml=read(out / "faculty.html").decode(), studentHtml=read(out / "student.html").decode())
 

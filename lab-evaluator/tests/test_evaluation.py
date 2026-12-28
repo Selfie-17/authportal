@@ -179,7 +179,7 @@ class Evaluation(Week):
 
     def test_too_long_or_incomplete_records_are_never_cut(self):
         self.student("LONG01", pages=["word 12345 " * 700] * 50)
-        self.student("FAIL01", pages=[RuntimeError("x"), THEORY])
+        self.student("FAIL01", pages=[RuntimeError("x"), RuntimeError("x"), THEORY])
         self.student("LOST01", pages=[THEORY, THEORY])
         path = self.out / "LOST01/transcription.json"
         document = json.loads(path.read_text())
@@ -192,11 +192,19 @@ class Evaluation(Week):
             self.assertFalse(any("<report_transcription>" in r["messages"][1]["content"] for r in fake.chats()))
         reasons = {s: r["check_needed"] for s, r in self.rows().items()}
         self.assertIn("Nothing was cut", reasons["LONG01"])
-        self.assertIn("OCR is incomplete for page(s) 1", reasons["FAIL01"])
+        self.assertIn("OCR could not read page(s) 1, 2", reasons["FAIL01"])
         self.assertIn("every page from page 1", reasons["LOST01"])
         self.assertIn("Run OCR first", reasons["NOOCR1"])
         self.answer("LOST01", approved="yes", faculty_checked="yes")
         self.assertIn("LOST01", Batch("W01", KIT / "prompts", self.base, object(), None).approvals())
+
+    def test_one_unread_page_is_evaluated_and_named(self):
+        self.student("PAGE01", pages=[THEORY, RuntimeError("x"), THEORY])
+        with FakeOllama() as fake:
+            self.assertEqual(self.run_batch(fake), {"PAGE01": "needs_review"})
+            self.assertIn("[illegible]", fake.chats()[-1]["messages"][1]["content"])
+        self.assertIn("could not read record page(s) 2", (self.out / "PAGE01/faculty.html").read_text())
+        self.assertNotIn("could not read", (self.out / "PAGE01/student.html").read_text())
 
     def test_blank_first_page_is_evaluated_and_flagged(self):
         self.student("DEMO01", pages=["", THEORY])
@@ -238,6 +246,22 @@ class Evaluation(Week):
         with FakeOllama(script={"evaluator": [cases[0][0]] * 3}) as fake:
             self.assertEqual(self.run_batch(fake, ["DEMO01"], force=True), {"DEMO01": "needs_review"})
         self.assertFalse((self.out / "DEMO01/student.html").exists())  # no stale report remains
+
+    def test_a_wrong_reference_that_stays_is_removed_and_named(self):
+        def wrong(answer):
+            answer["faculty_view"]["concepts_needing_practice"] = [dict(concept="Loops", evidence_refs=["E1", "I1"])]
+            return answer
+        self.student("DEMO01")
+        with FakeOllama(script={"evaluator": [wrong] * 3}) as fake:
+            self.assertEqual(self.run_batch(fake), {"DEMO01": "needs_review"})
+            self.assertEqual(len(fake.chats()), 3)  # one code reading, one answer, one model retry
+        value = self.load("DEMO01", "evaluation.json")
+        self.assertEqual(value["faculty_view"]["concepts_needing_practice"][0]["evidence_refs"], ["E1"])
+        self.assertEqual(value["faculty_view"]["experiments"][0]["marks"]["total"], 54)
+        self.assertIn("cited I1", self.rows()["DEMO01"]["check_needed"])
+        # The model's own correction is preferred, and then nothing is reported.
+        with FakeOllama(script={"evaluator": [wrong]}) as fake:
+            self.assertEqual(self.run_batch(fake, force=True), {"DEMO01": "evaluated"})
 
     def test_scores_without_evidence_and_text_to_the_grader(self):
         def bare(answer):

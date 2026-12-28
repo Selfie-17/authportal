@@ -78,7 +78,8 @@ def location_errors(where, place, submission, transcription):
     if source == "notebook_cell":
         names = [place["file"]] if "file" in place else list(submission.cells)
         if len(names) != 1:
-            return [f"{where}: name the notebook in \"file\"."]
+            return [f"{where}: name the notebook in \"file\". Every notebook_cell location needs it here, also in code_locations. "
+                    f"Use one of: {', '.join(submission.cells)}."]
         cells = submission.cells.get(names[0], {})
         if place["cell_index"] not in cells:
             return [f"{where}: notebook cell {place['cell_index']} does not exist."]
@@ -127,6 +128,30 @@ def reference_help(answer, found):
             f"Remove {', '.join(bad)} from every evidence_refs list. Ids such as R1 (record section), I1 (inconsistency) or C1 "
             "(code reader issue) are not evidence ids. To rely on one, add an evidence item with a new E id and its location, "
             "then cite that E id."]
+
+
+def drop_references(answer):
+    """Remove references to things that are not evidence. Return the removed ids. Marks and text stay as they are."""
+    try:
+        faculty = answer["faculty_view"]
+        evidence = {e["id"] for e in faculty["evidence"]}
+        others = {i["id"] for i in faculty["inconsistencies"]}
+    except (KeyError, TypeError):
+        return []
+    removed = set()
+
+    def visit(value):
+        for key, item in value.items() if isinstance(value, dict) else ():
+            allowed = dict(evidence_refs=evidence, related_refs=evidence | others).get(key)
+            if allowed is not None and isinstance(item, list):
+                removed.update(str(r) for r in item if r not in allowed)
+                value[key] = [r for r in item if r in allowed]
+            else:
+                visit(item)
+        for item in value if isinstance(value, list) else ():
+            visit(item)
+    visit(faculty)
+    return sorted(removed)
 
 
 def citation_errors(answer, submission, transcription):

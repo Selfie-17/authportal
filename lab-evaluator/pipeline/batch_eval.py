@@ -8,7 +8,7 @@ from .approval import sync
 from .checks import kit_check
 from .compare import compare
 from .code_reader import manual_pages, read_code
-from .evaluator import checked_transcription, evaluate, lab_name
+from .evaluator import checked_transcription, evaluate, lab_name, unread_reason
 from .ingest import BASE, digest, directory, identifier, load_json, options, read, replace
 from .llm import CONTEXTS, OPTIONS, Ollama, Review, gpu_guard
 from .ocr import Halt, fingerprint
@@ -16,7 +16,7 @@ from .reports import environment, faculty_report, student_report
 from .submission import load
 
 # Raise this when a change to the pipeline must redo finished evaluations.
-VERSION = 2
+VERSION = 3
 OUTPUTS = ("code_analysis.json", "evaluation.json", "faculty.html", "student.html")
 
 
@@ -39,6 +39,7 @@ class Batch:
             self.out = directory(self.out / part)
         self.client = client or Ollama((settings or options())["model"])
         self.raw_guard, self.started = guard, False
+        self.known = {}  # student -> reasons for a check that were found before this batch
         self.today = today or date.today().isoformat()
         self.schemas = {n: load_json(read(self.kit / f"{n}.json")) for n in
                         ("code_reader_schema", "report_transcription_schema", "output_schema")}
@@ -106,7 +107,7 @@ class Batch:
                 raise Review("The record has no finished OCR result. Run OCR first.")
             blank = checked_transcription(ocr, transcription, record, self.schemas["report_transcription_schema"])
             key = fingerprint(["evaluation", common, state["code_analysis.json"]["sha256"], digest(read(out / "transcription.json")),
-                               blank, record["code_uploaded"], record["requested_profile"]])
+                               blank, unread_reason(ocr), self.known.get(sid, []), record["code_uploaded"], record["requested_profile"]])
             profile_text = read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode()
             # A substitute profile's course name and code would be wrong on the report.
             lab = "Basic Python Lab" if record["requested_profile"] == "basic_python" else lab_name(profile_text)
@@ -116,6 +117,7 @@ class Batch:
                 evaluation, reasons, notes = evaluate(
                     self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
                     analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text)
+                reasons = self.known.get(sid, []) + unread_reason(ocr) + reasons
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]
             meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"])

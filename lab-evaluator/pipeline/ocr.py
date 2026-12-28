@@ -53,6 +53,26 @@ def transcript(doc):
                 sections=sections, limitations=limits)
 
 
+# The model can loop on one image of a page and read another image of the same page well. A page that got stuck is
+# therefore read again: first the full page without the crop, then smaller images.
+RETRY_EDGES = (1400, 1100)
+
+
+def images(pdf, page, edge, renderer, row):
+    """Yield (image, what was changed) for each attempt at one page."""
+    def first(size):
+        image = renderer(pdf, page, size)
+        if isinstance(image, tuple):
+            image, row["crop"] = image
+        return image
+    yield first(edge), None
+    if row.get("crop", {}).get("status") == "cropped":
+        yield render(pdf, page, edge), "full page"
+    for size in RETRY_EDGES:
+        if size < edge:
+            yield first(size), size
+
+
 class Halt(RuntimeError):
     """Resource guard. Never attempt additional pages once triggered."""
 
@@ -104,14 +124,25 @@ def _extract(pdf, out, engine, edge, force, renderer, page_timeout, source):
         engine.peak_gpu_mib = None
         engine.metrics = {}
         try:
-            deadline = time.monotonic() + page_timeout if page_timeout else None
-            image = renderer(pdf, i, edge)
-            if isinstance(image, tuple):
-                image, row["crop"] = image
-            text = engine.recognize_until(image, deadline) if deadline else engine.recognize(image)
-            if not isinstance(text, str):
-                raise ValueError("bad OCR response")
-            text.encode("utf-8")
+            problem = None
+            for image, change in images(pdf, i, edge, renderer, row):
+                try:
+                    # A normal page takes a small part of the limit, so a retry gets half of it.
+                    deadline = time.monotonic() + page_timeout / (2 if change else 1) if page_timeout else None
+                    text = engine.recognize_until(image, deadline) if deadline else engine.recognize(image)
+                    if not isinstance(text, str):
+                        raise ValueError("bad OCR response")
+                    text.encode("utf-8")
+                    if change:
+                        row["retried"] = change
+                    problem = None
+                    break
+                except Halt:
+                    raise
+                except Exception as exc:
+                    problem = exc
+            if problem:
+                raise problem
             visible = re.sub(r"!\[[^\]]*\]\([^)]*\)|<[^>]*>", "", text)
             if visible.strip():
                 row.update(status="ok", text=text)
