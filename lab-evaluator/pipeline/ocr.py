@@ -57,22 +57,26 @@ class Halt(RuntimeError):
     """Resource guard. Never attempt additional pages once triggered."""
 
 
-def extract(pdf, out, engine, *, edge=1800, force=False, renderer=render, page_timeout=None):
+def extract(pdf, out, engine, *, edge=1800, force=False, renderer=render, page_timeout=None,
+            source="pdftoppm-png-v1"):
     if page_timeout is None:
-        return _extract(pdf, out, engine, edge, force, renderer, None)
+        return _extract(pdf, out, engine, edge, force, renderer, None, source)
     from .page_worker import PageWorker
+    if isinstance(engine, PageWorker):
+        # The caller owns a shared worker, so the model stays loaded between reports.
+        return _extract(pdf, out, engine, edge, force, renderer, page_timeout, source)
     worker = PageWorker(engine)
     try:
-        return _extract(pdf, out, worker, edge, force, renderer, page_timeout)
+        return _extract(pdf, out, worker, edge, force, renderer, page_timeout, source)
     finally:
         worker.close()
 
 
-def _extract(pdf, out, engine, edge, force, renderer, page_timeout):
+def _extract(pdf, out, engine, edge, force, renderer, page_timeout, source):
     if not 512 <= edge <= 4096:
         raise ValueError("invalid image scale")
     count = pdf_pages(pdf)
-    settings = dict(engine=engine.settings, renderer="pdftoppm-png-v1", edge=edge,
+    settings = dict(engine=engine.settings, renderer=source, edge=edge,
                     poppler=digest(read(Path("/usr/bin/pdftoppm"))), format=1)
     key = fingerprint([digest(pdf), settings])
     cache = out / "ocr.json"
@@ -102,6 +106,8 @@ def _extract(pdf, out, engine, edge, force, renderer, page_timeout):
         try:
             deadline = time.monotonic() + page_timeout if page_timeout else None
             image = renderer(pdf, i, edge)
+            if isinstance(image, tuple):
+                image, row["crop"] = image
             text = engine.recognize_until(image, deadline) if deadline else engine.recognize(image)
             if not isinstance(text, str):
                 raise ValueError("bad OCR response")

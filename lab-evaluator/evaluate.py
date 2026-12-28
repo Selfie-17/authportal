@@ -21,6 +21,7 @@ def main():
     mode.add_argument("--synthetic", action="store_true")
     parser.add_argument("ids", nargs="*")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--full-page", action="store_true", help="OCR the full page without cropping")
     parser.add_argument("--prompts-dir", type=Path, default=KIT / "prompts")
     args = parser.parse_args()
     try:
@@ -45,7 +46,7 @@ def main():
             parser.error("a week is required")
         results = ingest(args.week, args.ids, args.force, args.prompts_dir)
         if args.ocr:
-            process(args.week, args.prompts_dir, results, engine, args.force)
+            process(args.week, args.prompts_dir, results, engine, args.force, crop=not args.full_page)
     except (Halt, PackageNotFoundError, EOFError, OSError, ValueError, csv.Error, subprocess.TimeoutExpired) as exc:
         parser.error(str(exc))
     for sid, status in results.items():

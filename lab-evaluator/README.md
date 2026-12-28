@@ -61,6 +61,8 @@ The CLI asks for OK, then rechecks resources. It refuses to start when the activ
 
 Each report has a private work/v2/W01/STUDENT_ID/ocr.json checkpoint. The PDF digest, model weight digest, package versions, OCR options, renderer and image scale determine reuse. Use --force for a fresh scan. Each successful page stores its original OCR text and original timing. Timing includes rendering, guard checks and first-page initialization. peak_gpu_mib is total device usage sampled every 50 ms during recognition, including unrelated allocations. It is null when no GPU measurement was made.
 
+Pages are cropped to the paper and straightened by default, and kept whole when the paper edge is unclear or the crop fails. ocr.json records what happened to each page. Use --full-page to turn cropping off. Each page has a 120-second limit, including model startup on the first page. A page that exceeds it is marked needs_review, its worker process is replaced and the batch continues. One worker is shared by the whole batch, so the model loads once. The limit has only been tested with a fake model.
+
 Empty and failed pages require review and are retried on rerun. A resource halt leaves remaining pages pending. Only consume transcription.json alongside a matching complete ocr.json and a current successful inventory. The transcription uses one section per page, null headings and unverified medium legibility for nonempty OCR. A failed page gets a low-legibility placeholder and a limitation. Review all automatic transcriptions against the source. No grading runs in this phase.
 
 ## Phase 2 GPU diagnostics
@@ -70,3 +72,13 @@ V2 sets auto_growth and synchronous CUDA launches inside the OCR process. Paddle
 The synthetic-only tests.gpu_probe module is for approved diagnostics. Check preflight and obtain approval before running. The serial and ten modes use the production settings, bypass cache reuse and validate the transcription schema. The ten-page fixture repeats two synthetic exercises five times with new character placement. See [measurements](GPU_RESULTS.md).
 
 The optional sample_ocr.py script is for a later, separately authorized local run. Perform the preflight first. In a terminal, it asks privately for a folder containing only handwritten PDFs. It samples a regular PDF recursively without detecting handwriting from the page contents. Use a dedicated collection outside this project. It refuses to replace an existing sample. The input copy and OCR output are private plaintext under input/SAMPLE01 and work/v2/sample/SAMPLE01. Only page metrics are returned. Exit status 1 indicates a failed page or a blocked run. The script does no grading.
+
+## OCR experiments
+
+ocr_experiment.py tries one OCR change at a time on the private samples in input/. Only the crop step exists. It uses the CPU, loads no OCR model and prints metrics only. It needs OpenCV from the OCR environment. The crop tests are skipped without it.
+
+```sh
+"$HOME/Report-Analyser/.venv-paddle18/bin/python" -B ocr_experiment.py crop --run crop-4
+```
+
+Results go to work/v2/experiments/RUN/SAMPLE/. An existing run is never overwritten. The check folder shows the original with the cut outlined in red beside the result. The crops folder holds the images meant for OCR. The photo is cut only at sides with a clear paper edge. The page is turned only when the slope of the writing agrees in both halves. Review every crop for lost writing before using it.

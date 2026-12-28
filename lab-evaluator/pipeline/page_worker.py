@@ -22,8 +22,9 @@ def _work(channel, engine, peak):
             try:
                 text = engine.recognize(image)
                 result = ("ok", text)
-            except Halt:
-                result = ("halt", "")
+            except Halt as exc:
+                # Halt messages are fixed strings, never student text.
+                result = ("halt", str(exc))
             except Exception:
                 result = ("failed", "")
             channel.send_bytes(json.dumps([*result, engine.peak_gpu_mib, engine.metrics]).encode())
@@ -79,7 +80,7 @@ class PageWorker:
             self.close(force=True)
             raise Halt("WorkerError") from None
         if status == "halt":
-            raise Halt("ResourceGuard")
+            raise Halt(text or "ResourceGuard")
         if status != "ok":
             raise ValueError("PageError")
         return text
