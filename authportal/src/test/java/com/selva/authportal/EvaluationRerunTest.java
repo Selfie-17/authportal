@@ -89,7 +89,7 @@ class EvaluationRerunTest {
                 "DELETE f FROM academic_lab_faculty f JOIN academic_labs l ON l.id=f.lab_id JOIN academic_sections s ON s.id=l.section_id WHERE s.branch='MME'",
                 "DELETE w FROM academic_work w JOIN academic_labs l ON l.id=w.lab_id JOIN academic_sections s ON s.id=l.section_id WHERE s.branch='MME'",
                 "DELETE l FROM academic_labs l JOIN academic_sections s ON s.id=l.section_id WHERE s.branch='MME'",
-                "DELETE FROM academic_lab_courses WHERE lab_name='RERUNS'",
+                "DELETE FROM academic_lab_courses WHERE session_year=2094 AND branch='MME'",
                 "DELETE FROM academic_enrollments WHERE student_id LIKE 'N34000%'",
                 "DELETE FROM academic_sections WHERE branch='MME'",
                 "DELETE FROM student_roster WHERE student_id LIKE 'N34000%'",
@@ -149,21 +149,21 @@ class EvaluationRerunTest {
         jdbc.update("UPDATE lab_evaluation_jobs SET skipped=2 WHERE id=?", first);
         assertThat(jobs.detail(admin, first)).containsEntry("skipped", 1).containsEntry("failed", 1);
 
-        var queued = jobs.forceRerun(admin, first, null);
+        var queued = jobs.forceRerun(admin, first, null, null);
         assertThat(queued).containsEntry("studentCount", 3).containsEntry("leftOut", 0);
         String second = (String) queued.get("id");
         assertThat(jobs.detail(admin, second)).containsEntry("runNo", 2).containsEntry("rerunOf", first)
                 .containsEntry("silent", true).containsEntry("notification", "NOT_SENT").containsEntry("skipped", 0);
         // While it waits or runs, nothing can be queued twice and it cannot be repeated itself.
-        assertThatThrownBy(() -> jobs.forceRerun(admin, first, null)).isInstanceOf(DuplicateEvaluationException.class);
-        assertThatThrownBy(() -> jobs.forceRerun(admin, second, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(admin, first, null, null)).isInstanceOf(DuplicateEvaluationException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(admin, second, null, null)).isInstanceOf(IllegalArgumentException.class);
 
         assertThat(finish(IDS.stream().map(id -> row(id, "DRAFT", 16, null, null)).toArray(Result[]::new)).fresh()).isTrue();
         verify(email, times(1)).sendEmail(anyString(), anyString(), anyString());
         assertThat(jobs.detail(admin, second)).containsEntry("status", "COMPLETED").containsEntry("notification", "NOT_SENT");
         assertThat(jobs.detail(admin, first).get("results")).isEqualTo(before.get("results"));
         // A run of a run still belongs to the first job.
-        String third = (String) jobs.forceRerun(admin, second, List.of(new StudentSelection(week, IDS.get(1)))).get("id");
+        String third = (String) jobs.forceRerun(admin, second, List.of(new StudentSelection(week, IDS.get(1))), null).get("id");
         assertThat(jobs.detail(admin, third)).containsEntry("runNo", 3).containsEntry("rerunOf", first).containsEntry("totalStudents", 1);
         // Retrying the failed part of a silent run is silent too.
         finish(row(IDS.get(1), "FAILED", 0, null, null));
@@ -176,14 +176,14 @@ class EvaluationRerunTest {
     void onlyTheOwnerCanRepeatAndOnlyExistingWorkIsRepeated() {
         String job = queue();
         finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));
-        assertThatThrownBy(() -> jobs.forceRerun(other, job, null)).isInstanceOf(ResourceNotFoundException.class);
-        assertThatThrownBy(() -> jobs.forceRerun(users.findByEmail("rerun.t@example.test").orElseThrow(), job, null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(other, job, null, null)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(users.findByEmail("rerun.t@example.test").orElseThrow(), job, null, null)).isInstanceOf(AccessDeniedException.class);
         for (var wrong : List.of(List.<StudentSelection>of(), List.of(new StudentSelection(week, "N349999")))) {
-            assertThatThrownBy(() -> jobs.forceRerun(admin, job, wrong)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> jobs.forceRerun(admin, job, wrong, null)).isInstanceOf(IllegalArgumentException.class);
         }
         jdbc.update("DELETE x FROM academic_handin_files x JOIN academic_handins h ON h.id=x.handin_id WHERE h.student_id=?", IDS.get(0));
         jdbc.update("DELETE FROM academic_handins WHERE student_id=?", IDS.get(0));
-        assertThat(jobs.forceRerun(admin, job, null)).containsEntry("studentCount", 2).containsEntry("leftOut", 1);
+        assertThat(jobs.forceRerun(admin, job, null, null)).containsEntry("studentCount", 2).containsEntry("leftOut", 1);
     }
 
     @Test
@@ -192,7 +192,7 @@ class EvaluationRerunTest {
         finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));
         Callable<Boolean> click = () -> {
             try {
-                jobs.forceRerun(admin, job, null);
+                jobs.forceRerun(admin, job, null, null);
                 return true;
             } catch (RuntimeException refused) {
                 return false;
@@ -229,7 +229,7 @@ class EvaluationRerunTest {
         assertThat(withPdfs).hasSize(files.size() + 3);
 
         // For a week, the newest report counts. A later failed run does not hide an earlier report.
-        jobs.forceRerun(admin, first, null);
+        jobs.forceRerun(admin, first, null, null);
         finish(row(IDS.get(0), "DRAFT", 18, ocr("second reading"), "<html>second</html>"),
                 row(IDS.get(1), "DRAFT", 15, null, "<html>new</html>"), row(IDS.get(2), "FAILED", 0, null, null));
         var newest = unzip(new EvaluationExportService.ExportRequest(null, List.of(week), false));
@@ -244,6 +244,101 @@ class EvaluationRerunTest {
         }
     }
 
+    private void subject(String name) {
+        jdbc.update("UPDATE academic_lab_courses SET lab_name=? WHERE session_year=2094 AND branch='MME'", name);
+    }
+
+    private String queueV2() {
+        var students = IDS.stream().map(id -> new StudentSelection(week, id)).toList();
+        var filters = new AiExportService.FilterRequest(null, null, null, null, null, null, List.of(week), null, null);
+        return (String) jobs.enqueue(admin, new Request(filters, List.of(week), null,
+                List.of(new Assignment(week, "data_structures_lab", "", List.of("E1"))), students, "V2")).get("id");
+    }
+
+    private void finishV2(String evaluator, Result... rows) {
+        var claim = jobs.claim();
+        jobs.complete(claim.id(), claim.lease(), new ResultBatch(List.of(rows), evaluator));
+    }
+
+    private Result pages(Result row) {
+        return new Result(row.workId(), row.studentId(), row.handinId(), row.revision(), row.status(), row.message(),
+                row.evaluation(), row.transcript(), "<html>faculty page</html>", "<html>student page</html>");
+    }
+
+    private Result held(String id) {
+        var row = row(id, "SKIPPED", 0, null, null);
+        return new Result(week, id, row.handinId(), row.revision(), "NEEDS_REVIEW", "The record has a .zip file.", null);
+    }
+
+    @Test
+    void v2RunsOnlyWhenChosenKeepsItsVersionAndSendsNoMail() {
+        subject("DSP");
+        String job = queueV2();
+        var claim = jobs.claim();
+        assertThat(claim.evaluator()).isEqualTo("V2");
+        assertThat(claim.assignments().getFirst().profile()).isEqualTo("basic_python");
+        // An answer of V1, or of a workstation that does not know versions, is refused. Nothing falls back.
+        var first = pages(row(IDS.get(0), "DRAFT", 14, null, null));
+        var draft = new LinkedHashMap<>(first.evaluation());
+        draft.put("inputs_summary", Map.of("lab_profile", "data_science_python_lab", "execution_verified", false));
+        var good = new Result(week, first.studentId(), first.handinId(), first.revision(), "DRAFT", "Draft", draft, null, first.reportHtml(), first.studentHtml());
+        var rows = List.of(good, held(IDS.get(1)), row(IDS.get(2), "FAILED", 0, null, null));
+        for (String wrong : Arrays.asList(null, "V1", "V3")) {
+            assertThatThrownBy(() -> jobs.complete(claim.id(), claim.lease(), new ResultBatch(rows, wrong))).isInstanceOf(IllegalArgumentException.class);
+        }
+        // The profile must be the one of the subject.
+        assertThatThrownBy(() -> jobs.complete(claim.id(), claim.lease(), new ResultBatch(List.of(first, rows.get(1), rows.get(2)), "V2")))
+                .isInstanceOf(IllegalArgumentException.class);
+        jobs.complete(claim.id(), claim.lease(), new ResultBatch(rows, "V2"));
+
+        var done = jobs.detail(admin, job);
+        assertThat(done).containsEntry("evaluator", "V2").containsEntry("status", "PARTIAL").containsEntry("notification", "NOT_SENT")
+                .containsEntry("silent", true).containsEntry("reportPages", Map.of(week + "/" + IDS.get(0), List.of("faculty", "student")));
+        assertThat(jobs.reportPage(admin, job, week, IDS.get(0), "student")).containsEntry("html", "<html>student page</html>").containsEntry("evaluator", "V2");
+        assertThatThrownBy(() -> jobs.reportPage(other, job, week, IDS.get(0), "faculty")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> jobs.reportPage(admin, job, week, IDS.get(1), "faculty")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> jobs.reportPage(admin, job, week, IDS.get(0), "x")).isInstanceOf(IllegalArgumentException.class);
+        var statuses = (Map<?, ?>) jobs.studentStatuses(admin, week).get("statuses");
+        assertThat((Map<String, Object>) statuses.get(IDS.get(1))).containsEntry("status", "NEEDS_REVIEW").containsEntry("message", "The record has a .zip file.");
+
+        // Retry failed has no choice of version: it stays V2. Only the failed student is repeated.
+        String retry = (String) jobs.retryFailed(admin, job).get("id");
+        assertThat(jobs.detail(admin, retry)).containsEntry("evaluator", "V2").containsEntry("totalStudents", 1);
+        finishV2("V2", row(IDS.get(2), "FAILED", 0, null, null));
+        // A forced run uses the chosen version, V1 without a choice, and keeps the earlier reports.
+        String forced = (String) jobs.forceRerun(admin, job, null, null).get("id");
+        assertThat(jobs.detail(admin, forced)).containsEntry("evaluator", "V1").containsEntry("runNo", 2);
+        var v1 = jobs.claim();
+        assertThat(v1.assignments().getFirst().profile()).isEqualTo("data_structures_lab");
+        jobs.complete(v1.id(), v1.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toList()));
+        assertThat(jobs.forceRerun(admin, forced, null, "V2")).containsEntry("evaluator", "V2");
+        assertThat(jobs.detail(admin, job).get("results")).isEqualTo(done.get("results"));
+        verify(email, never()).sendEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void v2IsRefusedWhereItCannotWork() {
+        assertThatThrownBy(this::queueV2).hasMessageContaining("no profile for RERUNS");
+        subject("WT");
+        jdbc.update("UPDATE academic_work SET workbook_key=NULL WHERE id=?", week);
+        jdbc.update("DELETE FROM academic_work_resources WHERE work_id=?", week);
+        assertThatThrownBy(this::queueV2).hasMessageContaining("exactly one lab manual PDF");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM lab_evaluation_students WHERE work_id=?", Integer.class, week)).isZero();
+        String old = queue(); // V1 is not affected
+        finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));
+        // V1 still needs a profile, whatever the page sends.
+        var noProfile = new Request(new AiExportService.FilterRequest(null, null, null, null, null, null, List.of(week), null, null), List.of(week), null,
+                List.of(new Assignment(week, null, "Arrays", List.of("E1"))), List.of(new StudentSelection(week, IDS.get(0))), "V1");
+        assertThatThrownBy(() -> jobs.enqueue(admin, noProfile)).hasMessageContaining("valid subject profile");
+        // Its pasted manual text cannot be used by V2.
+        assertThatThrownBy(() -> jobs.forceRerun(admin, old, null, "V2")).hasMessageContaining("manual text");
+        assertThatThrownBy(() -> jobs.forceRerun(admin, old, null, "V9")).isInstanceOf(IllegalArgumentException.class);
+        // V1 has no state for work that needs a person.
+        jobs.forceRerun(admin, old, null, "V1");
+        var claim = jobs.claim();
+        assertThatThrownBy(() -> jobs.complete(claim.id(), claim.lease(), new ResultBatch(IDS.stream().map(this::held).toList()))).isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void endpointsAreForAdministrators() throws Exception {
         String job = queue();
@@ -253,6 +348,7 @@ class EvaluationRerunTest {
         for (String role : List.of("STUDENT", "TEACHER")) {
             mvc.perform(post(url + "/" + job + "/force-rerun").with(user("x").roles(role))).andExpect(status().isForbidden());
             mvc.perform(post(url + "/export").with(user("x").roles(role)).contentType("application/json").content(zip)).andExpect(status().isForbidden());
+            mvc.perform(get(url + "/" + job + "/report?workId=" + week + "&studentId=x&view=faculty").with(user("x").roles(role))).andExpect(status().isForbidden());
         }
         var me = user(new CustomUserDetails(admin));
         mvc.perform(post(url + "/export").with(me).contentType("application/json").content(zip)).andExpect(status().isOk())

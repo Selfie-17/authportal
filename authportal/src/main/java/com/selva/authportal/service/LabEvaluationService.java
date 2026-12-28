@@ -32,10 +32,11 @@ public class LabEvaluationService {
     private static final Set<String> PROFILES = Set.of("data_structures_lab","oop_java_lab",
             "data_science_python_lab","web_technologies_lab","ann_lab","ads_python_lab");
     private static final String SUMMARY =
-            "id,created_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,"
+            "id,created_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,evaluator,"
             + "(SELECT COUNT(*) FROM lab_evaluation_students s WHERE s.job_id=j.id AND s.state='FAILED') AS failed";
     /** Longer OCR text or report pages are left out instead of failing a finished evaluation. */
     private static final int MAX_ARTIFACT=8_000_000;
+    public static final String V1="V1",V2="V2";
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
     private final AiExportService exports;
@@ -48,24 +49,47 @@ public class LabEvaluationService {
     public record StudentSelection(long workId,String studentId) {}
     public record Request(AiExportService.FilterRequest filters,List<Long> selectedWorkIds,
                           String expectedSnapshotHash,List<Assignment> assignments,
-                          List<StudentSelection> selectedStudents) {}
+                          List<StudentSelection> selectedStudents,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String evaluator) {
+        public Request(AiExportService.FilterRequest filters,List<Long> selectedWorkIds,String expectedSnapshotHash,
+                       List<Assignment> assignments,List<StudentSelection> selectedStudents) {
+            this(filters,selectedWorkIds,expectedSnapshotHash,assignments,selectedStudents,null);
+        }
+    }
     public record Result(long workId,String studentId,Long handinId,Integer revision,
                          String status,String message,Map<String,Object> evaluation,
                          @JsonInclude(JsonInclude.Include.NON_NULL) Map<String,Object> transcript,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) String reportHtml) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String reportHtml,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String studentHtml) {
+        public Result(long workId,String studentId,Long handinId,Integer revision,String status,String message,
+                      Map<String,Object> evaluation,Map<String,Object> transcript,String reportHtml) {
+            this(workId,studentId,handinId,revision,status,message,evaluation,transcript,reportHtml,null);
+        }
         public Result(long workId,String studentId,Long handinId,Integer revision,
                       String status,String message,Map<String,Object> evaluation) {
-            this(workId,studentId,handinId,revision,status,message,evaluation,null,null);
+            this(workId,studentId,handinId,revision,status,message,evaluation,null,null,null);
         }
         Result withoutArtifacts() { return new Result(workId,studentId,handinId,revision,status,message,evaluation); }
     }
-    public record ResultBatch(List<Result> results) {}
+    /** evaluator: the version that really made these results, as named by the workstation. */
+    public record ResultBatch(List<Result> results,@JsonInclude(JsonInclude.Include.NON_NULL) String evaluator) {
+        public ResultBatch(List<Result> results) { this(results,null); }
+    }
     /** fresh: the workstation must not reuse earlier model answers. */
-    public record Claim(String id,String lease,List<Assignment> assignments,boolean fresh) {}
+    public record Claim(String id,String lease,List<Assignment> assignments,boolean fresh,String evaluator) {}
     private record Handin(long workId,String studentId,Long handinId,Integer revision,boolean submitted) {}
-    private record JobPayload(Request request,List<Handin> handins) {}
-    private record Running(long owner,JobPayload payload,boolean silent) {}
-    private record Source(String state,JobPayload payload,String result,String rerunOf,boolean silent) {}
+    /** v2Profiles: the V2 profile key of each week, fixed when the job is queued. Null for V1. */
+    private record JobPayload(Request request,List<Handin> handins,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Map<Long,String> v2Profiles) {
+        /** The settings for the workstation. V2 has its own profiles, V1 keeps the one chosen on the page. */
+        List<Assignment> settings() {
+            if (v2Profiles==null) return request.assignments();
+            return request.assignments().stream()
+                    .map(a -> new Assignment(a.workId(),v2Profiles.get(a.workId()),a.manual(),a.experimentIds())).toList();
+        }
+    }
+    private record Running(long owner,JobPayload payload,boolean silent,String evaluator) {}
+    private record Source(String state,JobPayload payload,String result,String rerunOf,boolean silent,String evaluator) {}
     /** Where a new job comes from. An ordinary job has no origin. */
     private record Origin(String rerunOf,int runNo,boolean silent) {
         static final Origin NEW=new Origin(null,1,false);
@@ -140,11 +164,37 @@ public class LabEvaluationService {
         return enqueue(actor,req,Origin.NEW);
     }
 
+    private static String version(String evaluator) {
+        require(evaluator==null || V1.equals(evaluator) || V2.equals(evaluator),"Choose evaluator V1 or V2.");
+        return evaluator==null ? V1 : evaluator;
+    }
+
+    /** Refuses V2 where it cannot work, with the reason. It never falls back to V1. */
+    private static Map<Long,String> v2Profiles(Request req,AiExportService.ExportSnapshot snapshot) {
+        var works=snapshot.works().stream().collect(Collectors.toMap(AiExportService.WorkRow::workId,Function.identity()));
+        Map<Long,String> profiles=new LinkedHashMap<>();
+        for (var a:req.assignments()) {
+            var work=works.get(a.workId());
+            require(work!=null,"Refresh the page and choose the lab week again.");
+            var profile=EvaluatorV2Profiles.forSubject(work.courseName());
+            require(profile!=null,"Evaluator V2 has no profile for "+work.courseName()+" yet. Choose V1.");
+            require(a.manual()==null || a.manual().isBlank(),
+                    "Evaluator V2 reads the lab manual PDF of the week. Remove the pasted manual text or choose V1.");
+            long manuals=snapshot.materialsByWork().getOrDefault(a.workId(),List.of()).stream()
+                    .filter(m -> "LAB_MANUAL".equalsIgnoreCase(m.role()) && m.originalFilename()!=null
+                            && m.originalFilename().toLowerCase(Locale.ROOT).endsWith(".pdf")).count();
+            require(manuals==1,"Evaluator V2 needs exactly one lab manual PDF for "+work.courseName()+" week "+work.weekNumber()+". Found "+manuals+".");
+            profiles.put(a.workId(),profile.key());
+        }
+        return profiles;
+    }
+
     private Map<String,Object> enqueue(User actor, Request req, Origin origin) {
         admin(actor);
         require(worker.configured(),"Configure RGUKT_WORKER_TOKEN on the portal and workstation first.");
         require(req!=null && req.selectedWorkIds()!=null && !req.selectedWorkIds().isEmpty()
                 && req.assignments()!=null,"Select at least one lab week to evaluate.");
+        String evaluator=version(req.evaluator());
         if (req.selectedStudents()==null) {
             require(req.expectedSnapshotHash()!=null && !req.expectedSnapshotHash().isBlank(),
                     "Preview the selected lab weeks first.");
@@ -156,7 +206,8 @@ public class LabEvaluationService {
         require(selected.size()==req.selectedWorkIds().size() && selected.size()==req.assignments().size(),
                 "Provide settings for each selected week.");
         for (var a:req.assignments()) {
-            require(a!=null && a.workId()>0 && selected.remove(a.workId()) && a.profile()!=null && PROFILES.contains(a.profile()),
+            require(a!=null && a.workId()>0 && selected.remove(a.workId())
+                            && (a.profile()==null ? V2.equals(evaluator) : PROFILES.contains(a.profile())),
                     "Choose a valid subject profile for every assignment.");
             require(a.manual()==null || a.manual().length()<=30000,"Shorten the manual text.");
             require(a.experimentIds()!=null && !a.experimentIds().isEmpty() &&
@@ -191,22 +242,25 @@ public class LabEvaluationService {
         var normalizedStudents = req.selectedStudents() == null ? null :
                 req.selectedStudents().stream().map(s -> new StudentSelection(s.workId(), s.studentId().trim())).toList();
         var effectiveReq = new Request(req.filters(), req.selectedWorkIds(), req.expectedSnapshotHash(),
-                req.assignments(), normalizedStudents);
+                req.assignments(), normalizedStudents, evaluator);
         var filteredSnap = filterSnapshotStudents(rawSnap, normalizedStudents);
         var expected = handins(filteredSnap);
         require(!expected.isEmpty() && expected.stream().anyMatch(Handin::submitted),
                 "No complete submissions in this selection.");
+        var profiles=V2.equals(evaluator) ? v2Profiles(req,rawSnap) : null;
+        // V2 never sends an email. Its reports are looked at on the page.
+        boolean silent=origin.silent() || profiles!=null;
 
         String id=UUID.randomUUID().toString();
         try {
             tx.executeWithoutResult(status -> {
                 db.update("""
                         INSERT INTO lab_evaluation_jobs(id,owner_id,created_ms,state,work_ids,request_json,message,students,
-                            rerun_of,run_no,silent,notification)
-                        VALUES(?,?,?,'QUEUED',?,?,'Waiting for the evaluation workstation.',?,?,?,?,?)
+                            rerun_of,run_no,silent,notification,evaluator)
+                        VALUES(?,?,?,'QUEUED',?,?,'Waiting for the evaluation workstation.',?,?,?,?,?,?)
                         """,id,actor.getId(),System.currentTimeMillis(),encode(req.selectedWorkIds()),
-                        encode(new JobPayload(effectiveReq,expected)),expected.size(),
-                        origin.rerunOf(),origin.runNo(),origin.silent(),origin.silent()?"NOT_SENT":"PENDING");
+                        encode(new JobPayload(effectiveReq,expected,profiles)),expected.size(),
+                        origin.rerunOf(),origin.runNo(),silent,silent?"NOT_SENT":"PENDING",evaluator);
                 // The table allows one waiting or running row per student and week, so simultaneous requests cannot both pass.
                 db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state) VALUES(?,?,?,?,'QUEUED')",
                         expected.stream().filter(Handin::submitted)
@@ -215,8 +269,8 @@ public class LabEvaluationService {
         } catch (DuplicateKeyException ex) {
             throw new DuplicateEvaluationException(duplicateMessage(expected));
         }
-        log.info("ai_job action=queued job_id={} actor_id={} students={} run={}",id,actor.getId(),expected.size(),origin.runNo());
-        return Map.of("id",id,"status","QUEUED","studentCount",expected.size());
+        log.info("ai_job action=queued job_id={} actor_id={} students={} run={} evaluator={}",id,actor.getId(),expected.size(),origin.runNo(),evaluator);
+        return Map.of("id",id,"status","QUEUED","studentCount",expected.size(),"evaluator",evaluator);
     }
 
     private String duplicateMessage(List<Handin> expected) {
@@ -233,7 +287,7 @@ public class LabEvaluationService {
         Map<String, Map<String, Object>> statuses = new LinkedHashMap<>();
         // Reports are private to the administrator who asked for them, but work that is being evaluated is busy for everyone.
         db.query("""
-                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.owner_id=? AS mine,v.decision,v.note
+                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.evaluator,j.owner_id=? AS mine,v.decision,v.note
                 FROM lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id
                 LEFT JOIN lab_evaluation_reviews v ON v.job_id=s.job_id AND v.work_id=s.work_id AND v.student_id=s.student_id
                 WHERE s.work_id=? AND (j.owner_id=? OR s.active=1)
@@ -243,12 +297,14 @@ public class LabEvaluationService {
                 ORDER BY j.created_ms, s.student_id
                 """, rs -> {
             String student=rs.getString("student_id"),state=rs.getString("state");
-            if ("FAILED".equals(state) && statuses.containsKey(student)
+            boolean noReport="FAILED".equals(state) || "NEEDS_REVIEW".equals(state);
+            if (noReport && statuses.containsKey(student)
                     && "EVALUATED".equals(statuses.get(student).get("status"))) return;
             var entry=new LinkedHashMap<String,Object>();
             entry.put("status",state);
+            entry.put("evaluator",rs.getString("evaluator"));
             if (rs.getBoolean("mine")) entry.put("jobId",rs.getString("job_id"));
-            if ("FAILED".equals(state)) entry.put("message",rs.getString("message"));
+            if (noReport) entry.put("message",rs.getString("message"));
             if ("EVALUATED".equals(state)) {
                 entry.put("revision",rs.getObject("revision"));
                 // What the teacher of the lab decided about this draft.
@@ -290,6 +346,8 @@ public class LabEvaluationService {
             weekMeta.put("sessionYear", m.get("sessionYear"));
             weekMeta.put("semester", m.get("semester"));
             weekMeta.put("manualAvailable", hasManual);
+            // Null: this subject cannot use V2.
+            weekMeta.put("v2Profile", EvaluatorV2Profiles.label(m.get("courseName")));
         }
 
         var response = new LinkedHashMap<String, Object>();
@@ -301,17 +359,17 @@ public class LabEvaluationService {
 
     private Source finished(User actor, String jobId) {
         admin(actor);
-        var source = db.query("SELECT state,request_json,result_json,rerun_of,silent FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
-                (rs, n) -> new Source(rs.getString(1), decode(rs.getString(2), JobPayload.class), rs.getString(3), rs.getString(4), rs.getBoolean(5)),
+        var source = db.query("SELECT state,request_json,result_json,rerun_of,silent,evaluator FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
+                (rs, n) -> new Source(rs.getString(1), decode(rs.getString(2), JobPayload.class), rs.getString(3), rs.getString(4), rs.getBoolean(5), rs.getString(6)),
                 jobId, actor.getId()).stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Job not found."));
         require(!"QUEUED".equals(source.state()) && !"RUNNING".equals(source.state()), "Wait for this job to finish before running it again.");
         return source;
     }
 
-    private static Request again(JobPayload payload, List<StudentSelection> students) {
+    private static Request again(JobPayload payload, List<StudentSelection> students, String evaluator) {
         Set<Long> workIds = students.stream().map(StudentSelection::workId).collect(Collectors.toCollection(LinkedHashSet::new));
         var assignments = payload.request().assignments().stream().filter(a -> workIds.contains(a.workId())).toList();
-        return new Request(payload.request().filters(), new ArrayList<>(workIds), null, assignments, students);
+        return new Request(payload.request().filters(), new ArrayList<>(workIds), null, assignments, students, evaluator);
     }
 
     private static List<StudentSelection> submitted(List<Handin> handins) {
@@ -326,15 +384,16 @@ public class LabEvaluationService {
                         .map(r -> new StudentSelection(r.workId(), r.studentId()))
                         .toList();
         require(!retryTargets.isEmpty(), "No failed student evaluations to retry in this job.");
-        // Retrying part of a silent run must stay silent.
-        return enqueue(actor, again(source.payload(), retryTargets), new Origin(null, 1, source.silent()));
+        // Retrying part of a silent run must stay silent. The version is always that of the job.
+        return enqueue(actor, again(source.payload(), retryTargets, source.evaluator()), new Origin(null, 1, source.silent()));
     }
 
     /**
      * Evaluates every student of a finished job again, or only the chosen ones, whatever the earlier result was.
      * The result is a new job, so earlier reports stay. No email is sent, and earlier model answers are not reused.
+     * The evaluator is chosen anew each time. Without a choice it is V1.
      */
-    public Map<String,Object> forceRerun(User actor, String jobId, List<StudentSelection> only) {
+    public Map<String,Object> forceRerun(User actor, String jobId, List<StudentSelection> only, String evaluator) {
         Source source = finished(actor, jobId);
         List<StudentSelection> targets = submitted(source.payload().handins());
         if (only != null) {
@@ -343,12 +402,12 @@ public class LabEvaluationService {
         }
         require(!targets.isEmpty(), "This job has no submissions to evaluate.");
         // Work can be deleted after a job. That must not block everyone else.
-        Set<StudentSelection> current = new HashSet<>(submitted(handins(snapshot(actor, again(source.payload(), targets)))));
+        Set<StudentSelection> current = new HashSet<>(submitted(handins(snapshot(actor, again(source.payload(), targets, null)))));
         List<StudentSelection> kept = targets.stream().filter(current::contains).toList();
         require(!kept.isEmpty(), "These submissions no longer exist.");
         String first = source.rerunOf() == null ? jobId : source.rerunOf();
         Integer last = db.queryForObject("SELECT MAX(run_no) FROM lab_evaluation_jobs WHERE id=? OR rerun_of=?", Integer.class, first, first);
-        var queued = new LinkedHashMap<>(enqueue(actor, again(source.payload(), kept), new Origin(first, (last == null ? 1 : last) + 1, true)));
+        var queued = new LinkedHashMap<>(enqueue(actor, again(source.payload(), kept, version(evaluator)), new Origin(first, (last == null ? 1 : last) + 1, true)));
         queued.put("leftOut", targets.size() - kept.size());
         return queued;
     }
@@ -374,6 +433,7 @@ public class LabEvaluationService {
         data.put("rerunOf",r.get("rerun_of"));
         data.put("runNo",r.get("run_no"));
         data.put("silent",r.get("silent"));
+        data.put("evaluator",r.get("evaluator"));
         data.put("message",r.get("message"));
         data.put("notification",r.get("notification"));
         return data;
@@ -393,6 +453,7 @@ public class LabEvaluationService {
                 WHERE w.id IN (""" + placeholders + ")", workIds.toArray());
         Map<Long,Map<String,Object>> map = new HashMap<>();
         for (var r : rows) {
+            r.put("v2Profile", EvaluatorV2Profiles.label(r.get("courseName")));
             map.put(((Number) r.get("workId")).longValue(), r);
         }
         return map;
@@ -415,7 +476,27 @@ public class LabEvaluationService {
         var data=summary(row,loadWorkLookup(new HashSet<>(List.of(decode((String) row.get("work_ids"),Long[].class)))));
         String result=(String) row.get("result_json");
         data.put("results",result==null ? List.of() : decode(result,ResultBatch.class).results());
+        // Which report pages exist, as "work/student". The pages themselves are large and are loaded one at a time.
+        Map<String,List<String>> pages=new HashMap<>();
+        db.query("SELECT work_id,student_id,report_html IS NOT NULL,student_html IS NOT NULL FROM lab_evaluation_artifacts WHERE job_id=?",rs -> {
+            var views=new ArrayList<String>();
+            if (rs.getBoolean(3)) views.add("faculty");
+            if (rs.getBoolean(4)) views.add("student");
+            pages.put(rs.getLong(1)+"/"+rs.getString(2),views);
+        },id);
+        data.put("reportPages",pages);
         return data;
+    }
+
+    /** One stored report page. It is sent as text, so a browser never opens it as a page of the portal itself. */
+    public Map<String,Object> reportPage(User actor,String id,long workId,String studentId,String view) {
+        admin(actor);
+        require("faculty".equals(view) || "student".equals(view),"Choose the faculty or the student report.");
+        return db.queryForList("SELECT j.evaluator,"+("faculty".equals(view) ? "a.report_html" : "a.student_html")+" AS html"
+                        +" FROM lab_evaluation_artifacts a JOIN lab_evaluation_jobs j ON j.id=a.job_id"
+                        +" WHERE a.job_id=? AND j.owner_id=? AND a.work_id=? AND a.student_id=?",id,actor.getId(),workId,studentId)
+                .stream().filter(row -> row.get("html")!=null).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("This report page was not found."));
     }
 
     @Transactional
@@ -430,11 +511,11 @@ public class LabEvaluationService {
                 SET s.state='FAILED',s.message=j.message WHERE s.active=1 AND j.state='FAILED'
                 """);
         var candidates=db.query("""
-                SELECT id, request_json, rerun_of IS NOT NULL FROM lab_evaluation_jobs
+                SELECT id, request_json, rerun_of IS NOT NULL, evaluator FROM lab_evaluation_jobs
                 WHERE state='QUEUED' OR (state='RUNNING' AND lease_until<? AND attempts<3)
                 ORDER BY created_ms LIMIT 1 FOR UPDATE SKIP LOCKED
                 """,(rs,n)->new Claim(rs.getString(1),UUID.randomUUID().toString(),
-                        decode(rs.getString(2),JobPayload.class).request().assignments(),rs.getBoolean(3)),now);
+                        decode(rs.getString(2),JobPayload.class).settings(),rs.getBoolean(3),rs.getString(4)),now);
         if(candidates.isEmpty()) return null;
         Claim item=candidates.getFirst();
         db.update("""
@@ -447,9 +528,9 @@ public class LabEvaluationService {
 
     private Running active(String id,String lease) {
         return db.query("""
-                SELECT owner_id,request_json,silent FROM lab_evaluation_jobs
+                SELECT owner_id,request_json,silent,evaluator FROM lab_evaluation_jobs
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,(rs,n)->new Running(rs.getLong(1),decode(rs.getString(2),JobPayload.class),rs.getBoolean(3)),
+                """,(rs,n)->new Running(rs.getLong(1),decode(rs.getString(2),JobPayload.class),rs.getBoolean(3),rs.getString(4)),
                 id,lease,System.currentTimeMillis()).stream().findFirst().orElseThrow(LeaseExpired::new);
     }
 
@@ -461,6 +542,7 @@ public class LabEvaluationService {
                 case "question", "verification" -> current > 0 && current <= total
                         ? ("question".equals(stage) ? "Reviewing" : "Verifying") + " question " + current + " of " + total
                         : null;
+                case "submission" -> current > 0 && current <= total ? "Evaluating submission " + current + " of " + total : null;
                 case "scoring" -> "Checking marks";
                 case "processing" -> "Processing submission";
                 default -> null;
@@ -510,10 +592,13 @@ public class LabEvaluationService {
         log.warn("ai_job action=failed job_id={}",id);
     }
 
-    private int validate(JobPayload payload,ResultBatch batch) {
+    private int validate(JobPayload payload,ResultBatch batch,String evaluator) {
         require(batch!=null && batch.results()!=null && batch.results().size()==payload.handins().size(),
                 "The worker must account for every assignment and student.");
-        var settings=payload.request().assignments().stream().collect(Collectors.toMap(Assignment::workId, Function.identity()));
+        // A workstation that does not know V2 would answer without a version. Its V1 result must not pass as V2.
+        require(evaluator.equals(version(batch.evaluator())),"The results come from a different evaluator.");
+        boolean v2=V2.equals(evaluator);
+        var settings=payload.settings().stream().collect(Collectors.toMap(Assignment::workId, Function.identity()));
         var byStudent=payload.handins().stream().collect(Collectors.toMap(h->h.workId()+"/"+h.studentId(), Function.identity()));
         int drafts=0;
         for (var row:batch.results()) {
@@ -521,15 +606,17 @@ public class LabEvaluationService {
             require(expected!=null && Objects.equals(row.handinId(),expected.handinId())
                     && Objects.equals(row.revision(),expected.revision()),"Mismatched submission identity.");
             if (!"DRAFT".equals(row.status())) {
-                require(("SKIPPED".equals(row.status()) || "FAILED".equals(row.status())) && row.evaluation()==null,
+                require(("SKIPPED".equals(row.status()) || "FAILED".equals(row.status())
+                        || v2 && "NEEDS_REVIEW".equals(row.status())) && row.evaluation()==null,
                         "Unexpected result status.");
                 continue;
             }
             var data=mapper.valueToTree(row.evaluation());
             var config=settings.get(row.workId());
+            String profile=v2 ? EvaluatorV2Profiles.byKey(config.profile()).reportProfile() : config.profile();
             require(expected.submitted() && "provisional".equals(data.path("status").asText())
                     && row.studentId().equals(data.path("student").path("id").asText())
-                    && config.profile().equals(data.path("inputs_summary").path("lab_profile").asText())
+                    && profile.equals(data.path("inputs_summary").path("lab_profile").asText())
                     && !data.path("inputs_summary").path("execution_verified").asBoolean(true),"Invalid draft.");
             var ids=new HashSet<>(config.experimentIds());
             for (var exp:data.path("faculty_view").path("experiments")) {
@@ -554,7 +641,7 @@ public class LabEvaluationService {
 
     public void complete(String id,String lease,ResultBatch batch) {
         var job=active(id,lease);
-        int count=validate(job.payload(),batch);
+        int count=validate(job.payload(),batch,job.evaluator());
         int failed=(int) batch.results().stream().filter(r -> "FAILED".equals(r.status())).count();
         int skipped=batch.results().size()-count-failed;
         boolean mail=count>0 && !job.silent();
@@ -582,7 +669,7 @@ public class LabEvaluationService {
         db.update("DELETE FROM lab_evaluation_students WHERE job_id=?",id);
         db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state,marks,message) VALUES(?,?,?,?,?,?,?)",
                 batch.results().stream().filter(row -> !"SKIPPED".equals(row.status())).map(row -> new Object[]{id,row.workId(),row.studentId(),
-                        row.revision(),"DRAFT".equals(row.status()) ? "EVALUATED" : "FAILED",totals(row),shorten(row.message())}).toList());
+                        row.revision(),"DRAFT".equals(row.status()) ? "EVALUATED" : row.status(),totals(row),shorten(row.message())}).toList());
         for (var row:batch.results()) saveArtifacts(id,row);
         });
         log.info("ai_job action=finished job_id={} state={} reports={} skipped={} failed={}",id,state,count,skipped,failed);
@@ -592,9 +679,10 @@ public class LabEvaluationService {
     private void saveArtifacts(String id,Result row) {
         String transcript=row.transcript()==null ? null : within(encode(row.transcript()));
         String html="DRAFT".equals(row.status()) ? within(row.reportHtml()) : null;
-        if (transcript==null && html==null) return;
-        db.update("INSERT INTO lab_evaluation_artifacts(job_id,work_id,student_id,transcript,report_html) VALUES(?,?,?,?,?)",
-                id,row.workId(),row.studentId(),transcript,html);
+        String student="DRAFT".equals(row.status()) ? within(row.studentHtml()) : null;
+        if (transcript==null && html==null && student==null) return;
+        db.update("INSERT INTO lab_evaluation_artifacts(job_id,work_id,student_id,transcript,report_html,student_html) VALUES(?,?,?,?,?,?)",
+                id,row.workId(),row.studentId(),transcript,html,student);
     }
 
     private static String within(String text) {

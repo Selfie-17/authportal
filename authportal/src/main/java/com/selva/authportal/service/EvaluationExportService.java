@@ -35,7 +35,7 @@ public class EvaluationExportService {
     /** Either one job, or weeks. For weeks the newest report of each student is used. */
     public record ExportRequest(String jobId, List<Long> workIds, Boolean studentPdfs) {}
 
-    private record Item(String jobId, long createdMs, int runNo, LabEvaluationService.Result result) {}
+    private record Item(String jobId, long createdMs, int runNo, String evaluator, LabEvaluationService.Result result) {}
 
     public class Archive {
         private final String filename;
@@ -105,12 +105,16 @@ public class EvaluationExportService {
                 text(zip, folder + "/evaluation.json", mapper.writerWithDefaultPrettyPrinter().writeValueAsString(result.evaluation()));
                 files.add("evaluation.json");
             }
-            var saved = db.queryForList("SELECT transcript,report_html FROM lab_evaluation_artifacts WHERE job_id=? AND work_id=? AND student_id=?",
+            var saved = db.queryForList("SELECT transcript,report_html,student_html FROM lab_evaluation_artifacts WHERE job_id=? AND work_id=? AND student_id=?",
                     item.jobId(), result.workId(), result.studentId()).stream().findFirst().orElse(Map.of());
             if (saved.get("report_html") != null) {
                 text(zip, folder + "/report.html", (String) saved.get("report_html"));
                 files.add("report.html");
             } else if (result.evaluation() != null) missing.add("report.html");
+            if (saved.get("student_html") != null) {
+                text(zip, folder + "/student_report.html", (String) saved.get("student_html"));
+                files.add("student_report.html");
+            }
             if (saved.get("transcript") != null) {
                 String transcript = (String) saved.get("transcript");
                 text(zip, folder + "/ocr.txt", ocrText(mapper.readTree(transcript)));
@@ -136,6 +140,7 @@ public class EvaluationExportService {
             info.put("submission_revision", result.revision());
             info.put("evaluated_job", item.jobId());
             info.put("evaluation_run", item.runNo());
+            info.put("evaluator", item.evaluator());
             info.put("queued_at", Instant.ofEpochMilli(item.createdMs()).toString());
             info.put("files", files);
             info.put("missing", missing);
@@ -180,8 +185,8 @@ public class EvaluationExportService {
     }
 
     private Map<Long, List<Item>> job(User actor, String jobId) {
-        var items = db.query("SELECT id,created_ms,run_no,result_json FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
-                (rs, n) -> items(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4)), jobId, actor.getId())
+        var items = db.query("SELECT id,created_ms,run_no,evaluator,result_json FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
+                (rs, n) -> items(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getString(5)), jobId, actor.getId())
                 .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Job not found."));
         var weeks = new TreeMap<Long, List<Item>>();
         items.forEach(item -> weeks.computeIfAbsent(item.result().workId(), id -> new ArrayList<>()).add(item));
@@ -191,10 +196,10 @@ public class EvaluationExportService {
     /** One result per student: the newest report, or the newest other result if there is no report. */
     private Map<Long, List<Item>> newest(User actor, Set<Long> workIds) {
         var chosen = new TreeMap<Long, TreeMap<String, Item>>();
-        db.query("SELECT id,created_ms,run_no,result_json,work_ids FROM lab_evaluation_jobs WHERE owner_id=? AND result_json IS NOT NULL ORDER BY created_ms DESC, run_no DESC",
+        db.query("SELECT id,created_ms,run_no,evaluator,result_json,work_ids FROM lab_evaluation_jobs WHERE owner_id=? AND result_json IS NOT NULL ORDER BY created_ms DESC, run_no DESC",
                 rs -> {
-                    if (Arrays.stream(read(rs.getString(5), Long[].class)).noneMatch(workIds::contains)) return;
-                    for (Item item : items(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4))) {
+                    if (Arrays.stream(read(rs.getString(6), Long[].class)).noneMatch(workIds::contains)) return;
+                    for (Item item : items(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getString(5))) {
                         if (!workIds.contains(item.result().workId())) continue;
                         chosen.computeIfAbsent(item.result().workId(), id -> new TreeMap<>()).merge(item.result().studentId(), item,
                                 (kept, older) -> !"DRAFT".equals(kept.result().status()) && "DRAFT".equals(older.result().status()) ? older : kept);
@@ -205,9 +210,9 @@ public class EvaluationExportService {
         return weeks;
     }
 
-    private List<Item> items(String jobId, long createdMs, int runNo, String json) {
+    private List<Item> items(String jobId, long createdMs, int runNo, String evaluator, String json) {
         if (json == null) return List.of();
-        return read(json, LabEvaluationService.ResultBatch.class).results().stream().map(row -> new Item(jobId, createdMs, runNo, row)).toList();
+        return read(json, LabEvaluationService.ResultBatch.class).results().stream().map(row -> new Item(jobId, createdMs, runNo, evaluator, row)).toList();
     }
 
     /** Null if the weeks were removed after the evaluation. The reports can still be exported then. */

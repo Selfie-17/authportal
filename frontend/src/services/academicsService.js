@@ -13,6 +13,7 @@ export async function academicRequest(path, options = {}) {
     const error = await response.json().catch(() => ({}));
     const failure = new Error(error.message || 'The academic request could not be completed.');
     failure.status = response.status;
+    failure.code = error.code;
     throw failure;
   }
   return response;

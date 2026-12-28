@@ -48,7 +48,7 @@ public class AiDraftReviewService {
     public record Decision(String jobId, String decision, Integer version, BigDecimal marks, String feedback,
                            List<ExperimentReview> experiments, String note, Boolean confirmed) {}
 
-    private record Draft(String jobId, long createdMs, int revision) {}
+    private record Draft(String jobId, long createdMs, int revision, String evaluator) {}
 
     /** All drafts of one student's work with their decisions, newest first, for the lab's teachers and administrators. */
     @Transactional(readOnly = true)
@@ -60,18 +60,18 @@ public class AiDraftReviewService {
         var reviews = new HashMap<String, Map<String, Object>>();
         jdbc.queryForList("""
                 SELECT v.job_id AS jobId,v.revision,v.draft_ms AS createdMs,v.decision,v.marks,v.feedback,v.experiments,v.note,
-                       v.previous_marks AS previousMarks,v.reviewed_ms AS reviewedMs,u.name AS reviewer,v.draft
-                FROM lab_evaluation_reviews v LEFT JOIN users u ON u.id=v.reviewer_id
+                       v.previous_marks AS previousMarks,v.reviewed_ms AS reviewedMs,u.name AS reviewer,v.draft,j.evaluator
+                FROM lab_evaluation_reviews v LEFT JOIN users u ON u.id=v.reviewer_id LEFT JOIN lab_evaluation_jobs j ON j.id=v.job_id
                 WHERE v.work_id=:work AND v.student_id=:student
                 """, params).forEach(row -> reviews.put((String) row.get("jobId"), row));
         var list = new ArrayList<Map<String, Object>>();
         for (Draft draft : unreviewed(params)) {
             JsonNode evaluation = evaluation(draft.jobId(), workId, student);
-            if (evaluation != null) list.add(view(draft.jobId(), draft.createdMs(), draft.revision(), evaluation));
+            if (evaluation != null) list.add(view(draft.jobId(), draft.createdMs(), draft.revision(), draft.evaluator(), evaluation));
         }
         reviews.forEach((job, row) -> {
-            var view = view(job, ((Number) row.get("createdMs")).longValue(), ((Number) row.get("revision")).intValue(), read((String) row.get("draft")));
-            row.remove("draft");
+            var view = view(job, ((Number) row.get("createdMs")).longValue(), ((Number) row.get("revision")).intValue(),
+                    (String) row.remove("evaluator"), read((String) row.remove("draft")));
             if (row.get("experiments") != null) row.put("experiments", plain(read(row.get("experiments").toString())));
             view.put("review", row);
             list.add(view);
@@ -168,11 +168,11 @@ public class AiDraftReviewService {
 
     private List<Draft> unreviewed(MapSqlParameterSource params) {
         return jdbc.query("""
-                SELECT d.job_id,d.revision,j.created_ms FROM lab_evaluation_students d JOIN lab_evaluation_jobs j ON j.id=d.job_id
+                SELECT d.job_id,d.revision,j.created_ms,j.evaluator FROM lab_evaluation_students d JOIN lab_evaluation_jobs j ON j.id=d.job_id
                 WHERE d.work_id=:work AND d.student_id=:student AND d.state='EVALUATED' AND d.revision IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM lab_evaluation_reviews v WHERE v.job_id=d.job_id AND v.work_id=d.work_id AND v.student_id=d.student_id)
                 ORDER BY j.created_ms DESC, d.job_id LIMIT 10
-                """, params, (row, i) -> new Draft(row.getString(1), row.getLong(3), row.getInt(2)));
+                """, params, (row, i) -> new Draft(row.getString(1), row.getLong(3), row.getInt(2), row.getString(4)));
     }
 
     /** One student's result out of the job's document. */
@@ -186,11 +186,12 @@ public class AiDraftReviewService {
         return null;
     }
 
-    private Map<String, Object> view(String jobId, long createdMs, int revision, JsonNode evaluation) {
+    private Map<String, Object> view(String jobId, long createdMs, int revision, String evaluator, JsonNode evaluation) {
         var view = new LinkedHashMap<String, Object>();
         view.put("jobId", jobId);
         view.put("createdMs", createdMs);
         view.put("revision", revision);
+        view.put("evaluator", evaluator);
         view.put("evaluation", plain(evaluation));
         return view;
     }

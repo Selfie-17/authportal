@@ -17,7 +17,7 @@ function DecidedDraft({ draft }) {
   const { review } = draft;
   return <details className="academic-instructions">
     <summary>
-      <strong>Draft of {istTime(draft.createdMs)}</strong> · Revision {draft.revision}{' '}
+      <strong>Draft of {istTime(draft.createdMs)}</strong> · Revision {draft.revision}{draft.evaluator && ` · Evaluator ${draft.evaluator}`}{' '}
       {review ? <Status tone={DECISIONS[review.decision]?.[1]}>{DECISIONS[review.decision]?.[0] || review.decision}</Status>
         : <Status tone="neutral">Replaced by newer work</Status>}
     </summary>
@@ -118,7 +118,7 @@ export default function AiDraftReview({ workId, studentId, revision = 0, onDecid
   return <Panel title="AI evaluation" className="ai-draft-panel"><div className="academic-panel-body academic-detail">
     <Resource result={result}>{({ drafts, handin, canDecide, evaluationReport }) => drafts.map((draft) => (draft.state === 'WAITING' ? (
       <div key={draft.jobId} className="academic-detail">
-        <div><Status tone="warn">Draft, not official</Status> <span className="academic-muted">Revision {draft.revision} · {istTime(draft.createdMs)} IST</span></div>
+        <div><Status tone="warn">Draft, not official</Status> <span className="academic-muted">Revision {draft.revision}{draft.evaluator && ` · Evaluator ${draft.evaluator}`} · {istTime(draft.createdMs)} IST</span></div>
         <details><summary>Full AI draft with evidence</summary><Draft data={draft.evaluation} /></details>
         {canDecide ? <DecisionForm workId={workId} studentId={studentId} draft={draft} handin={handin} evaluationReport={evaluationReport}
           onDecided={() => { setReload((value) => value + 1); onDecided?.(); }} />

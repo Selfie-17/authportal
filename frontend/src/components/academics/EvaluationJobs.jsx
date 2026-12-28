@@ -13,10 +13,22 @@ const profiles = [
   ['26DA1181', 'ads_python_lab', 'Advanced Data Structures (Python)'],
 ];
 
+/** Which evaluator runs. Always starts at V1. Without a V2 profile for the subject, V2 cannot be chosen. */
+export function EvaluatorSelect({ value, onChange, v2, disabled }) {
+  return <label className="aie-filter-field aie-evaluator">
+    <span>Evaluator</span>
+    <select className="aie-select" value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
+      <option value="V1">V1</option>
+      <option value="V2" disabled={!v2}>{v2 ? 'V2' : 'V2 (no profile for this subject)'}</option>
+    </select>
+  </label>;
+}
+
 export function EvaluationForm({ rows, request, onQueued }) {
   const [configs, setConfigs] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [evaluator, setEvaluator] = useState('V1');
   const options = rows.map(r => ({
     workId: r.workId, profile: profiles.find(([code]) => code === r.courseCode)?.[1] || '',
     experimentIds: '', manual: '', ...configs[r.workId],
@@ -38,10 +50,10 @@ export function EvaluationForm({ rows, request, onQueued }) {
     setBusy(true);
     setError('');
     try {
-      await sendAcademic(endpoint, { ...request, assignments });
+      await sendAcademic(endpoint, { ...request, assignments, evaluator });
       onQueued();
     } catch (e) {
-      setError(e.status === 409 ? 'The assignments changed. Refresh the preview and check your selection.' : e.message);
+      setError(e.status === 409 && e.code !== 'DUPLICATE_ACTIVE_EVALUATION' ? 'The assignments changed. Refresh the preview and check your selection.' : e.message);
     } finally {
       setBusy(false);
     }
@@ -74,10 +86,12 @@ export function EvaluationForm({ rows, request, onQueued }) {
       ))}
       <Notice error>{error}</Notice>
       <div className="academic-row">
+        <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={busy} v2 />
         <button type="submit" className="btn-admin-add-user" disabled={busy || !request || !rows.length}>
           {busy ? 'Queuing…' : `Start evaluation (${rows.length})`}
         </button>
-        <span className="academic-muted">Only your admin account receives a completion email. Students receive nothing.</span>
+        <span className="academic-muted">{evaluator === 'V2' ? 'V2 uses the profile set for each subject and the manual PDF. No email is sent.'
+          : 'Only your admin account receives a completion email.'} Students receive nothing.</span>
       </div>
     </form>
   </Panel>;
@@ -211,6 +225,7 @@ export function EvaluationJobs({ revision }) {
     <AcademicTable rows={jobs} empty="No evaluations yet. Choose lab assignments below." columns={[
       ['Started (IST)', job => istTime(new Date(job.createdAt))],
       ['Assignments', job => job.workIds.map(id => `#${id}`).join(', ')],
+      ['Evaluator', 'evaluator'],
       ['Status', job => <><Status tone={job.status === 'COMPLETED' ? 'good' : active(job) ? 'neutral' : 'warn'}>{job.status}</Status>
         {job.message && <div>{job.message}</div>}</>],
       ['Reports', 'reportCount'], ['Skipped', 'skipped'], ['Failed', 'failed'], ['Admin email', job => job.silent ? 'Off' : job.notification],

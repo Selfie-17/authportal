@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,9 @@ import requests
 
 CACHE = Path.home() / ".cache/rgukt-evaluator"
 WORKER = Path(__file__).resolve().with_name("portal_worker.py")
+# V2 needs PaddleOCR, which lives in its own Python environment.
+WORKER_V2 = Path(__file__).resolve().parents[1] / "lab-evaluator/portal_run.py"
+PYTHON_V2 = Path(os.getenv("RGUKT_V2_PYTHON") or Path.home() / "Report-Analyser/.venv-paddle18/bin/python")
 MAX_BYTES = 2 * 1024**3
 HEARTBEAT = 15
 # Stop local work before the portal's 10-minute lease can be reclaimed.
@@ -75,6 +79,9 @@ class Job:
         self.lease = claim["lease"]
         self.progress = None
         self.config = {"assignments": claim["assignments"]}
+        self.evaluator = claim.get("evaluator") or "V1"
+        if self.evaluator != "V1":
+            self.config["evaluator"] = self.evaluator
         self.fresh = claim.get("fresh") is True
         self.stop = threading.Event()
         self.last_ack = time.monotonic()
@@ -112,7 +119,8 @@ class Job:
 
     def track(self, line):
         # Only send recognized counters across the portal boundary.
-        match = re.fullmatch(r"stage=(question|verification) question=(\d+) total=(\d+)", line)
+        match = (re.fullmatch(r"stage=(question|verification) question=(\d+) total=(\d+)", line)
+                 or re.fullmatch(r"stage=(submission) current=(\d+) total=(\d+)", line))
         page = re.fullmatch(r"stage=transcription page=(\d+)", line)
         if match:
             self.progress = dict(stage=match[1], current=int(match[2]), total=int(match[3]))
@@ -123,7 +131,16 @@ class Job:
         elif line.startswith("row=") or line == "stage=whole_submission":
             self.progress = dict(stage="processing", current=0, total=0)
 
+    def command(self, folder):
+        """The program of the job's own evaluator. A version that cannot run fails the job. It never falls back."""
+        if self.evaluator == "V1":
+            return [sys.executable, str(WORKER), str(folder)]
+        if self.evaluator != "V2" or not WORKER_V2.is_file() or not os.access(PYTHON_V2, os.X_OK):
+            raise ValueError("Evaluator not available")
+        return [str(PYTHON_V2), str(WORKER_V2), str(folder)]
+
     def analyse(self, folder):
+        command = self.command(folder)
         (folder / "config.json").write_text(json.dumps(self.config), encoding="utf-8")
         self.download(folder / "input.zip")
         # Keep portal credentials out of OCR, Poppler and evaluator subprocesses.
@@ -136,8 +153,8 @@ class Job:
         # Only forward the worker's dedicated log. Its other streams can contain
         # student data or raw validation failures.
         with (folder / "diagnostics.log").open("w+", encoding="utf-8") as events, subprocess.Popen(
-                [sys.executable, str(WORKER), str(folder)], env=env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+                command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True) as child:
             def forward_events():
                 for event in events:
                     self.track(event.strip())
@@ -153,14 +170,19 @@ class Job:
                     try:
                         child.wait(5)
                     except subprocess.TimeoutExpired:
-                        child.kill()
+                        try:
+                            os.killpg(child.pid, signal.SIGKILL)  # with its OCR process, which holds GPU memory
+                        except ProcessLookupError:
+                            pass
                 forward_events()
             if child.returncode != 0:
                 raise ValueError("Worker failed")
         data = json.loads((folder / "result.json").read_text(encoding="utf-8"))
         if not isinstance(data["results"], list):
             raise ValueError("Missing results")
-        return {"results": data["results"]}
+        if data.get("evaluator", "V1") != self.evaluator:
+            raise ValueError("Results of another evaluator")
+        return {"evaluator": self.evaluator, "results": data["results"]}
 
     def run(self):
         thread = threading.Thread(target=self.heartbeat, daemon=True)
@@ -183,7 +205,7 @@ class Job:
                 try:
                     with self.post("complete", payload):
                         counts = Counter(row.get("status") for row in payload["results"])
-                        print(f"Results delivered: drafts={counts['DRAFT']} skipped={counts['SKIPPED']} "
+                        print(f"Results delivered: drafts={counts['DRAFT']} skipped={counts['SKIPPED'] + counts['NEEDS_REVIEW']} "
                               f"failed={counts['FAILED']}", flush=True)
                         return True
                 except Rejected as exc:
@@ -216,7 +238,7 @@ def main():
                 next_cleanup = time.monotonic() + 3600
             claim = portal.claim()
             if claim:
-                print("Processing evaluation", flush=True)
+                print(f"Processing evaluation ({claim.get('evaluator') or 'V1'})", flush=True)
                 ok = Job(portal, claim).run()
                 if not ok:
                     print("Job interrupted or rejected", flush=True)

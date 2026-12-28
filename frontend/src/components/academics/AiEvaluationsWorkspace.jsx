@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ACADEMIC_API, academicData, academicRequest, downloadAcademic, downloadEvaluations, sendAcademic } from '../../services/academicsService';
 import AiExportPanel from './AiExportPanel';
-import { Draft } from './EvaluationJobs';
+import { Draft, EvaluatorSelect } from './EvaluationJobs';
 import { pollJobs } from '../../utils/pollJobs';
 import Pagination from '../admin/Pagination';
 import { Notice, Status, currentTerm, formatSectionLabel, istTime, sessionLabel } from './AcademicUI';
@@ -108,6 +108,46 @@ function PdfPreviewModal({ file, onClose }) {
             <iframe title={file.filename} src={url} className="aie-pdf-frame" />
           ) : (
             <div className="aie-muted-state">Loading PDF…</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One stored report page. The empty sandbox keeps it from running anything or reaching the portal. */
+function ReportPageModal({ page, onClose }) {
+  const [html, setHtml] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ workId: page.workId, studentId: page.studentId, view: page.view });
+    academicData(`${EVAL_API}/${encodeURIComponent(page.jobId)}/report?${query}`, { signal: controller.signal, cache: 'no-store' })
+      .then((res) => { if (!controller.signal.aborted) setHtml(res.html); })
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message || 'Unable to load the report.'); });
+    return () => controller.abort();
+  }, [page]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const title = `${page.view === 'student' ? 'Student' : 'Faculty'} report · ${page.studentId} · Evaluator ${page.evaluator}`;
+  return (
+    <div className="aie-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="aie-modal aie-modal-pdf" onClick={(e) => e.stopPropagation()}>
+        <div className="aie-modal-head">
+          <div>
+            <strong>{title}</strong>
+            <div className="aie-muted-sm">Draft. A teacher must check it before the marks count.</div>
+          </div>
+          <button type="button" className="aie-btn-ghost" onClick={onClose} aria-label="Close report" autoFocus>✕</button>
+        </div>
+        <div className="aie-modal-pdf-body">
+          {error ? <Notice error>{error}</Notice> : html ? (
+            <iframe title={title} sandbox="" srcDoc={html} className="aie-pdf-frame" />
+          ) : (
+            <div className="aie-muted-state">Loading report…</div>
           )}
         </div>
       </div>
@@ -231,6 +271,9 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const sending = useRef(false); // two quick clicks arrive before the state changes
   const [dialogError, setDialogError] = useState('');
   const [withPdfs, setWithPdfs] = useState(false);
+  const [rerunWith, setRerunWith] = useState('V1');
+  const [reportPage, setReportPage] = useState(null);
+  const closeReport = useCallback(() => setReportPage(null), []);
 
   useEffect(() => pollJobs({
     load: (signal) => academicData(EVAL_API, { signal, cache: 'no-store' }),
@@ -282,6 +325,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const openDialog = (next) => {
     setDialogError('');
     setWithPdfs(false);
+    setRerunWith('V1');
     setDialog(next);
   };
 
@@ -297,9 +341,9 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
         await downloadEvaluations({ jobId: job.id, studentPdfs: withPdfs });
         setNotice('Evaluation ZIP downloaded.');
       } else {
-        const body = student ? { students: [{ workId: student.workId, studentId: student.studentId }] } : {};
+        const body = { evaluator: rerunWith, ...(student && { students: [{ workId: student.workId, studentId: student.studentId }] }) };
         const queued = await sendAcademic(`${EVAL_API}/${encodeURIComponent(job.id)}/force-rerun`, body, 'POST');
-        setNotice(`Re-run queued for ${queued.studentCount} ${queued.studentCount === 1 ? 'student' : 'students'}. No email will be sent.${
+        setNotice(`Re-run with ${queued.evaluator} queued for ${queued.studentCount} ${queued.studentCount === 1 ? 'student' : 'students'}. No email will be sent.${
           queued.leftOut ? ` ${queued.leftOut} left out because the submission no longer exists.` : ''}`);
         setReloadTick((v) => v + 1);
       }
@@ -359,6 +403,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                 <th>Subject / Lab</th>
                 <th>Section</th>
                 <th>Week</th>
+                <th>Evaluator</th>
                 <th>Students</th>
                 <th>Reports</th>
                 <th>Result</th>
@@ -383,6 +428,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                       {meta ? `Week ${meta.weekNumber}` : '—'}
                       {job.runNo > 1 && <span className="aie-muted-sm"> · Run {job.runNo}</span>}
                     </td>
+                    <td data-label="Evaluator">{job.evaluator}</td>
                     <td data-label="Students">{total || '—'}</td>
                     <td data-label="Reports">{job.reportCount}</td>
                     <td data-label="Result">
@@ -394,7 +440,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                             <div className={`aie-progress-fill ${tone}`} style={{ width: `${pct}%` }} />
                           </div>
                           <span className="aie-progress-text">
-                            {[[job.reportCount, 'generated'], [job.skipped, 'skipped'], [job.failed, 'failed']]
+                            {[[job.reportCount, 'generated'], [job.skipped, job.evaluator === 'V2' ? 'need review' : 'skipped'], [job.failed, 'failed']]
                               .filter(([count]) => count > 0).map(([count, name]) => `${count} ${name}`).join(' · ') || 'No results'}
                           </span>
                         </div>
@@ -448,7 +494,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               <h3 className="aie-section-title" style={{ fontSize: '1rem' }}>Student Reports</h3>
               {jobDetail && (
                 <p className="aie-section-sub">
-                  {jobDetail.reportCount} generated · {jobDetail.skipped} skipped · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
+                  Evaluator {jobDetail.evaluator} · {jobDetail.reportCount} generated · {jobDetail.skipped} {jobDetail.evaluator === 'V2' ? 'need review' : 'skipped'} · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
                 </p>
               )}
             </div>
@@ -475,7 +521,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                   <summary>
                     <div className="aie-report-summary-left">
                       <strong>{row.studentId}</strong>
-                      <span className="aie-muted-sm">Week #{row.workId}{row.revision ? ` · Rev ${row.revision}` : ''}</span>
+                      <span className="aie-muted-sm">Week #{row.workId}{row.revision ? ` · Rev ${row.revision}` : ''} · Evaluator {jobDetail.evaluator}</span>
                     </div>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                       {row.handinId && jobDetail.canRerun && (
@@ -491,6 +537,20 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                           Re-run
                         </button>
                       )}
+                      {(jobDetail.reportPages?.[`${row.workId}/${row.studentId}`] || []).map((view) => (
+                        <button
+                          key={view}
+                          type="button"
+                          className="aie-btn-ghost"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setReportPage({ jobId: jobDetail.id, workId: row.workId, studentId: row.studentId, view, evaluator: jobDetail.evaluator });
+                          }}
+                        >
+                          {view === 'student' ? 'Student report' : 'Faculty report'}
+                        </button>
+                      ))}
                       {row.evaluation && (
                         <button
                           type="button"
@@ -504,8 +564,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                           Download JSON
                         </button>
                       )}
-                      <Status tone={row.status === 'DRAFT' ? 'good' : row.status === 'FAILED' ? 'bad' : 'neutral'}>
-                        {row.status}
+                      <Status tone={row.status === 'DRAFT' ? 'good' : row.status === 'FAILED' ? 'bad' : row.status === 'NEEDS_REVIEW' ? 'warn' : 'neutral'}>
+                        {row.status.replace('_', ' ')}
                       </Status>
                     </div>
                   </summary>
@@ -528,7 +588,10 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               ? <><strong>{dialog.student.studentId}</strong> will be evaluated again.</>
               : <>All <strong>{dialog.job.totalStudents}</strong> students in this job will be evaluated again, including those who already have a report.</>}
           </p>
+          <EvaluatorSelect value={rerunWith} onChange={setRerunWith} disabled={dialogBusy}
+            v2={dialog.job.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile)} />
           <ul className="aie-dialog-list">
+            <li>Only the selected evaluator runs. If it cannot finish, the other one is not used instead.</li>
             <li>The result is saved as a new run. Earlier reports stay.</li>
             <li>No email is sent.</li>
             <li>The latest submission of each student is used.</li>
@@ -536,10 +599,11 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
           </ul>
         </JobDialog>
       )}
+      {reportPage && <ReportPageModal page={reportPage} onClose={closeReport} />}
       {dialog?.kind === 'export' && (
         <JobDialog title="Export evaluation ZIP" busy={dialogBusy} error={dialogError} onConfirm={confirmDialog} onClose={() => setDialog(null)}
           confirmLabel="Download ZIP">
-          <p style={{ marginTop: 0 }}>For each student: the evaluation, the OCR text and the report page (HTML). The lab manual PDF of the week is included.</p>
+          <p style={{ marginTop: 0 }}>For each student: the evaluation, the OCR text and the report pages (HTML). The lab manual PDF of the week is included.</p>
           <label className="aie-check-line">
             <input type="checkbox" checked={withPdfs} disabled={dialogBusy} onChange={(e) => setWithPdfs(e.target.checked)} />
             <span>Add the students’ PDF records (larger file)</span>
@@ -582,6 +646,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [previewFile, setPreviewFile] = useState(null);
 
+  const [evaluator, setEvaluator] = useState('V1');
   const [profileOverride, setProfileOverride] = useState('');
   const [experimentIdsText, setExperimentIdsText] = useState('');
   const [manualText, setManualText] = useState('');
@@ -742,6 +807,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     setSearchQuery('');
     setNotice('');
     autoSelectedWorkRef.current = null;
+    setEvaluator('V1');
     setProfileOverride('');
     setExperimentIdsText('');
     setManualText('');
@@ -806,6 +872,9 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     } else if (evalInfo?.status === 'FAILED') {
       evalLabel = 'Failed';
       evalTone = 'bad';
+    } else if (evalInfo?.status === 'NEEDS_REVIEW') {
+      evalLabel = 'Needs review';
+      evalTone = 'warn';
     }
     return { ...r, pdfFiles, codeFiles, submitted, complete, evalInfo, evalLabel, evalTone, locked, eligible };
   }), [allRows, evalStatuses]);
@@ -870,10 +939,17 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     return parsed.length > 0 ? Array.from(new Set(parsed)) : [defaultExpId];
   }, [experimentIdsText, defaultExpId]);
 
-  const canOpenConfirm = Boolean(selectedWorkId && selectedCount > 0 && activeProfile && !submitting);
+  const v2 = evaluator === 'V2';
+  const chosenProfile = v2 ? weekMeta?.v2Profile : activeProfile && profileLabel(activeProfile);
+
+  const canOpenConfirm = Boolean(selectedWorkId && selectedCount > 0 && chosenProfile && !submitting);
 
   const handleConfirmSend = async () => {
-    if (submitting || !selectedWorkId || selectedCount === 0 || !activeProfile) return;
+    if (submitting || !selectedWorkId || selectedCount === 0 || !chosenProfile) return;
+    if (v2 && !weekMeta?.manualAvailable) {
+      setError('Evaluator V2 needs the lab manual PDF of this week. Attach it or choose V1.');
+      return;
+    }
     if (weekMeta && !weekMeta.manualAvailable && !manualText.trim()) {
       setError('No lab manual PDF is attached for this week. Paste manual text in the field below before sending.');
       return;
@@ -888,10 +964,11 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
         filters: { workIds: [wid] },
         selectedWorkIds: [wid],
         selectedStudents,
+        evaluator,
         assignments: [{
           workId: wid,
-          profile: activeProfile,
-          manual: manualText.trim(),
+          profile: activeProfile || null,
+          manual: v2 ? '' : manualText.trim(),
           experimentIds: effectiveExpIds,
         }],
       });
@@ -899,7 +976,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
       setSelectedIds(new Set());
       setJobsRefresh((v) => v + 1);
       setStatusTick((v) => v + 1);
-      setNotice(`Queued ${selectedStudents.length} ${selectedStudents.length === 1 ? 'student' : 'students'} for AI evaluation. Only your admin email will be notified when ready.`);
+      setNotice(`Queued ${selectedStudents.length} ${selectedStudents.length === 1 ? 'student' : 'students'} for AI evaluation with ${evaluator}. ${v2 ? 'No email will be sent.' : 'Only your admin email will be notified when ready.'}`);
     } catch (e) {
       setError(e.message || 'Could not queue evaluation job.');
     } finally {
@@ -1207,9 +1284,10 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                             </td>
                             <td>
                               <span className={`aie-status-text ${row.evalTone}`}>
-                                {row.evalLabel}
+                                {row.evalLabel}{row.evalInfo?.evaluator ? ` · ${row.evalInfo.evaluator}` : ''}
                                 {row.evalInfo?.marks?.length ? ` (${row.evalInfo.marks.map((mark) => mark ?? '—').join(', ')})` : ''}
                               </span>
+                              {row.evalInfo?.status === 'NEEDS_REVIEW' && <div className="aie-muted-sm">{row.evalInfo.message}</div>}
                               {row.evalInfo?.decision && (
                                 <div className="aie-muted-sm" title={row.evalInfo.note || undefined}>
                                   {{ APPROVED: 'Approved by teacher', REJECTED: 'Rejected by teacher', REEVALUATE: 'Reevaluation requested' }[row.evalInfo.decision]}
@@ -1282,10 +1360,10 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
               <div className="aie-sticky-left">
                 <span className="aie-profile-kicker">Evaluation profile</span>
                 <strong className="aie-profile-name">
-                  {activeProfile ? profileLabel(activeProfile) : 'Choose a profile in Advanced settings'}
+                  {chosenProfile || 'Choose a profile in Advanced settings'}
                 </strong>
                 <div className="aie-profile-sub">
-                  <span>{profileOverride ? 'Custom override' : autoMatchedProfile ? 'Automatically matched' : 'No auto-match'}</span>
+                  <span>{v2 ? 'Set for this subject' : profileOverride ? 'Custom override' : autoMatchedProfile ? 'Automatically matched' : 'No auto-match'}</span>
                   <button
                     type="button"
                     className="aie-adv-toggle"
@@ -1296,6 +1374,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                 </div>
               </div>
 
+              <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={submitting} v2={Boolean(weekMeta?.v2Profile)} />
               <button
                 type="button"
                 className="aie-send-btn"
@@ -1314,13 +1393,13 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
 
           {showAdvanced && selectedWorkId && (
             <div className="aie-advanced-box">
-              <label className="aie-filter-field">
+              {!v2 && <label className="aie-filter-field">
                 <span>Profile override</span>
                 <select className="aie-select" value={profileOverride} onChange={(e) => setProfileOverride(e.target.value)}>
                   <option value="">Auto ({autoMatchedProfile ? profileLabel(autoMatchedProfile) : 'none'})</option>
                   {PROFILES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
                 </select>
-              </label>
+              </label>}
               <label className="aie-filter-field">
                 <span>Experiment IDs (comma-separated)</span>
                 <input
@@ -1331,7 +1410,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                   onChange={(e) => setExperimentIdsText(e.target.value)}
                 />
               </label>
-              <label className="aie-filter-field aie-adv-full">
+              {!v2 && <label className="aie-filter-field aie-adv-full">
                 <span>Manual text {weekMeta?.manualAvailable ? '(optional — PDF attached)' : '(required — no PDF manual found)'}</span>
                 <textarea
                   rows={2}
@@ -1340,7 +1419,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                   value={manualText}
                   onChange={(e) => setManualText(e.target.value)}
                 />
-              </label>
+              </label>}
             </div>
           )}
         </div>
@@ -1360,9 +1439,10 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                 <dt>Section</dt><dd>{selectedLabObj ? formatSectionLabel(selectedLabObj.section, selectedLabObj.branch) : '—'}</dd>
                 <dt>Week</dt><dd>Week {selectedWeekObj?.weekNumber}{selectedWeekObj?.title ? ` — ${selectedWeekObj.title}` : ''}</dd>
                 <dt>Selected students</dt><dd>{selectedCount}</dd>
-                <dt>Evaluation profile</dt><dd>{profileLabel(activeProfile)}</dd>
+                <dt>Evaluator</dt><dd>{evaluator}</dd>
+                <dt>Evaluation profile</dt><dd>{chosenProfile}</dd>
               </dl>
-              {weekMeta && !weekMeta.manualAvailable && (
+              {weekMeta && !weekMeta.manualAvailable && !v2 && (
                 <label className="aie-filter-field" style={{ marginTop: '0.75rem' }}>
                   <span>Lab manual text (no PDF manual found for this week)</span>
                   <textarea
@@ -1376,7 +1456,8 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
               )}
               <Notice error>{error}</Notice>
               <p className="aie-muted-sm" style={{ margin: '0.5rem 0 0' }}>
-                Only your admin email will be notified when reports are ready. Students receive nothing.
+                {v2 ? 'No email is sent.' : 'Only your admin email will be notified when reports are ready.'} Students receive nothing.
+                Every report is a draft until a teacher checks it.
               </p>
             </div>
             <div className="aie-modal-foot">

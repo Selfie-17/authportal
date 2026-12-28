@@ -1,0 +1,148 @@
+"""A whole portal job with the synthetic export, a fake OCR engine and a fake model. No GPU, no portal."""
+import hashlib
+import json
+import logging
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+import portal_run
+from pipeline.ocr import Halt
+from tests.fake_ollama import FakeOllama
+
+FIXTURE = Path(__file__).resolve().parents[2] / "analyser/portal-fixture.zip"
+FREE = lambda: None  # noqa: E731
+
+
+class Engine:
+    settings, peak_gpu_mib, metrics = {"model": "fake-ocr"}, None, {}
+    answer = "Aim: To add the values of an array.\nSum = 6"
+
+    def recognize(self, image):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def rebuilt(target, change):
+    """The export with one more file for the first student, or without a manual. Checksums stay right."""
+    with zipfile.ZipFile(FIXTURE) as old, zipfile.ZipFile(target, "w") as new:
+        files = {n: old.read(n) for n in old.namelist()}
+        change(files)
+        for name, data in files.items():
+            new.writestr(name, data)
+
+
+def add_file(name, data):
+    def change(files):
+        path = next(n for n in files if n.endswith("DEMO001/metadata.json"))
+        meta = json.loads(files[path])
+        meta["code_files"].append(dict(meta["code_files"][0], file_id=999, original_filename=name, path=f"code/{name}",
+                                       size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest()))
+        files[path] = json.dumps(meta).encode()
+        files[path.replace("metadata.json", f"code/{name}")] = data
+    return change
+
+
+class PortalJob(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.job = Path(tmp.name)
+        self.events = []
+        handler = logging.Handler()
+        handler.emit = lambda record: self.events.append(record.getMessage())
+        portal_run.log.addHandler(handler)
+        portal_run.log.setLevel(logging.INFO)
+        self.addCleanup(portal_run.log.removeHandler, handler)
+
+    def run_job(self, change=None, engine=Engine, guard=lambda c, first=False: None, wait=FREE, evaluator="V2", manual=""):
+        rebuilt(self.job / "input.zip", change or (lambda files: None))
+        (self.job / "config.json").write_text(json.dumps(dict(evaluator=evaluator, assignments=[
+            dict(workId=w, profile="oop_java_lab", manual=manual, experimentIds=["Week 1"]) for w in (42, 57)])))
+        with FakeOllama() as fake:
+            portal_run.run(self.job, engine, fake.client, guard, wait)
+            self.requests = fake.requests
+        result = json.loads((self.job / "result.json").read_text())
+        self.assertEqual(result["evaluator"], "V2")
+        self.assertEqual(sorted(p.name for p in self.job.iterdir()), ["config.json", "input.zip", "result.json"])
+        return {r["studentId"]: r for r in result["results"]}
+
+    def test_every_student_is_answered_with_both_reports(self):
+        rows = self.run_job()
+        self.assertEqual({s: r["status"] for s, r in rows.items()}, dict(DEMO001="DRAFT", DEMO002="DRAFT", DEMO003="SKIPPED"))
+        row = rows["DEMO001"]
+        self.assertEqual((row["workId"], row["handinId"], row["revision"]), (42, 501, 1))
+        value = row["evaluation"]
+        self.assertEqual((value["status"], value["student"]["id"], value["inputs_summary"]["lab_profile"],
+                          value["inputs_summary"]["execution_verified"]), ("provisional", "DEMO001", "oop_java_lab", False))
+        flags = value["faculty_view"]["attention_flags"]
+        self.assertEqual(flags[0], portal_run.WARNING)
+        self.assertTrue(any("typed instructions" in f for f in flags))
+        self.assertIn("Evaluator V2", row["reportHtml"])
+        self.assertIn("FACULTY-ONLY", row["reportHtml"])
+        self.assertNotIn("FACULTY-ONLY", row["studentHtml"])
+        self.assertEqual(row["transcript"]["sections"][0]["pages"], [1])
+        # The code and the manual of this student reach the model, under the original file name.
+        prompt = "".join(m["content"] for r in self.requests for m in r["messages"])
+        self.assertIn('<file name="main.c"', prompt)
+        self.assertNotIn("DEMO00", prompt)
+        self.assertIn("stage=transcription page=1", self.events)
+        self.assertIn("stage=submission current=2 total=2", self.events)
+        self.assertNotIn("DEMO", "".join(self.events))
+
+    def test_unsupported_files_need_review_with_the_reason(self):
+        for name, data in (("extra.zip", b"PK\5\6" + bytes(18)), ("notes.txt", b"my notes")):
+            rows = self.run_job(add_file(name, data))
+            self.assertEqual(rows["DEMO001"]["status"], "NEEDS_REVIEW")
+            self.assertIn(Path(name).suffix, rows["DEMO001"]["message"])
+            self.assertIsNone(rows["DEMO001"]["evaluation"])
+            self.assertEqual(rows["DEMO002"]["status"], "DRAFT")
+
+    def test_too_long_work_needs_review_and_is_not_cut(self):
+        source = "".join(f"int value{i} = {i};\n" for i in range(40000)).encode()
+        rows = self.run_job(add_file("long.c", source))
+        self.assertEqual((rows["DEMO001"]["status"], rows["DEMO001"]["evaluation"]), ("NEEDS_REVIEW", None))
+        self.assertIn("Nothing was cut", rows["DEMO001"]["message"])
+
+    def test_pasted_manual_is_not_silently_ignored(self):
+        rows = self.run_job(manual="Pasted text")
+        self.assertEqual({r["status"] for r in rows.values()}, {"NEEDS_REVIEW", "SKIPPED"})
+        self.assertEqual(self.requests, [])
+
+    def test_a_busy_gpu_fails_the_students_so_that_retry_works(self):
+        def busy(*_, **__):
+            raise Halt("busy")
+
+        class Broken(Engine):
+            answer = Halt("GPU")
+        for options in (dict(wait=busy), dict(guard=busy), dict(engine=Broken)):
+            rows = self.run_job(**options)
+            self.assertEqual([rows[s]["status"] for s in ("DEMO001", "DEMO002", "DEMO003")], ["FAILED", "FAILED", "SKIPPED"])
+            self.assertIn("Retry failed", rows["DEMO001"]["message"])
+
+    def test_unreadable_page_needs_review(self):
+        class Bad(Engine):
+            answer = ValueError("x")
+        rows = self.run_job(engine=Bad)
+        self.assertEqual(rows["DEMO001"]["status"], "NEEDS_REVIEW")
+        self.assertIn("OCR is incomplete", rows["DEMO001"]["message"])
+
+    def test_a_job_of_another_version_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.run_job(evaluator="V1")
+        self.assertFalse((self.job / "result.json").exists())
+
+    def test_waiting_ends(self):
+        from unittest.mock import patch
+        busy = dict(v1_worker=False, ollama_models=1, other_compute=1, free_mib=14400)
+        free = dict(busy, ollama_models=0, other_compute=0)
+        with patch("portal_run.preflight", side_effect=[busy, free]):
+            portal_run.wait_for_gpu(seconds=5, pause=0)
+        with patch("portal_run.preflight", return_value=busy), self.assertRaises(Halt):
+            portal_run.wait_for_gpu(seconds=0, pause=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

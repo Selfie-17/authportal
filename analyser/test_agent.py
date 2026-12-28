@@ -69,7 +69,7 @@ print("private stderr", file=sys.stderr)
                 self.assertIn("row=1 status=FAILED", output.getvalue())
                 self.assertIn("drafts=0 skipped=0 failed=1", output.getvalue())
                 self.assertNotIn("private", output.getvalue())
-        self.assertEqual(self.post.call_args.kwargs["json"], {"results": [{"workId":7,"status":"FAILED"}]})
+        self.assertEqual(self.post.call_args.kwargs["json"], {"evaluator": "V1", "results": [{"workId":7,"status":"FAILED"}]})
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Job-Lease"], "samplelease")
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Worker-Token"], TOKEN)
         self.assertTrue(self.post.call_args.args[0].endswith("/job-1/complete"))
@@ -87,6 +87,35 @@ print("private stderr", file=sys.stderr)
             self.assertEqual(used == str(CACHE), shared)
             self.assertNotIn("RGUKT_PARTIAL_REPORTS", process.call_args.kwargs["env"])
             self.assertEqual(used.startswith(folder), not shared)
+
+    def test_only_the_selected_evaluator_runs(self):
+        def attempt(claim, answer, python=Path("/bin/true")):
+            self.post.side_effect = lambda *a, **k: reply(content=ARCHIVE)
+            with tempfile.TemporaryDirectory() as folder, patch("portal_agent.subprocess.Popen") as process, \
+                    patch("portal_agent.PYTHON_V2", python):
+                process.return_value.__enter__.return_value.poll.return_value = 0
+                process.return_value.__enter__.return_value.returncode = 0
+                (Path(folder) / "result.json").write_text(json.dumps(answer))
+                try:
+                    result = Job(self.portal, claim).analyse(Path(folder))
+                except ValueError:
+                    result = None
+                config = Path(folder) / "config.json"
+                return process, result, json.loads(config.read_text()) if config.is_file() else None
+
+        v2 = dict(CLAIM, evaluator="V2")
+        process, result, config = attempt(v2, dict(evaluator="V2", results=[]))
+        self.assertEqual(Path(process.call_args.args[0][1]).parts[-2:], ("lab-evaluator", "portal_run.py"))
+        self.assertEqual((result, config["evaluator"]), (dict(evaluator="V2", results=[]), "V2"))
+        process, result, config = attempt(dict(CLAIM, evaluator="V1"), dict(results=[]))
+        self.assertEqual(Path(process.call_args.args[0][1]).name, "portal_worker.py")
+        self.assertEqual((result["evaluator"], "evaluator" in config), ("V1", False))
+        # A V1 answer never counts as V2. A missing or unknown version starts nothing.
+        self.assertIsNone(attempt(v2, dict(results=[]))[1])
+        for claim, python in ((v2, Path("/nonexistent/python")), (dict(CLAIM, evaluator="V3"), Path("/bin/true"))):
+            process, result, _ = attempt(claim, dict(results=[]), python)
+            self.assertIsNone(result)
+            process.assert_not_called()
 
     def test_truncated_archive(self):
         self.post.side_effect = [reply(content=ARCHIVE, length=len(ARCHIVE)+1), reply(204)]

@@ -23,7 +23,7 @@ public class LabEvaluationController {
     private final LabEvaluationService jobs;
     private final EvaluationExportService evaluations;
 
-    public record Rerun(List<LabEvaluationService.StudentSelection> students) {}
+    public record Rerun(List<LabEvaluationService.StudentSelection> students, String evaluator) {}
 
     @PostMapping
     public ResponseEntity<?> submit(@AuthenticationPrincipal CustomUserDetails principal,
@@ -58,13 +58,14 @@ public class LabEvaluationController {
         }
     }
 
-    /** Without a body every student of the job is evaluated again. */
+    /** Without students everyone in the job is evaluated again. Without an evaluator V1 is used. */
     @PostMapping("/{id}/force-rerun")
     public ResponseEntity<?> forceRerun(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
                                         @RequestBody(required = false) Rerun rerun) {
         try {
             return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
-                    .body(jobs.forceRerun(principal.getUser(), id, rerun == null ? null : rerun.students()));
+                    .body(jobs.forceRerun(principal.getUser(), id,
+                            rerun == null ? null : rerun.students(), rerun == null ? null : rerun.evaluator()));
         } catch (LabEvaluationService.DuplicateEvaluationException ex) {
             return ResponseEntity.status(409).body(Map.of("message", ex.getMessage(), "code", "DUPLICATE_ACTIVE_EVALUATION"));
         }
@@ -80,6 +81,14 @@ public class LabEvaluationController {
                         .filename(archive.filename(), StandardCharsets.UTF_8).build().toString())
                 .header("Cache-Control", "private, no-store").header("X-Accel-Buffering", "no")
                 .body(archive::write);
+    }
+
+    /** The faculty or the student page of one report, as text. */
+    @GetMapping("/{id}/report")
+    public ResponseEntity<?> reportPage(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
+                                        @RequestParam long workId, @RequestParam String studentId, @RequestParam String view) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(jobs.reportPage(principal.getUser(), id, workId, studentId, view));
     }
 
     @GetMapping("/{id}")
