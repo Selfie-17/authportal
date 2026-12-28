@@ -256,9 +256,10 @@ class Evaluation(Week):
         self.student("DEMO02")
         with FakeOllama() as fake:
             self.run_batch(fake)
+            self.assertEqual(fake.client.loaded(), [])  # the GPU is free after a batch
             first = len(fake.requests)
-            self.answer("DEMO01", approved="yes")
-            self.answer("DEMO02", approved="yes")
+            self.answer("DEMO01", approved="yes", faculty_checked="yes")
+            self.answer("DEMO02", approved="yes", faculty_checked="yes")
             self.assertEqual(self.run_batch(fake, today="2027-01-05"), {"DEMO01": "evaluated", "DEMO02": "evaluated"})
             self.assertEqual(len(fake.requests), first)  # nothing sent to the model
             self.assertEqual((self.refused, self.rows()["DEMO01"]["approved"]), ({}, "yes"))
@@ -277,6 +278,42 @@ class Evaluation(Week):
             self.run_batch(fake, ["DEMO02"], force=True)
             self.assertEqual(len(fake.chats()) - before, 2)
             self.assertEqual(set(self.rows()), {"DEMO01", "DEMO02"})  # selected runs keep other rows
+
+    def test_every_report_needs_a_faculty_check(self):
+        self.student("DEMO01")
+        with FakeOllama() as fake:
+            self.assertEqual(self.run_batch(fake), {"DEMO01": "evaluated"})
+        batch = Batch("W01", KIT / "prompts", self.base, object(), None)
+
+        def answers():
+            return self.rows()["DEMO01"]["approved"], self.rows()["DEMO01"]["faculty_checked"]
+        self.assertEqual((self.rows()["DEMO01"]["check_needed"], answers()), ("", ("no", "no")))
+        self.answer("DEMO01", approved="yes")  # nothing was flagged, and it is still refused
+        self.assertEqual(batch.approvals(), {"DEMO01": "a faculty check is needed first"})
+        self.assertEqual(answers(), ("no", "no"))
+        self.answer("DEMO01", faculty_checked="yes")  # a check alone never approves
+        self.assertEqual((batch.approvals(), answers()), ({}, ("no", "yes")))
+        self.answer("DEMO01", approved="yes")
+        self.assertEqual((batch.approvals(), answers()), ({}, ("yes", "yes")))
+        self.assertEqual((batch.approvals(), answers()), ({}, ("yes", "yes")))
+
+        # A change to either report, or a missing one, resets both answers.
+        for name in ("faculty.html", "student.html"):
+            for change in (lambda p: p.write_text(p.read_text() + " "), lambda p: p.unlink()):
+                path = self.out / "DEMO01" / name
+                good = path.read_text()
+                self.answer("DEMO01", approved="yes", faculty_checked="yes")
+                self.assertEqual(batch.approvals(), {})
+                change(path)
+                self.assertEqual(batch.approvals(), {"DEMO01": "the report changed or is missing"})
+                self.assertEqual(answers(), ("no", "no"))
+                path.write_text(good)
+                batch.approvals()
+                self.assertEqual(answers(), ("no", "no"))  # restoring the file does not restore the answers
+        self.answer("DEMO01", faculty_checked="yes")
+        batch.approvals()
+        (self.out / "DEMO01/faculty.html").write_text("changed")
+        self.assertEqual(batch.approvals(), {"DEMO01": "the report changed or is missing"})  # a lost check is reported too
 
     def test_edited_report_file_is_rebuilt_and_loses_nothing(self):
         self.student("DEMO01")
@@ -377,6 +414,65 @@ class Reports(Week):
         self.assertEqual(cite(dict(source="report", page=1)), "record page 1")
         self.assertEqual([band(s) for s in (20, 17, 16.5, 13, 9, 5, 4.5, 0)],
                          ["excellent", "excellent", "good", "good", "satisfactory", "weak", "very_weak", "very_weak"])
+
+
+class SubstituteProfile(Week):
+    def test_manual_has_priority_and_conflicts_are_reported(self):
+        (self.input / "week.json").write_text(json.dumps(dict(lab_profile="basic_python", experiment_ids=["Exp 1"])))
+        self.student("DEMO01", code={"main.py": "print(1)"})
+
+        def guide_item(answer):
+            answer["faculty_view"]["experiments"][0]["requirements"][1].update(
+                {"requirement": "DSP1.3: shape of a NumPy array", "from": "record_guide"})
+            return answer
+        with FakeOllama() as fake:
+            self.assertEqual(self.run_batch(fake), {"DEMO01": "evaluated"})
+            system, user = (m["content"] for m in fake.chats()[-1]["messages"])
+            self.assertEqual(system, (KIT / "prompts/data_science_python_lab/evaluator.md").read_text())
+            self.assertIn("The weekly lab manual has priority", user)
+        page = (self.out / "DEMO01/faculty.html").read_text()
+        self.assertIn("temporary substitute is data_science_python_lab", page)
+        self.assertIn("Profile conflict: the substitute profile has a different experiment under the same id: Exp 1 (Python foundations)", page)
+        self.assertIn("Basic Python Lab", page)
+        self.assertNotIn("23CS2282", page + (self.out / "DEMO01/student.html").read_text())
+        with FakeOllama(script={"evaluator": [guide_item]}) as fake:
+            self.assertEqual(self.run_batch(fake, force=True), {"DEMO01": "needs_review"})
+        self.assertIn("Profile conflict", self.rows()["DEMO01"]["check_needed"])
+
+
+class RealModelMistakes(Week):
+    """Mistakes qwen3.5:9b made on its first synthetic submission."""
+    def setUp(self):
+        super().setUp()
+        cells = [dict(cell_type="markdown", metadata={}, source="# Week 1"),
+                 dict(cell_type="code", metadata={}, execution_count=1, outputs=[], source="def is_prime(n):\n    return True"),
+                 dict(cell_type="code", metadata={}, execution_count=2, outputs=[], source="def average(m):\n    return 0")]
+        self.student("DEMO01", code={"w.ipynb": json.dumps(dict(cells=cells, metadata={}, nbformat=4, nbformat_minor=5))})
+
+    def cite(self, index, finding, refs=None, location=2):
+        def change(answer):
+            faculty = answer["faculty_view"]
+            x = faculty["experiments"][0]
+            x["code_locations"] = [dict(source="notebook_cell", cell_index=location)]
+            x["results"]["source"] = "none"
+            faculty["evidence"][0].update(location=dict(source="notebook_cell", cell_index=index), finding=finding)
+            if refs:
+                x["marks"]["dimensions"][0]["evidence_refs"] = refs
+            return answer
+        return change
+
+    def test_wrong_cells_and_reference_ids_are_explained_in_the_retry(self):
+        good = self.cite(2, "is_prime returns True for 1.")
+        for bad, expected in ((self.cite(1, "is_prime returns True for 1."), "E1: cell 1 does not contain is_prime"),
+                              (self.cite(2, "average(m) returns 0."), "E1: cell 2 does not contain average"),
+                              (self.cite(2, "ok", location=1), "names cell 1, which is not a code cell"),
+                              (self.cite(2, "ok", refs=["R1", "I1"]), "Remove I1, R1 from every evidence_refs list")):
+            with self.subTest(expected), FakeOllama(script={"evaluator": [bad, good]}) as fake:
+                self.assertEqual(self.run_batch(fake, force=True), {"DEMO01": "evaluated"})
+                self.assertIn(expected, fake.chats()[2]["messages"][-1]["content"])
+        with FakeOllama(script={"evaluator": [self.cite(2, "The average mark is printed.")]}) as fake:
+            self.run_batch(fake, force=True)  # an ordinary word is not a function name
+            self.assertEqual(len(fake.chats()), 2)
 
 
 class GivingWay(unittest.TestCase):

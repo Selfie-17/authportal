@@ -194,7 +194,10 @@ class Reading(unittest.TestCase):
 
 class Settings(unittest.TestCase):
     def test_basic_python_is_a_setting_and_is_never_guessed(self):
-        self.assertIsNone(options()["basic_python_profile"])
+        self.assertIsNone(options(Path("/nonexistent/settings.json"))["basic_python_profile"])
+        self.assertEqual((options()["basic_python_profile"], options()["basic_python_profile_is_temporary"]),
+                         ("data_science_python_lab", True))  # the user's temporary choice
+        unset = dict(options(), basic_python_profile=None)
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             student = base / "input/W01/DEMO01"
@@ -203,7 +206,7 @@ class Settings(unittest.TestCase):
             (base / "input/W01/manual.pdf").write_bytes(MANUAL)
             (base / "input/W01/week.json").write_text(json.dumps(dict(lab_profile="basic_python", experiment_ids=["Exp 1"])))
             with self.assertRaisesRegex(ValueError, "Ask which profile"):
-                ingest("W01", base=base)
+                ingest("W01", base=base, chosen_options=unset)
             chosen = dict(options(), basic_python_profile="data_science_python_lab")
             self.assertEqual(ingest("W01", base=base, chosen_options=chosen), {"DEMO01": "ingested"})
             record = json.loads((base / "work/v2/W01/DEMO01/ingest.json").read_text())

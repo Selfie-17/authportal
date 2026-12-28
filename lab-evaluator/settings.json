@@ -1,4 +1,5 @@
 {
   "model": "qwen3.5:9b",
-  "basic_python_profile": null
+  "basic_python_profile": "data_science_python_lab",
+  "basic_python_profile_is_temporary": true
 }

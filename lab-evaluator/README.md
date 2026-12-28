@@ -2,7 +2,7 @@
 
 Evaluates a weekly lab on this computer: a handwritten record (PDF) and uploaded code, against that week's manual. It writes a faculty report, a student report and an approval list. Marks are always provisional. It never executes student code, sends email or writes to the portal.
 
-**Status.** Inventory, OCR and cropping have run on real pages. The code reader, evaluator, reports and approval list have run only with a fake model and synthetic submissions. The real language model has not been tried yet.
+**Status.** Inventory, OCR and cropping have run on real pages. The code reader, evaluator, reports and approval list have run only with a fake model and synthetic submissions. See STATUS.md for the current state.
 
 ## Setup
 
@@ -12,10 +12,11 @@ Ubuntu packages poppler-utils (pdfinfo, pdftotext, pdftoppm, pdfimages) and an O
 PYTHON="$HOME/Report-Analyser/.venv-paddle18/bin/python"
 ```
 
-settings.json holds two choices:
+settings.json holds these choices:
 
 - model: the Ollama model name.
-- basic_python_profile: V2 has no basic Python profile. For such a lab, write "lab_profile": "basic_python" in week.json. The run stops until this setting names a folder in reference/v2/prompts/. Ask the user which one. Never guess.
+- basic_python_profile: V2 has no basic Python profile. For such a lab, write "lab_profile": "basic_python" in week.json. The value is a folder in reference/v2/prompts/ and was chosen by the user. With null, such a week stops. Never guess it.
+- basic_python_profile_is_temporary: true marks that choice as temporary in the faculty report. The weekly manual has priority over the substitute, and conflicts are listed for faculty.
 
 ## Input
 
@@ -49,11 +50,13 @@ One weekly lab is normally one experiment, and its numbered questions are mandat
 
 GPU commands ask for OK and refuse to start while V1, an Ollama model or another GPU program is active. They check again before every page and every model call, and stop if V1 starts work. A rerun continues and skips finished work. --force redoes it. A changed input is processed again. Exit codes are 0 for success, 1 when a student needs review and 2 when the run could not start or had to stop.
 
-Results are private files in work/v2/W01/DEMO01/: ocr.json, transcription.json, code_analysis.json, evaluation.json, faculty.html, student.html and llm_log.jsonl (token counts and stop reasons for each call).
+Results are private files in work/v2/W01/DEMO01/: ocr.json, transcription.json, code_analysis.json, evaluation.json, faculty.html, student.html and llm_log.jsonl (for each call: tokens, time, GPU share, stop reason and failed checks; it can quote student text).
 
 ## Approval
 
-work/v2/W01/review.csv lists every student with approved=no. Faculty write yes in the approved column, then run --approvals. If check_needed is not empty, approval is refused until faculty_checked is also yes. When a report changes, both answers go back to no. These cases need a check:
+work/v2/W01/review.csv lists every student with approved=no. Every report needs a faculty check, because the model can miss a mistake without any warning. Faculty compare the report with the submission, write yes in both faculty_checked and approved, then run --approvals. Without faculty_checked, approval goes back to no. When either report file changes or is missing, both answers go back to no.
+
+check_needed lists what to look at first. An empty cell does not mean that the report is correct. It names these cases:
 
 - "OCR unverified - faculty check needed": code exists only in handwriting, for the whole submission or for one experiment.
 - A score cites no evidence. The mark is not changed.

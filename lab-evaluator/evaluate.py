@@ -62,7 +62,7 @@ def main():
                 results = accepted
                 refused = batch.run(results)
             for sid, why in refused.items():
-                print(f"{sid} approval removed: {why}")
+                print(f"{sid} not approved: {why}")
             print("Approval list:", batch.out / "review.csv")
     except (Halt, PackageNotFoundError, EOFError, OSError, ValueError, csv.Error, subprocess.TimeoutExpired) as exc:
         parser.error(str(exc))

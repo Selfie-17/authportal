@@ -116,7 +116,7 @@ class FakeOllama:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.requests.append(body)
-                outer.active = body["options"]["num_ctx"]
+                outer.active = body["options"]["num_ctx"] if body["keep_alive"] else None
                 self.send(outer.answer(body) if body["messages"] else dict(done=True, done_reason="load"))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

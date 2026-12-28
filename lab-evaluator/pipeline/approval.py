@@ -29,8 +29,9 @@ def yes(row, column):
 def sync(path, current):
     """Merge faculty decisions into the current rows. Return {student: why an approval was refused}.
 
-    A changed or missing report resets both answers. A report that needs a check
-    cannot be approved until faculty_checked is also "yes" for the same report.
+    No report can be approved until faculty_checked is also "yes" for that same report,
+    even when check_needed is empty: the model can miss a mistake without any warning.
+    A changed or missing report resets both answers.
     """
     old, refused, out = load(path), {}, []
     for row in sorted(current, key=lambda r: r["student_id"]):
@@ -38,9 +39,9 @@ def sync(path, current):
         same = bool(row["report_sha256"]) and before.get("report_sha256") == row["report_sha256"]
         checked = same and yes(before, "faculty_checked")
         approved = same and yes(before, "approved")
-        if yes(before, "approved") and not same:
+        if not same and (yes(before, "approved") or yes(before, "faculty_checked")):
             refused[row["student_id"]] = "the report changed or is missing"
-        elif approved and row["check_needed"] and not checked:
+        elif approved and not checked:
             approved = False
             refused[row["student_id"]] = "a faculty check is needed first"
         out.append(dict(row, approved="yes" if approved else "no", faculty_checked="yes" if checked else "no"))

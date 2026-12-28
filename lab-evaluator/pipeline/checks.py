@@ -93,6 +93,42 @@ def location_errors(where, place, submission, transcription):
     return []
 
 
+def wrong_cells(answer, submission):
+    """Catch a cell number that exists but is not the cell described, such as an execution count."""
+    fix = "cell_index is the number in the cell id (\"cell 3\" is 3). It is not the execution count and does not start at 0."
+    only = next(iter(submission.cells), None)
+    faculty, found = answer["faculty_view"], []
+
+    def cell(place):
+        return submission.sources.get((place.get("file", only), place.get("cell_index")))
+    for x in faculty["experiments"]:
+        for place in x["code_locations"]:
+            if place["source"] == "notebook_cell" and (cell(place) or ("code",))[0] != "code":
+                found.append(f"{x['experiment_id']}: code_locations names cell {place['cell_index']}, which is not a code cell. {fix}")
+    # Only names that cannot be ordinary words: is_prime, or average written as average(...).
+    defined = {n for _, text in submission.sources.values() for n in re.findall(r"^[ \t]*(?:def|class)[ \t]+(\w+)", text, re.M)}
+    for e in faculty["evidence"]:
+        if e["location"]["source"] != "notebook_cell" or not cell(e["location"]):
+            continue
+        named = {n for n in defined if re.search(rf"\b{re.escape(n)}" + (r"\b" if "_" in n else r"\("), e["finding"])}
+        text = cell(e["location"])[1]
+        if named and not any(re.search(rf"\b{re.escape(n)}\b", text) for n in named):
+            found.append(f"{e['id']}: cell {e['location']['cell_index']} does not contain {', '.join(sorted(named))}. {fix}")
+    return found
+
+
+def reference_help(answer, found):
+    """The kit says only "not found". Say which ids are allowed, so a retry can succeed."""
+    bad = sorted({m[1] for e in found if (m := re.search(r"evidence ref (\S+) not found", e))})
+    if not bad:
+        return []
+    ids = ", ".join(e["id"] for e in answer["faculty_view"]["evidence"]) or "none yet"
+    return [f"Every evidence_refs list may contain only ids of items in faculty_view.evidence (now: {ids}). "
+            f"Remove {', '.join(bad)} from every evidence_refs list. Ids such as R1 (record section), I1 (inconsistency) or C1 "
+            "(code reader issue) are not evidence ids. To rely on one, add an evidence item with a new E id and its location, "
+            "then cite that E id."]
+
+
 def citation_errors(answer, submission, transcription):
     """Reject files, cells, lines and pages that do not exist, and claims nothing can support."""
     faculty, found = answer["faculty_view"], []

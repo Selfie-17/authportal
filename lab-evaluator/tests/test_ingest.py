@@ -99,7 +99,7 @@ class PhaseOne(unittest.TestCase):
         self.assertEqual(self.batch(), {"A":"needs_review", "ABSENT":"needs_review", "DEMO01":"skipped"})
 
     def test_bad_week_and_profile(self):
-        for key, value in [("lab_profile", "basic_python"), ("lab_profile", "../v2"),
+        for key, value in [("lab_profile", "unknown_python"), ("lab_profile", "../v2"),
                            ("experiment_ids", []), ("experiment_ids", ["A", "A"])]:
             self.settings.write_text(json.dumps({**self.config, key:value}))
             with self.assertRaises(ValueError):

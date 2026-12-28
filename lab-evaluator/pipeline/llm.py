@@ -48,6 +48,7 @@ def fit(messages):
 class Ollama:
     def __init__(self, model, url="http://127.0.0.1:11434", timeout=1800):
         self.model, self.url, self.timeout = model, url, timeout
+        self.placed = None  # context size this run loaded the model with
         self.open = build_opener(ProxyHandler({})).open
 
     def request(self, path, body=None):
@@ -71,6 +72,7 @@ class Ollama:
     def place(self, num_ctx):
         """Load the model at this context and confirm that all of it is on the GPU."""
         self.request("/api/chat", self.body([], num_ctx))
+        self.placed = num_ctx
         ours = [m for m in self.loaded() if m.get("model") == self.model or m.get("name") == self.model]
         if not ours:
             raise Review("Ollama did not keep the model loaded.")
@@ -78,6 +80,17 @@ class Ollama:
             raise Review(f"The model does not fit on the GPU with num_ctx {num_ctx}.")
         if ours[0].get("context_length", num_ctx) < num_ctx:
             raise Review("Ollama used a smaller context than requested.")
+        return dict(gpu_percent=round(100 * ours[0]["size_vram"] / ours[0]["size"]), context_length=ours[0].get("context_length"),
+                    model_mib=ours[0]["size"] // 2**20)
+
+    def release(self):
+        """Free the GPU for V1 when a batch ends. Only a model that this run loaded."""
+        if self.placed:
+            num_ctx, self.placed = self.placed, None
+            try:
+                self.request("/api/chat", dict(self.body([], num_ctx), keep_alive=0))
+            except (Halt, Review):
+                pass  # Ollama unloads it after keep_alive anyway
 
     def chat(self, messages, schema, num_ctx):
         return self.request("/api/chat", self.body(messages, num_ctx, format=schema))
@@ -111,12 +124,14 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard):
             log(dict(attempt=attempt, estimated_tokens=tokens, result="does_not_fit"))
             raise Review(f"The submission needs about {tokens} input tokens and does not fit. Nothing was cut.")
         guard(client)
-        client.place(num_ctx)
+        start = time.monotonic()
+        placed = client.place(num_ctx)
+        load_seconds = round(time.monotonic() - start, 1)
         start = time.monotonic()
         reply = client.chat(messages, schema, num_ctx)
         count, produced, reason = (reply.get(k) for k in ("prompt_eval_count", "eval_count", "done_reason"))
         entry = dict(attempt=attempt, num_ctx=num_ctx, estimated_tokens=tokens, prompt_eval_count=count,
-                     eval_count=produced, done_reason=reason, seconds=round(time.monotonic() - start, 1))
+                     eval_count=produced, done_reason=reason, seconds=round(time.monotonic() - start, 1), load_seconds=load_seconds, **placed)
         if type(count) is not int or count < TRUNCATED * tokens or count + NUM_PREDICT > num_ctx:
             log(dict(entry, result="prompt_not_confirmed"))
             raise Review("Ollama did not confirm that it read the whole prompt.")
@@ -131,7 +146,7 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard):
                 errors = ["The answer was not valid JSON."]
             else:
                 errors = check(answer)
-        log(dict(entry, result="ok" if not errors else "failed_checks", errors=len(errors)))
+        log(dict(entry, result="ok" if not errors else "failed_checks", errors=errors[:40]))
         if not errors:
             return answer
     raise Review(f"The answer failed its checks {1 + RETRIES} times.")

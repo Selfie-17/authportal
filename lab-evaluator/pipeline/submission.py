@@ -71,6 +71,7 @@ class Submission:
 
     def __init__(self):
         self.units, self.parts, self.files, self.cells = [], [], {}, {}
+        self.sources = {}  # (notebook, cell number) -> (cell type, text), to check citations
         self.hidden_images = 0
 
     @property
@@ -98,6 +99,7 @@ class Submission:
             unit = f"{name} cell {index}" if several else f"cell {index}"
             body, count = numbered(joined(cell["source"]))
             self.cells[name][index] = count
+            self.sources[name, index] = (cell["cell_type"], joined(cell["source"]))
             executed = cell.get("execution_count")
             executed = executed if type(executed) is int else None
             outputs = [output_text(o) for o in cell.get("outputs", [])]

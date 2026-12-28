@@ -15,7 +15,7 @@ from .reports import environment, faculty_report, student_report
 from .submission import load
 
 # Raise this when a change to the pipeline must redo finished evaluations.
-VERSION = 1
+VERSION = 2
 OUTPUTS = ("code_analysis.json", "evaluation.json", "faculty.html", "student.html")
 
 
@@ -106,13 +106,15 @@ class Batch:
             blank = checked_transcription(ocr, transcription, record, self.schemas["report_transcription_schema"])
             key = fingerprint(["evaluation", common, state["code_analysis.json"]["sha256"], digest(read(out / "transcription.json")),
                                blank, record["code_uploaded"], record["requested_profile"]])
-            lab = lab_name(read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode())
+            profile_text = read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode()
+            # A substitute profile's course name and code would be wrong on the report.
+            lab = "Basic Python Lab" if record["requested_profile"] == "basic_python" else lab_name(profile_text)
             evaluation = reuse("evaluation.json", key)
             if evaluation is None:
                 prompt = read(self.prompts / record["lab_profile"] / "evaluator.md").decode()
                 evaluation, reasons, notes = evaluate(
                     self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
-                    analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard)
+                    analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text)
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]
             meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"])
@@ -173,6 +175,8 @@ class Batch:
                 halted, results[sid] = exc, "pending"
             except Exception:
                 results[sid] = "write_failed"
+        if not halted:  # after a stop, V1 may already be using Ollama, so leave it alone
+            self.client.release()
         refused = self.approvals()
         if halted:
             raise halted

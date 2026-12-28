@@ -15,7 +15,8 @@ CODE = {".ipynb", ".py", ".c", ".h", ".java", ".html", ".htm", ".css",
         ".js", ".mjs", ".jsx", ".ts", ".tsx", ".php", ".json"}
 LIMIT = 128 * 1024 * 1024
 FORMAT = 2
-DEFAULTS = {"model": "qwen3.5:9b", "basic_python_profile": None}
+DEFAULTS = {"model": "qwen3.5:9b", "basic_python_profile": None,
+            "basic_python_profile_is_temporary": False}
 
 
 def identifier(value):
@@ -89,9 +90,11 @@ def settings(folder, prompts, chosen_options=None):
             or len(set(ids)) != len(ids)):
         raise ValueError("provide unique nonempty experiment_ids")
     profile = requested = identifier(config.get("lab_profile"))
+    temporary = False
     if requested == "basic_python":
         # V2 has no such profile. The user chooses a substitute. Never guess it.
-        profile = (chosen_options or options())["basic_python_profile"]
+        chosen_options = chosen_options or options()
+        profile, temporary = (chosen_options[k] for k in ("basic_python_profile", "basic_python_profile_is_temporary"))
         if profile is None:
             raise ValueError("V2 has no basic Python profile. Ask which profile to use, "
                              "then set basic_python_profile in settings.json.")
@@ -106,7 +109,7 @@ def settings(folder, prompts, chosen_options=None):
                ("code_reader_schema.json", "report_transcription_schema.json", "output_schema.json",
                 "validate_output.py")]
     manual = read(folder / "manual.pdf")
-    return {"week": folder.name, "lab_profile": profile, "requested_profile": requested, "experiment_ids": ids,
+    return {"week": folder.name, "lab_profile": profile, "requested_profile": requested, "temporary_profile": bool(temporary), "experiment_ids": ids,
             "version": identifier(prompts.parent.name),
             "kit_hashes": {p.name: digest(read(p)) for p in assets},
             "manual": {"sha256": digest(manual), "pages": pdf_pages(manual)}}
