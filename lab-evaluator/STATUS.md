@@ -1,4 +1,4 @@
-# Status: 2026-12-28
+# Status: 2026-12-29
 
 V2 is part of the portal, next to V1. The last section describes how. The sections before it are the history of the stand-alone tool.
 
@@ -198,3 +198,20 @@ Next steps:
 1. Force re-run the 6 held submissions with V2, and let the teacher check the drafts.
 
 **Not included:** unfinished V1 matching fixes (notebooks saved as HTML, several PDFs, headings by wording or order, a report for every student). They are uncommitted in the worktree `authportal-ai-fixes`. Do not merge or delete them.
+
+## V2.1: new student report and marking fixes (started 2026-12-29)
+
+**Order from the user:** copy the V2 kit to `reference/v2.1` and change only the copy. V2 stays selectable and stays the default. Work on branch `evaluator-v2.1` in its own worktree. No change to the live portal, no push and no deploy before the user approves.
+
+Rules to build in:
+1. Check handwritten programs as well as uploaded code, and say which one has the mistake.
+2. Different sample inputs or outputs in the record and the notebook are normal. They are not a mismatch and not a sign of copying.
+3. The 3 required test cases are counted in the record.
+4. Suspicions about copying go to faculty only, with evidence.
+5. A mistake from the record needs its page number. If it could be an OCR error, it goes to faculty and not to the student.
+
+Student report: A4. Page 1 "What you did" (question table, marks, viva task). Page 2 "Your mistakes and the correct answers" (page 3 when needed). The user's teacher supplied a sample PDF as a reference for layout and wording. It is not in the repository, and nothing about its student, mistakes or marks may be copied.
+
+Python checks that every manual question appears once and that every quoted line exists on that page or in that cell. Otherwise the line goes to faculty.
+
+**State:** the evaluation worker (`rgukt-evaluator.service`) was stopped on 2026-12-29 at the user's request, to free the GPU. One V2 job with 42 students was running. It is not failed: it starts again from the beginning when the worker is started.
