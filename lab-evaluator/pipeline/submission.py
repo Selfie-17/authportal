@@ -85,6 +85,7 @@ class Submission:
 
     def __init__(self):
         self.units, self.parts, self.files, self.cells = [], [], {}, {}
+        self.texts = {}  # file name -> text
         self.sources = {}  # (notebook, cell number) -> (cell type, text), to check citations
         self.outputs = {}  # (notebook, cell number) -> saved outputs, for the faculty comparison table
         self.hidden_images = 0
@@ -105,7 +106,7 @@ class Submission:
 
     def add_file(self, name, text):
         body, count = numbered(text)
-        self.files[name] = count
+        self.files[name], self.texts[name] = count, text
         self.units.append(dict(unit_id=name, kind="source_file", execution_count=None, output=False))
         self.parts.append(f'<file name="{html.escape(name)}" lines="{count}">\n{body}\n</file>')
 

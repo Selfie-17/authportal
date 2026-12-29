@@ -16,14 +16,15 @@ NAMES = ["Experiment completion and adherence to objectives", "Implementation an
 
 
 def section(text, tag):
-    found = re.search(rf"<{tag}\b[^>]*>\n?(.*?)\n?</{tag}>", text, re.S)
+    found = re.search(rf"^<{tag}\b[^>]*>\n?(.*?)\n?</{tag}>", text, re.S | re.M)
     return found[1] if found else None
 
 
 def units_in(user):
     code = section(user, "submission") or ""
     return ([(n, "source_file") for n in re.findall(r'^<file name="([^"]+)"', code, re.M)]
-            + [(n, "code_cell") for n in re.findall(r'^<cell id="([^"]+)"', code, re.M)])
+            + [(n, "code_cell") for n, kind in re.findall(r'^<cell id="([^"]+)" type="(\w+)"', code, re.M)
+               if kind == "code" or "<question_checks>" not in user])  # some V2 tests need a wrong first answer
 
 
 def code_analysis(user):
@@ -88,6 +89,45 @@ def evaluation(user):
                 marks_summary=dict(experiments=[], average_total=1), faculty_view=faculty, student_view=view)
 
 
+def finder(user):
+    """V2.1: every question is on the page or in the cell with its number."""
+    asked = re.search(r"Find these questions now: (.*?)\.\n", user)[1].split(", ")
+    record = "<record" in user
+    pages = len(re.findall(r"^<page ", user, re.M))
+    found = []
+    for q in asked:
+        n = int(re.search(r"(\d+)$", q)[1])
+        cells = [int(c) for c in re.findall(r'<cell id="cell (\d+)" type="code_cell"', user)] or \
+                [int(c) for c in re.findall(r'<cell id="cell (\d+)" type="code"', user)]
+        here = n <= pages if record else n <= len(cells) or bool(re.search(r"^<file ", user, re.M))
+        row = dict(question=q, title=f"Title {n}", did="You wrote a program.", spelling=[], status="Done" if here else "Not done")
+        row.update(dict(record_pages=[n] if here else [], record_test_cases=3 if here else 0) if record else
+                   dict(cells=cells[n - 1:n], files=[] if cells else re.findall(r'^<file name="([^"]+)"', user, re.M)))
+        found.append(row)
+    return dict(questions=found)
+
+
+def small_answer(stage, user):
+    if stage.endswith("_finder"):
+        return finder(user)
+    one = dict(input="1", steps="x = 1", student="1", wanted="1")
+    return dict(question_goal=dict(goal="Display the right value.", hard_cases=[]),
+                program_test=dict(goal="Display it.", lines=[], tries=[one], mistakes=[]),
+                second_look=dict(goal="Display it.", label_wrong=False, tries=[dict(one, student="0", corrected="1")] * 3),
+                viva_task=dict(viva_task="Run your program with 0. What do you see?"))[stage]
+
+
+def stage_of(body, user):
+    """V2.1 has a schema of its own for each kind of request."""
+    keys = set(body["format"]["properties"])
+    for stage, key in (("viva_task", "viva_task"), ("second_look", "label_wrong"), ("program_test", "mistakes"), ("question_goal", "hard_cases")):
+        if key in keys:
+            return stage
+    if keys == {"questions"}:
+        return "record_finder" if "<record" in user else "upload_finder"
+    return "evaluator" if "<report_transcription>" in user else "code"
+
+
 class FakeOllama:
     """script maps a stage to a list of functions(answer) -> answer or reply dict, used once each."""
 
@@ -144,12 +184,13 @@ class FakeOllama:
 
     def answer(self, body):
         user = body["messages"][1]["content"]
-        stage = "evaluator" if "<report_transcription>" in user else "code"
-        value = evaluation(user) if stage == "evaluator" else code_analysis(user)
+        stage = stage_of(body, user)
+        value = evaluation(user) if stage == "evaluator" else code_analysis(user) if stage == "code" else small_answer(stage, user)
         reply = dict(done=True, done_reason="stop", eval_count=900,
                      prompt_eval_count=int(self.ratio * sum(estimate(m["content"]) for m in body["messages"])))
         if self.script.get(stage):
-            changed = self.script[stage].pop(0)(value)
+            step = self.script[stage]  # a list is used once each; a function(answer, request text) every time
+            changed = step(value, user) if callable(step) else step.pop(0)(value)
             if isinstance(changed, dict) and "_reply" in changed:
                 reply.update(changed["_reply"])
             else:

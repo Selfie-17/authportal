@@ -26,10 +26,43 @@
   </div>
   {% endfor %}
 {% endfor %}
+{% if faculty.mistakes is defined %}
+  <div class="compare">
+    <h2>Mistakes found<span class="tag">{{ faculty.mistakes | length }}</span></h2>
+    <p>Compare each one with the original page. The handwriting was read by OCR. Python confirmed that every line marked "yes" exists on that page or in that cell, not that it is a mistake.</p>
+    {% if faculty.mistakes %}
+    <table>
+      <thead><tr><th>Question</th><th>Where</th><th>Student wrote</th><th>Correct</th><th>On student report</th></tr></thead>
+      <tbody>
+      {% for x in faculty.mistakes %}
+      <tr>
+        <td data-label="Question">{{ x.question }} {{ x.title }}</td>
+        <td data-label="Where">{{ place(x) }}<em>{{ x.kind }}</em></td>
+        <td data-label="Student wrote">{% for line in x.wrote.splitlines() %}<code>{{ line }}</code>{% endfor %}</td>
+        <td data-label="Correct">{% for line in x.correct.splitlines() %}<code>{{ line }}</code>{% endfor %}{{ x.why }}</td>
+        <td data-label="On student report"><span class="state {{ "teal" if x.shown_to_student else "rose" }}">{{ "yes" if x.shown_to_student else "no:" }}</span>{% if x.reason %} {{ x.reason }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="counts">No mistakes were found.</p>
+    {% endif %}
+    <h3>Questions</h3>
+    <table>
+      <thead><tr><th>Question</th><th>Record pages</th><th>Test cases in the record</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for q in faculty.question_checks %}
+      <tr><td data-label="Question">{{ q.question }} {{ q.title }}</td><td data-label="Record pages">{{ q.record_pages | join(", ") or "None" }}</td><td data-label="Test cases in the record">{{ q.record_test_cases }}</td><td data-label="Status">{{ q.status }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
 {% if comparison %}
   <div class="compare">
     <h2>Saved output and record<span class="tag">Not a score</span></h2>
-    <p>Python compared the words and numbers only. No mark uses this table. OCR can misread handwriting, so look at the original page before you decide.</p>
+    <p>Python compared the words and numbers only. No mark uses this table. {% if faculty.mistakes is defined %}Different test values in the record and the notebook are normal. {% endif %}OCR can misread handwriting, so look at the original page before you decide.</p>
     {% if comparison.rows %}
     <p class="counts">{% for name, number in comparison.counts %}{{ number }} {{ name }}{{ " &middot; " | safe if not loop.last }}{% endfor %}</p>
     <table>

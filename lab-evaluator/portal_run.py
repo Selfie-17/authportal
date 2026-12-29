@@ -18,7 +18,8 @@ import time
 
 from pipeline.batch_eval import Batch
 from pipeline.batch_ocr import PAGE_TIMEOUT, _process
-from pipeline.ingest import CODE, KIT, ingest, load_json, options, read
+from pipeline.ingest import CODE, ingest, kit_folder, load_json, options, read
+from pipeline.feedback import where
 from pipeline.llm import Ollama, gpu_guard
 from pipeline.ocr import Halt
 from pipeline.page_worker import PageWorker
@@ -28,6 +29,7 @@ from pipeline.paddle_engine import PaddleEngine, guard as idle_guard, preflight
 sys.path.append(str(Path(__file__).resolve().parents[1] / "analyser"))
 from portal_import import prepare_export  # noqa: E402
 
+KIT = kit_folder(options()["kit"])  # the version set in settings.json
 PROMPTS = KIT / "prompts"
 WARNING = "Automatic transcription is unreviewed. Check the original record and code before using these marks."
 BUSY = "The GPU was busy or could not be checked, so V2 stopped before this student finished. Use Retry failed."
@@ -112,6 +114,15 @@ def place(row, source, target):
         shutil.copyfile(source / file["path"], target / name)
 
 
+def for_page(student):
+    """The three lists that the portal's page shows, made from the V2.1 student view. A V2 view already has them."""
+    if "questions" in student:
+        names = {q["question"]: f"Q{q['number']} {q['title']}" for q in student["questions"]}
+        student.update(did_well=[f"{names[q['question']]}: {q['did']}" for q in student["questions"] if q["status"] == "Right"],
+                       improve=[f"{names[m['question']]} ({where(m)}): {m['why']} You wrote: {m['wrote']} Correct answer: {m['correct']}"
+                                for m in student["mistakes"]], next_steps=[student["viva_task"]])
+
+
 class Week:
     """One lab week in the folder layout that the V2 pipeline expects."""
 
@@ -147,7 +158,7 @@ class Week:
             shutil.copyfile(folder / "manual.pdf", target / "manual.pdf")
             (target / "week.json").write_text(json.dumps(dict(lab_profile=item["profile"], experiment_ids=item["experimentIds"])))
             try:
-                found = ingest(self.name, base=base)
+                found = ingest(self.name, prompts=PROMPTS, base=base)
                 self.batch = None
                 self.out = base / "work" / KIT.name / self.name
             except (OSError, ValueError) as exc:
@@ -183,6 +194,7 @@ class Week:
             notes.append("V2 used the lab manual PDF only. The typed instructions of this week were not used.")
         # The teacher's page shows the evaluation, so the reasons for a check must be in it too.
         flags = result["faculty_view"]["attention_flags"]
+        for_page(result["student_view"])
         reasons = saved["reasons"]
         flags[:0] = [WARNING, *reasons, *notes]
         message = "Needs review: " + " ".join(reasons) if reasons else WARNING

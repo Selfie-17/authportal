@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/record_finder_schema/v2.1",
+  "title": "Stage 2b record finder output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "questions"
+  ],
+  "properties": {
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question",
+          "title",
+          "record_pages",
+          "record_test_cases",
+          "did",
+          "spelling",
+          "status"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 12,
+            "description": "The id from <questions>."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "record_pages": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "record_test_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "did": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "spelling": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "page",
+                "wrote",
+                "correct"
+              ],
+              "properties": {
+                "page": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "wrote": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "minLength": 1
+                },
+                "correct": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "status": {
+            "enum": [
+              "Done",
+              "Not done",
+              "Unreadable"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

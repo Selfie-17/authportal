@@ -4,7 +4,7 @@ import csv
 from pathlib import Path
 import subprocess
 
-from pipeline.ingest import KIT, ingest, BASE, read, directory
+from pipeline.ingest import ingest, BASE, read, directory, kit_folder, options
 from pipeline.ocr import Halt, extract
 from pipeline.paddle_engine import PaddleEngine, preflight, guard
 from pipeline.batch_ocr import process
@@ -25,9 +25,11 @@ def main():
     parser.add_argument("ids", nargs="*")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--full-page", action="store_true", help="OCR the full page without cropping")
-    parser.add_argument("--prompts-dir", type=Path, default=KIT / "prompts")
+    parser.add_argument("--kit", help="v2 or v2.1 (default: kit in settings.json)")
+    parser.add_argument("--prompts-dir", type=Path, help="another prompts folder, instead of --kit")
     args = parser.parse_args()
     try:
+        args.prompts_dir = args.prompts_dir or kit_folder(args.kit or options()["kit"]) / "prompts"
         ocr = args.ocr or args.all
         if args.preflight or ocr or args.evaluate or args.synthetic:
             state = preflight()

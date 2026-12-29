@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "page_count": 4,
+  "sections": [
+    {
+      "section_id": "R2",
+      "heading": "Expt 3 - KNN",
+      "pages": [
+        2
+      ],
+      "text": "We tried k = 1,3,5,7. Best accuracy was for k=5 because [illegible] neighbours give smoother boundary.",
+      "legibility": "medium",
+      "results": [
+        {
+          "label": "best k",
+          "value": "5",
+          "page": 2
+        }
+      ],
+      "figures_and_tables": [
+        {
+          "kind": "table",
+          "page": 2,
+          "description": "Table of k vs accuracy",
+          "transcribed_content": "1 | 0.86; 3 | 0.89; 5 | 0.90; 7 | 0.92"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Page 4 bottom half is blurred."
+  ]
+}

@@ -15,6 +15,7 @@ PYTHON="$HOME/Report-Analyser/.venv-paddle18/bin/python"
 settings.json holds these choices:
 
 - model: the Ollama model name.
+- kit: the version, "v2" or "v2.1". It is used by the portal job and by evaluate.py. `evaluate.py --kit v2` chooses another one for one run.
 - basic_python_profile: V2 has no basic Python profile. For such a lab, write "lab_profile": "basic_python" in week.json. The value is a folder in reference/v2/prompts/ and was chosen by the user. With null, such a week stops. Never guess it.
 - basic_python_profile_is_temporary: true marks that choice as temporary in the faculty report. The weekly manual has priority over the substitute, and conflicts are listed for faculty.
 
@@ -67,15 +68,28 @@ check_needed lists what to look at first. An empty cell does not mean that the r
 
 The faculty report has a table with each saved notebook output beside the record lines that report it. Python builds it without the model, and no mark uses it. "same values" means that a record line names the program and shows exactly its words and numbers. "check" means a difference, or that no clear line was found. "not compared" means that there is no saved output, as in .py, .java and web files. The table does not say whether the program is correct.
 
+## V2.1
+
+V2.1 has its own prompts and schemas in reference/v2.1 (see the README there). What is different from V2:
+
+- Handwritten and uploaded programs are both checked, in separate requests. A mistake names the record page or the notebook.
+- Each program is tested alone. When a mistake is found, Python writes the correction into a copy of the text and the copy is tested again. A mistake that this does not prove goes to faculty only.
+- Python works out simple conditions and formulas with its own small evaluator (pipeline/facts.py), because the model often compares numbers wrongly. Student code is still never run.
+- A mistake in the record that can be an OCR error goes to faculty only, with its page.
+- Suspicions about copying are for faculty only.
+- The student report has A4 pages: what the student did, then the mistakes with the correct answers.
+
+`python -m tests.planted FOLDER [NAMES]` measures the real model with planted mistakes in invented submissions.
+
 ## Rules built into the code
 
-- Code is judged only from uploaded files. Handwritten code is never corrected, and the evaluator is told not to judge it.
+- V2 only: code is judged only from uploaded files. Handwritten code is never corrected, and the evaluator is told not to judge it.
 - Every record page from page 1 is used. A missing or failed page stops that student's evaluation.
 - Every Ollama request sets num_ctx and reserves 12288 tokens for the answer. The default is 40960. When the estimate is close to that limit, Ollama counts the tokens, and the smallest of 65536, 131072, 212992 and 262144 that holds input + 12288 is used. If it does not fit in 262144, the student goes to review. Nothing is cut.
 - An answer that stops early, a prompt count that differs from the measured count or is far below the estimate, or a model that is not fully on the GPU counts as a failure.
 - Python calculates totals, averages, bands and every copy of the marks. It rejects citations of files, lines, cells or pages that do not exist. An answer that fails is retried twice with the errors.
-- The student report receives only student_view. File names, code positions, faculty terms and other students' ids are rejected.
-- The kit in reference/v2/ stays unchanged. --prompts-dir selects another version, and its results go to work/VERSION/.
+- The student report receives only student_view. V2 only: file names, code positions, faculty terms and other students' ids are rejected.
+- The kit in reference/v2/ stays unchanged. Results go to work/VERSION/.
 
 ## Tests
 

@@ -7,6 +7,7 @@ import html
 import re
 
 SAME, CHECK, SKIPPED = "same values", "check", "not compared"
+OTHER = "other test values"  # V2.1: normal, not a mismatch
 SHOWN_LINES, SHOWN_CHARS, SHOWN_LEFT = 12, 300, 15
 
 TOKEN = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\d+(?:\.\d+)?|[^\W\d_]+")
@@ -195,7 +196,7 @@ def compare_cell(where, source, outputs, record):
     return row
 
 
-def compare(submission, transcription):
+def compare(submission, transcription, same_values=True):
     """Return dict(rows, counts, left, left_more). Nothing here is sent to the model or to the student."""
     record, rows = record_lines(transcription), []
     several = len(submission.cells) > 1
@@ -207,7 +208,13 @@ def compare(submission, transcription):
         suffix = "." + name.rsplit(".", 1)[-1] if "." in name.rsplit("/", 1)[-1] else "source"
         rows.append(dict(where=name, saved=[], more=0, record=[], record_more=0, status=SKIPPED, used=[],
                          reason=f"no saved output in a {suffix} file"))
+    states = (SAME, CHECK, SKIPPED)
+    if not same_values:
+        states = (SAME, OTHER, CHECK, SKIPPED)
+        for r in rows:
+            if r["status"] == CHECK and "error message" not in r["reason"]:
+                r.update(status=OTHER, reason="")
     used = {i for r in rows for i in r["used"]}
     left = [line for i, line in enumerate(record) if i not in used and line["output"] and not line["describes"] and tokens(value_part(line["text"]))]
-    return dict(rows=rows, counts=[(s, sum(r["status"] == s for r in rows)) for s in (SAME, CHECK, SKIPPED)],
+    return dict(rows=rows, counts=[(s, sum(r["status"] == s for r in rows)) for s in states],
                 left=[dict(page=r["page"], text=clip(r["text"])) for r in left[:SHOWN_LEFT]], left_more=max(0, len(left) - SHOWN_LEFT))

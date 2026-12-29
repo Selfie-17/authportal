@@ -5,9 +5,11 @@ import logging
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import portal_run
+from pipeline.ingest import kit_folder
 from pipeline.ocr import Halt
 from tests.fake_ollama import FakeOllama
 from tests.test_code_reader import text_pdf
@@ -47,7 +49,14 @@ def add_file(name, data):
 
 
 class PortalJob(unittest.TestCase):
+    kit = "v2"
+
     def setUp(self):
+        folder = kit_folder(self.kit)  # whatever settings.json says
+        for name, value in (("KIT", folder), ("PROMPTS", folder / "prompts")):
+            change = patch.object(portal_run, name, value)
+            change.start()
+            self.addCleanup(change.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.job = Path(tmp.name)
@@ -163,6 +172,19 @@ class PortalJob(unittest.TestCase):
             portal_run.wait_for_gpu(seconds=5, pause=0)
         with patch("portal_run.preflight", return_value=busy), self.assertRaises(Halt):
             portal_run.wait_for_gpu(seconds=0, pause=0)
+
+
+class PortalJobV21(PortalJob):
+    """Every test above with V2.1, and what is different in it."""
+    kit = "v2.1"
+
+    def test_the_result_has_the_new_student_report(self):
+        row = self.run_job()["DEMO001"]
+        self.assertTrue("What you did" in row["studentHtml"] and "Your mistakes and the correct answers" in row["studentHtml"])
+        self.assertTrue("Evaluator V2.1" in row["reportHtml"])
+        student = row["evaluation"]["student_view"]
+        self.assertEqual(len(student["next_steps"]), 1)  # the portal page shows these lists
+        self.assertIsInstance(student["improve"], list)
 
 
 if __name__ == "__main__":

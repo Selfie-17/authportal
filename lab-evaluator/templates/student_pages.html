@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com">
+<title>Lab report - {{ week }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>{{ pages_css }}</style>
+</head>
+<body>
+{% for page in pages %}
+<section class="page">
+  <header>
+    <div><h1>{{ "What you did" if page.kind == "did" else "Your mistakes and the correct answers" }}{{ " (continued)" if page.more }}</h1><p>{{ week }}, {{ subject }}</p></div>
+    <div class="who">{{ student_id }}<br>Page {{ loop.index }} of {{ pages | length }}</div>
+  </header>
+  {% if page.kind == "did" %}
+  {% if not page.more %}<p class="box done"><strong>{{ first }}</strong></p>{% endif %}
+  {% if page["items"] %}
+  <table{{ ' class="compact"' | safe if compact }}>
+    {% for q in page["items"] %}
+    <tr><td class="no">{{ q.number }}</td><th scope="row">{{ q.title }}</th><td>{{ coded(q.did) }}</td><td class="status {{ status_class[q.status] }}">{{ q.status }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% if page.marks %}
+  <div class="marks">
+    {% for x in view.marks %}
+    <h2>{{ "Your marks" if view.marks | length == 1 else x.title }}: {{ x.total }} out of 100</h2>
+    <p>Completion {{ x.scores.D1 }}, Code {{ x.scores.D2 }}, Results {{ x.scores.D3 }}, Understanding {{ x.scores.D4 }}, Record {{ x.scores.D5 }}.</p>
+    {% endfor %}
+    <p class="soft">Each part is out of 20. Your faculty will confirm the final marks.</p>
+  </div>
+  <p class="box viva"><strong>Try this before your viva.</strong> {{ coded(view.viva_task) }}</p>
+  {% endif %}
+  {% else %}
+  {% for c in page["items"] %}
+  <article>
+    <h3>{{ c.label }}. {{ c.title }} <span>{{ c.places | join(" and ") }}</span></h3>
+    {% if c.spelling %}
+    <p>{% for s in c.spelling %}{% for wrong, right in s.words %}Write "<strong>{{ right }}</strong>", not "{{ wrong }}". {% endfor %}{% endfor %}</p>
+    {% else %}
+    <p>{{ coded(c.why) }}</p>
+    <div class="pair">
+      <div><small class="fix">{{ "Your output" if c.output else "You wrote" }}</small><pre class="wrote">{{ c.wrote }}</pre></div>
+      <div><small class="right">Correct answer</small><pre class="correct">{{ c.correct }}</pre></div>
+    </div>
+    {% endif %}
+  </article>
+  {% else %}
+  <p class="box done"><strong>We found no mistakes that you must correct.</strong></p>
+  {% endfor %}
+  {% if page.last and checks %}<p class="soft">Your faculty will look at {{ checks | join(", ") }} with you.</p>{% endif %}
+  {% endif %}
+</section>
+{% endfor %}
+</body>
+</html>

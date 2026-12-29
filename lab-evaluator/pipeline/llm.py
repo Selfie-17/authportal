@@ -130,8 +130,10 @@ class Ollama:
             except (Halt, Review):
                 pass  # Ollama unloads it after keep_alive anyway
 
-    def chat(self, messages, schema, num_ctx):
-        return self.request("/api/chat", self.body(messages, num_ctx, format=schema))
+    def chat(self, messages, schema, num_ctx, limit=NUM_PREDICT):
+        body = self.body(messages, num_ctx, format=schema)
+        body["options"]["num_predict"] = limit
+        return self.request("/api/chat", body)
 
 
 def gpu_guard(client, first=False):
@@ -144,7 +146,7 @@ def gpu_guard(client, first=False):
         raise Halt("V1 worker or another Ollama model is active. Stopping evaluation.")
 
 
-def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None):
+def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None, limit=NUM_PREDICT):
     """Return a checked answer, or raise Review after two retries with the errors.
 
     repair(answer) may fix formal mistakes that the model did not correct itself. The result is checked again.
@@ -174,7 +176,7 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None):
         smallest = num_ctx  # a retry is never shorter, so do not load a smaller context again
         load_seconds = round(time.monotonic() - start, 1)
         start = time.monotonic()
-        reply = client.chat(messages, schema, num_ctx)
+        reply = client.chat(messages, schema, num_ctx, limit)
         count, produced, reason = (reply.get(k) for k in ("prompt_eval_count", "eval_count", "done_reason"))
         entry = dict(attempt=attempt, num_ctx=num_ctx, estimated_tokens=tokens, measured_tokens=exact, prompt_eval_count=count,
                      eval_count=produced, done_reason=reason, seconds=round(time.monotonic() - start, 1), load_seconds=load_seconds, **placed)

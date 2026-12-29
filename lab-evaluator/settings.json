@@ -1,5 +1,6 @@
 {
   "model": "qwen3.5:9b",
+  "kit": "v2",
   "basic_python_profile": "data_science_python_lab",
   "basic_python_profile_is_temporary": true
 }
