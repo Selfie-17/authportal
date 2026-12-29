@@ -21,7 +21,7 @@ import jsonschema
 
 from .checks import FACULTY_WORDS
 from .code_reader import compact, manual_text
-from .facts import changed_branches, facts, gaps
+from .facts import changed_branches, conversion_gaps, facts, gaps
 from .llm import NUM_PREDICT, Review, ask, gpu_guard
 
 GROUP = 5  # questions in one finder request
@@ -449,7 +449,7 @@ def program_errors(answer, text, outputs=True):
 
 
 def gap_errors(answer, holes):
-    return ["the limits leave a gap: " + "; ".join(holes[:3]) + ". Compare it with the question and report the condition that causes it."] \
+    return ["Python found a problem: " + "; ".join(holes[:3]) + ". Compare it with the question and report the line that causes it."] \
         if holes and not answer["mistakes"] else []
 
 
@@ -608,13 +608,32 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
             return False if changed_branches(code, corrected) == [] else None
         return real if real is not None else try_again(client, prompts["second_look"], schemas["second_look_schema"], question, goal,
                                                        text, code, known, m, log, guard)
+
+    def problems(code):
+        return gaps(code, question["text"]) + (conversion_gaps(code, question["text"]) if python else [])
+
+    def passes_without(m):
+        """Whether the program is right with only the other corrections. Then this one is not needed, and it can be wrong."""
+        code = original
+        for o in good:
+            if o is not m:
+                code = with_correction(o, code) or code
+        if problems(code):
+            return False
+        text = without_outputs(code)
+        try:
+            answer = patient_ask(client, prompts["program_test"], program_text(question, goal, text, facts(code, python, place == "upload"), schema),
+                                 schema, lambda a: program_errors(a, text, False), log("program_test"), guard, SHORT)
+        except Review:
+            return False
+        return not answer["mistakes"] and disagreement(answer) is None
     for _ in range(ROUNDS):
         code, text, passed = original, written, False
         for m in good:
             code = with_correction(m, code) or code
         if good:
             text = without_outputs(code)  # the student's outputs belong to the uncorrected program
-        known, holes = facts(code, python, place == "upload"), gaps(code, question["text"])
+        known, holes = facts(code, python, place == "upload"), problems(code)
         request = program_text(question, goal, text, known, schema)
         if failed:
             request += ("\nAn earlier test reported these corrections, but with real values they did not give the wanted result or changed nothing. "
@@ -662,6 +681,10 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
             m["real"] = look(m, written, original, facts(original, python, place == "upload"))
     failed += [m for m in good if m.get("real") is False]
     good = without_idle([m for m in good if m.get("real") is not False], original)
+    for m in list(good):
+        if len(good) > 1 and m["kind"] == "code" and not confirmed(m, sources) and passes_without(m):
+            good.remove(m)
+            failed.append(dict(m, real=False))
     if not passed:
         for m in good:
             if m["kind"] != "spelling" and not confirmed(m, sources):

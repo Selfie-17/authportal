@@ -7,7 +7,7 @@ import unittest
 
 from pipeline import feedback as F
 from pipeline.batch_eval import Batch
-from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, gaps, syntax_fact, type_facts, unused_facts
+from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, conversion_gaps, gaps, syntax_fact, type_facts, unused_facts
 from pipeline.ingest import DEFAULTS, KIT, kit_folder, options
 from pipeline.questions import questions
 from pipeline.reports import PAGE, card_height, cards, filled, paged_student_report, question_height
@@ -69,6 +69,15 @@ class Facts(unittest.TestCase):
         self.assertEqual(gaps(code, "Read the marks as a whole number"), [])
         self.assertEqual(gaps(code.replace("float", "int"), ""), [])
         self.assertEqual(gaps(code.replace(" and m <= 89", ""), ""), [])
+
+    def test_a_missing_conversion_is_found(self):
+        ask = "Convert a float to a string, and a string of digits to an integer. Display the types."
+        code = 'count = 12\nprice = 4.5\ndigits = "25"\ntext = str(price)  # float to string\nnumber = int(digits)'
+        self.assertEqual(conversion_gaps(code, ask), [])
+        self.assertEqual(conversion_gaps(code.replace("str(price)", "str(count)"), ask),
+                         ["the question wants a decimal number (float) changed into text (string), but no line does this"])
+        self.assertEqual(conversion_gaps("text = str(price)", ask), [])  # the type of price is not known
+        self.assertEqual(conversion_gaps(code, "Display the largest number."), [])
 
     def test_a_goal_names_every_number_of_the_question(self):
         text = "8. Grade A for 90 or more, B for 75 or more, Fail for less."
@@ -148,7 +157,7 @@ class Proof(unittest.TestCase):
     def test_twelve_rows_and_a_gap_that_the_model_missed_is_not_right(self):
         rows, mistakes = self.run_checks()
         self.assertEqual([r["question"] for r in rows], [f"Q{n}" for n in range(1, 13)])
-        self.assertEqual([r["question"] for r in rows if r["status"] != "Right"], ["Q8"])  # its record has the planted gap at 89.5
+        self.assertEqual([r["question"] for r in rows if r["status"] != "Right"], ["Q5", "Q8"])  # the wrong variable and the gap at 89.5
         self.assertEqual((rows[7]["status"], mistakes), ("Check with faculty", []))
         self.assertEqual({r["record_test_cases"] for r in rows}, {3})
 

@@ -247,6 +247,25 @@ def type_facts(text):
     return list(dict.fromkeys(found))[:12]
 
 
+def conversion_gaps(text, question):
+    """A conversion that the question names ("a float to a string") and that no line of a Python program does.
+
+    Only when the type of every converted variable is known. Otherwise nothing can be said.
+    """
+    words = {"float": "float", "decimal": "float", "integer": "int", "int": "int", "string": "str"}
+    kinds = "|".join(words)
+    wanted = {(words[a.lower()], words[b.lower()]) for a, b in
+              re.findall(rf"\b(?:an?|the)\s+({kinds})\b[^.,;]{{0,30}}?\b(?:in)?to\s+(?:an?\s+)?({kinds})\b", question, re.I)}
+    code = [re.sub(r"\s#.*$", "", r) for r in text.splitlines()]
+    calls = sum(len(re.findall(r"\b(?:int|float|str)\(", r)) for r in code)
+    lines = type_facts("\n".join(code))
+    if not wanted or not lines or calls != len(lines):
+        return []
+    names = dict(float="a decimal number (float)", int="a whole number", str="text (string)")
+    return [f"the question wants {names[a]} changed into {names[b]}, but no line does this" for a, b in sorted(wanted)
+            if a != b and not any(f"holds {names[a]}" in line and line.endswith(f"into {names[b]}.") for line in lines)]
+
+
 def unused_facts(text):
     """Python variables that get a value and are never read again."""
     rows = [re.sub(r"\s#.*$", "", r) for r in html.unescape(text).splitlines()]
