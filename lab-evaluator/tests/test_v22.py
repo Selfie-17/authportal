@@ -10,7 +10,7 @@ from pipeline import python_check as C
 from pipeline import second_reading as R
 from pipeline import web_check
 from pipeline.batch_eval import Batch
-from pipeline.checks import evidence_of_inconsistencies, sections_of_pages
+from pipeline.checks import evidence_of_inconsistencies, sections_of_pages, source_of_results
 from pipeline.ingest import V22, kit_folder, load_json, read
 from pipeline.programs import laid_out, programs, segments
 from pipeline.proofs import find, verdict
@@ -436,6 +436,18 @@ class References(unittest.TestCase):
         self.assertEqual(view["experiments"][0]["evidence_refs"], ["I1"])  # the reasons for marks are never changed here
         evidence_of_inconsistencies(None)
 
+
+    def test_without_saved_outputs_the_results_are_in_the_record(self):
+        class Upload:
+            has_output = False
+        view = dict(experiments=[dict(results=dict(source=s, note="All cells ran.")) for s in ("saved_output", "none")])
+        source_of_results(dict(faculty_view=view), Upload)
+        self.assertEqual([x["results"]["source"] for x in view["experiments"]], ["reported_only", "none"])
+        self.assertIn("no saved output", view["experiments"][0]["results"]["note"])
+        Upload.has_output, view["experiments"][0]["results"]["source"] = True, "saved_output"
+        source_of_results(dict(faculty_view=view), Upload)
+        self.assertEqual(view["experiments"][0]["results"]["source"], "saved_output")
+        source_of_results(None, Upload)
 
     def test_the_section_follows_from_the_page(self):
         reading = dict(sections=[dict(section_id="R1", pages=[1]), dict(section_id="R2", pages=[2])])

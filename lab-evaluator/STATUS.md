@@ -276,3 +276,18 @@ The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the ev
 
 **Known limits:** a real mistake that is only one doubtful sign in the handwriting goes to faculty, not to the student. A handwritten program with a missing line cannot be followed, and faculty gets a note. Programs with files, classes or libraries go back to the tests of V2.1. Java, SQL and HTML have no such proofs. The mistakes that V2.2 shows are still a draft until faculty checks them.
 
+
+**Results with qwen3.5:9b on real work.** Six students of a Python week with 15 questions, and four of a Web Technologies week. Names and texts stay outside the repository.
+
+| Six Python students | V2.1 | V2.2 |
+|---|---|---|
+| Code mistakes shown to the student | 55 | 25 |
+| Spelling mistakes shown to the student | 92 | 13 |
+| Questions with "Check with faculty" (of 90) | 42 | 7 |
+| Time for one student after the first reading | 26 to 54 minutes | 7 to 15 minutes |
+
+- Every code mistake that V2.2 shows was read by hand. For the two records with the most findings about handwriting, the pages were compared too, and all shown mistakes were real. For the other records only the text was compared.
+- For the student with a reference report by a teacher, V2.2 found the 12 known code mistakes in both runs and gave 68 of 100, like the teacher. This is one student only.
+- For 70 of 75 saved notebook outputs there is an input with which `trace.py` gives exactly the same text. For 4 no such input was found, and 1 program was not followed.
+- All four Web Technologies students got both reports, with the warning that the manual is about another task. V2.1 gave no report to one of them.
+- The last small fixes (section numbers, source of the results) are covered by tests. Only the student who needed the first of them was evaluated again after it.

@@ -193,6 +193,16 @@ def sections_of_pages(answer, transcription):
         visit(answer.get("faculty_view"))
 
 
+def source_of_results(answer, submission):
+    """Whether the upload has saved outputs is a fact. Without any, the results can only stand in the record."""
+    try:
+        for x in answer["faculty_view"]["experiments"]:
+            if x["results"]["source"] == "saved_output" and not submission.has_output:
+                x["results"].update(source="reported_only", note="The upload has no saved output. Compare the results in the record.")
+    except (KeyError, TypeError, AttributeError):
+        pass  # a malformed answer is left to the schema
+
+
 def citation_errors(answer, submission, transcription):
     """Reject files, cells, lines and pages that do not exist, and claims nothing can support."""
     faculty, found = answer["faculty_view"], []
