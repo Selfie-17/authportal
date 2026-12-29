@@ -333,7 +333,11 @@ def main():
             from pipeline.paddle_engine import PaddleEngine
             process(week, prompts, dict(results), PaddleEngine(), base=base, crop=True)
         batches.append((Batch(week, prompts, base), mine))
+    last = None
     for batch, name in [(b, n) for b, some in batches for n in some]:
+        if last not in (None, batch):
+            last.client.release()  # each week is a run of its own and starts with a free GPU
+        last = batch
         start = time.monotonic()
         state = batch.one(name)
         print(f"\n== {name}: {state['status']} in {time.monotonic() - start:.0f} s {state.get('reason', '')}", flush=True)

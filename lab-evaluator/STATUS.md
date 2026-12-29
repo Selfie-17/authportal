@@ -222,6 +222,11 @@ Python checks that every manual question appears once and that every quoted line
 - A record mistake that is only punctuation can be an OCR error. It goes to faculty with its page, unless the uploaded file has the same line.
 - The model returns data only. Python writes the student view and adds the marks, and Jinja2 makes the pages.
 
+- Python checks that a goal has every number of its question. It also finds decimal gaps between two limits (89.5) and a named conversion that no line does. Such a question is never "Right".
+- When one program has several mistakes, each one is tested without the others. A correction that is not needed goes to faculty only.
+
 **Choosing the version:** `"kit"` in `settings.json` is "v2.1" or "v2". The portal's evaluator "V2" uses it for every new job. The portal has no separate entry for V2.1. No change to the JAR, the database or nginx was needed.
 
 **Stopped job:** the V2 job 445ab9cb (42 students) was stopped on 2026-12-29 at the user's request. It is marked as failed in the portal with the message "Stopped by the administrator", so the worker does not take it again. The user starts a new one. Do not start it.
+
+**Also fixed:** in a portal job with several weeks, the second week stopped with "GPU busy", because the model of the week before was still loaded. This was in V2 as well.

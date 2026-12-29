@@ -132,6 +132,12 @@ class PortalJob(unittest.TestCase):
             self.assertEqual([rows[s]["status"] for s in ("DEMO001", "DEMO002", "DEMO003")], ["FAILED", "FAILED", "SKIPPED"])
             self.assertIn("Retry failed", rows["DEMO001"]["message"])
 
+    def test_the_model_of_the_week_before_is_not_a_busy_gpu(self):
+        asked = []
+        rows = self.run_job(guard=lambda c, first=False: asked.append(first))
+        self.assertGreater(len({rows[s]["workId"] for s in ("DEMO001", "DEMO002")}), 1)
+        self.assertEqual((asked[0], any(asked[1:])), (True, False))  # a free GPU is needed only once, at the start of the job
+
     def test_unreadable_page_needs_review(self):
         class Bad(Engine):
             answer = ValueError("x")

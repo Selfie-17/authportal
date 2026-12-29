@@ -74,7 +74,7 @@ V2.1 has its own prompts and schemas in reference/v2.1 (see the README there). W
 
 - Handwritten and uploaded programs are both checked, in separate requests. A mistake names the record page or the notebook.
 - Each program is tested alone. When a mistake is found, Python writes the correction into a copy of the text and the copy is tested again. A mistake that this does not prove goes to faculty only.
-- Python works out simple conditions and formulas with its own small evaluator (pipeline/facts.py), because the model often compares numbers wrongly. Student code is still never run.
+- Python works out simple conditions, formulas, gaps between limits and type conversions with its own small evaluator (pipeline/facts.py), because the model often compares numbers wrongly. Student code is still never run.
 - A mistake in the record that can be an OCR error goes to faculty only, with its page.
 - Suspicions about copying are for faculty only.
 - The student report has A4 pages: what the student did, then the mistakes with the correct answers.

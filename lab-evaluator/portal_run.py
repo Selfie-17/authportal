@@ -179,6 +179,8 @@ class Week:
     def evaluate(self, student, client, guard):
         if self.batch is None:
             self.batch = Batch(self.name, PROMPTS, self.base, client, guard)
+            # In a job with several weeks our own model is still loaded from the week before. That is not a busy GPU.
+            self.batch.started = client.placed is not None
         self.batch.known[student.sid] = student.reasons
         state = self.batch.one(student.sid)
         out = self.out / student.sid
