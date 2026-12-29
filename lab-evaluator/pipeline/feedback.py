@@ -21,7 +21,7 @@ import jsonschema
 
 from .checks import FACULTY_WORDS
 from .code_reader import compact, manual_text
-from .facts import changed_branches, facts
+from .facts import changed_branches, facts, gaps
 from .llm import NUM_PREDICT, Review, ask, gpu_guard
 
 GROUP = 5  # questions in one finder request
@@ -448,6 +448,11 @@ def program_errors(answer, text, outputs=True):
     return found
 
 
+def gap_errors(answer, holes):
+    return ["the limits leave a gap: " + "; ".join(holes[:3]) + ". Compare it with the question and report the condition that causes it."] \
+        if holes and not answer["mistakes"] else []
+
+
 def disagreement(answer):
     """A try with a wrong result although no mistake is reported."""
     return None if answer["mistakes"] else next((t for t in answer["tries"] if not same_result(t["student"], t["wanted"])), None)
@@ -524,6 +529,15 @@ def confirmed(m, sources):
     return None
 
 
+def goal_errors(answer, question):
+    """Every number of the question must be in the goal. Otherwise the model left out a group or a limit."""
+    def numbers(text):
+        return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
+    missing = numbers(re.sub(r"^\s*(?:Q\s*)?\d+\s*[.):]", "", question or "")) - numbers(answer["goal"])
+    return ["goal leaves out these numbers of the question: " + ", ".join(f"{n:g}" for n in sorted(missing)[:10])
+            + ". Name every group, limit and case of the question."] if missing else []
+
+
 def goals_for(client, prompts, schemas, pages, asked, known, log, guard):
     """The goal of each question. It is the same for every student, so it is asked once for a batch."""
     schema = schemas["question_goal_schema"]
@@ -531,8 +545,11 @@ def goals_for(client, prompts, schemas, pages, asked, known, log, guard):
         if q["id"] not in known:
             text = (f"<question>\n{q['text']}\n</question>\n\n" if q["text"] else
                     f"<lab_manual>\n{manual_text(pages)}\n</lab_manual>\n\nThe question is all the work of experiment {q['experiment_id']}.\n\n")
-            known[q["id"]] = ask(client, prompts["question_goal"], text + f"<output_schema>\n{compact(schema)}\n</output_schema>\n",
-                                 schema, lambda a: errors_of(a, schema), log("question_goal"), guard)
+            known[q["id"]] = patient_ask(client, prompts["question_goal"], text + f"<output_schema>\n{compact(schema)}\n</output_schema>\n",
+                                 schema, lambda a: goal_errors(a, q["text"]), log("question_goal"), guard)
+            known[q["id"]]["hard_cases"] = [c for c in known[q["id"]]["hard_cases"] if not re.match(r"-0(?:\.0+)?\b(?!\.)", c)]  # there is no -0
+            if goal_errors(known[q["id"]], q["text"]):  # an incomplete goal misleads every later test
+                known[q["id"]] = dict(goal=q["text"], hard_cases=[])
     return known
 
 
@@ -559,6 +576,19 @@ def try_again(client, prompt, schema, question, goal, text, code, known, m, log,
     return shown_wrong(look, m["kind"] == "output")
 
 
+def without_idle(good, text):
+    """Leave out corrections of a condition that change nothing when the other corrections are in the program."""
+    kept = list(good)
+    for m in good:
+        others = text
+        for o in kept:
+            if o is not m:
+                others = with_correction(o, others) or others
+        if len(kept) > 1 and (both := with_correction(m, others)) and changed_branches(others, both) == []:
+            kept.remove(m)
+    return kept
+
+
 def test_program(client, prompts, schemas, question, goal, place, q, sources, python, log, guard):
     """Return (mistakes, mistakes without proof, whether the test contradicts itself) for one program.
 
@@ -569,7 +599,7 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
     When no reported mistake stands up, the program is tested again as well, because a wrong claim often hides the real mistake.
     """
     written, original, schema = sources.work(place, q), sources.code(place, q), schemas["program_test_schema"]
-    good, failed, held, first_wrong, passed = [], [], [], None, False
+    good, failed, held, first_wrong, passed, holes = [], [], [], None, False, []
 
     def look(m, text, code, known, wrong_result=False):
         """True, False, or None: wait for the test of the corrected copy."""
@@ -584,14 +614,14 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
             code = with_correction(m, code) or code
         if good:
             text = without_outputs(code)  # the student's outputs belong to the uncorrected program
-        known = facts(code, python, place == "upload")
+        known, holes = facts(code, python, place == "upload"), gaps(code, question["text"])
         request = program_text(question, goal, text, known, schema)
         if failed:
             request += ("\nAn earlier test reported these corrections, but with real values they did not give the wanted result or changed nothing. "
                         "Do not report them again. Find the real mistake, or return an empty list when there is none:\n"
                         + compact([{k: m[k] for k in ("wrote", "correct")} for m in failed]) + "\n")
         try:
-            answer = patient_ask(client, prompts["program_test"], request, schema, lambda a: program_errors(a, text, not good), log("program_test"), guard,
+            answer = patient_ask(client, prompts["program_test"], request, schema, lambda a: program_errors(a, text, not good) + gap_errors(a, holes), log("program_test"), guard,
                                  SHORT)
         except Review:  # one program must not hold back the whole submission. Faculty checks this question
             answer, first_wrong = dict(tries=[], mistakes=[]), True
@@ -623,7 +653,7 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
                 good.remove(m)
                 failed.append(m)
         if [(m["wrote"], m["correct"]) for m in good] == before and not (found and not good):
-            passed = not wrong_result
+            passed = not wrong_result and not holes
             break  # nothing new: the program, or its corrected copy, passed
         if all(m["kind"] == "spelling" for m in good) and not failed:
             break
@@ -631,13 +661,13 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
         if "real" in m and m["real"] is None:  # the rounds ended before its corrected copy was tested
             m["real"] = look(m, written, original, facts(original, python, place == "upload"))
     failed += [m for m in good if m.get("real") is False]
-    good = [m for m in good if m.get("real") is not False]
+    good = without_idle([m for m in good if m.get("real") is not False], original)
     if not passed:
         for m in good:
             if m["kind"] != "spelling" and not confirmed(m, sources):
                 m["unproven"] = True
     unproven = {(squeezed(m["wrote"]), squeezed(m["correct"])): m for m in failed}
-    return good + list(unproven.values()), held, bool(first_wrong and not good) or any(m.get("unproven") for m in good) or disagreement(answer) is not None
+    return good + list(unproven.values()), held, bool(first_wrong and not good) or any(m.get("unproven") for m in good) or bool(holes) or disagreement(answer) is not None
 
 
 def check_questions(client, prompts, schemas, pages, asked, record, submission, transcription, log, guard=gpu_guard, goals=None):

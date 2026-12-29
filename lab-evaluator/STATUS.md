@@ -201,7 +201,7 @@ Next steps:
 
 ## V2.1: new student report and marking fixes (started 2026-12-29)
 
-**Order from the user:** copy the V2 kit to `reference/v2.1` and change only the copy. V2 stays selectable and stays the default. Work on branch `evaluator-v2.1` in its own worktree. No change to the live portal, no push and no deploy before the user approves.
+**Order from the user:** copy the V2 kit to `reference/v2.1` and change only the copy. V2 stays selectable. Work on branch `evaluator-v2.1` in its own worktree. On the same day the user approved going live, pushing and restarting the services after the tests.
 
 Rules to build in:
 1. Check handwritten programs as well as uploaded code, and say which one has the mistake.
@@ -214,4 +214,14 @@ Student report: A4. Page 1 "What you did" (question table, marks, viva task). Pa
 
 Python checks that every manual question appears once and that every quoted line exists on that page or in that cell. Otherwise the line goes to faculty.
 
-**State:** the evaluation worker (`rgukt-evaluator.service`) was stopped on 2026-12-29 at the user's request, to free the GPU. One V2 job with 42 students was running. It is not failed: it starts again from the beginning when the worker is started.
+**How it works:**
+- The goal of each question is written once per week, without any student text.
+- The handwritten and the uploaded programs are found in separate requests. Then each program is tested alone.
+- Python gives the model facts about conditions, formulas, types and syntax (`pipeline/facts.py`). Student code is never run.
+- Python puts each correction into a copy of the program, and the copy is tested again. A mistake reaches the student only when the corrected program passes. Otherwise the question says "Check with faculty".
+- A record mistake that is only punctuation can be an OCR error. It goes to faculty with its page, unless the uploaded file has the same line.
+- The model returns data only. Python writes the student view and adds the marks, and Jinja2 makes the pages.
+
+**Choosing the version:** `"kit"` in `settings.json` is "v2.1" or "v2". The portal's evaluator "V2" uses it for every new job. The portal has no separate entry for V2.1. No change to the JAR, the database or nginx was needed.
+
+**Stopped job:** the V2 job 445ab9cb (42 students) was stopped on 2026-12-29 at the user's request. It is marked as failed in the portal with the message "Stopped by the administrator", so the worker does not take it again. The user starts a new one. Do not start it.

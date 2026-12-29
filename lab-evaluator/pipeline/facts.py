@@ -134,6 +134,35 @@ def changed_branches(text, corrected):
     return rows if changed else None
 
 
+def gaps(text, question=""):
+    """Decimal numbers that fall between two limits into a branch that neither neighbour reaches, such as 89.5 for <= 89 and >= 90.
+
+    Only for a value that the program reads as a decimal number, and not when the question itself gives both limits.
+    """
+    if re.search(r"\b(whole|integers?)\b", question, re.I):
+        return []
+    given, found = {float(n) for n in re.findall(r"\d+(?:\.\d+)?", question)}, []
+    for branches in chains(text):
+        tests = [t for t, _ in branches if t]
+        names = sorted({n for _, some in tests for n in some})
+        if len(names) != 1 or any(isinstance(n, ast.Mod) for tree, _ in tests for n in ast.walk(tree)):
+            continue
+        name = re.escape(names[0])
+        if not re.search(rf"\b{name}\s*=\s*(?:float\s*\(|parseFloat|Number\s*\(|\w+\.next(?:Double|Float))|\b(?:float|double)\b[^;=()\n]*\b{name}\b", text):
+            continue
+        numbers = sorted({n.value for tree, _ in tests for n in ast.walk(tree) if isinstance(n, ast.Constant)})
+        for a, b in zip(numbers, numbers[1:]):
+            if b - a > 1 or {float(a), float(b)} <= given:
+                continue
+            try:
+                low, middle, high = (reached(branches, {names[0]: v}) for v in (a, (a + b) / 2, b))
+            except (ArithmeticError, TypeError, KeyError):
+                continue
+            if middle not in (low, high):
+                found.append(f"{names[0]} = {(a + b) / 2:g} goes to: {middle}, but {a:g} goes to: {low} and {b:g} goes to: {high}")
+    return found
+
+
 def branch_facts(text):
     rows = []
     for branches in chains(text):

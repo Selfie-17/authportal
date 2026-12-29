@@ -111,7 +111,7 @@ def small_answer(stage, user):
     if stage.endswith("_finder"):
         return finder(user)
     one = dict(input="1", steps="x = 1", student="1", wanted="1")
-    return dict(question_goal=dict(goal="Display the right value.", hard_cases=[]),
+    return dict(question_goal=dict(goal=("Display the right value. " + user.partition("<question>\n")[2].partition("\n</question>")[0])[:400], hard_cases=[]),
                 program_test=dict(goal="Display it.", lines=[], tries=[one], mistakes=[]),
                 second_look=dict(goal="Display it.", label_wrong=False, tries=[dict(one, student="0", corrected="1")] * 3),
                 viva_task=dict(viva_task="Run your program with 0. What do you see?"))[stage]

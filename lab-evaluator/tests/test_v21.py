@@ -7,7 +7,7 @@ import unittest
 
 from pipeline import feedback as F
 from pipeline.batch_eval import Batch
-from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, syntax_fact, type_facts, unused_facts
+from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, gaps, syntax_fact, type_facts, unused_facts
 from pipeline.ingest import DEFAULTS, KIT, kit_folder, options
 from pipeline.questions import questions
 from pipeline.reports import PAGE, card_height, cards, filled, paged_student_report, question_height
@@ -60,6 +60,20 @@ class Facts(unittest.TestCase):
         self.assertIsNone(changed_branches("x = 1", "x = 2"))
         self.assertIn("n = 3 goes to: a", branch_facts("if n // 2 == 1:\n  a\nelse:\n  b"))
         self.assertIn("a = 2, b = 1 goes to: x;", branch_facts("if (a > b) { // bigger\n x;\n} else {\n y;\n}"))
+
+    def test_a_gap_between_two_limits_is_found(self):
+        code = ('m = float(input())\nif m >= 90:\n    print("A")\nelif m >= 75 and m <= 89:\n    print("B")\nelse:\n    print("C")')
+        self.assertEqual(gaps(code, "A for 90 or more, B for 75 or more"),
+                         ['m = 89.5 goes to: print("C"), but 89 goes to: print("B") and 90 goes to: print("A")'])
+        self.assertEqual(gaps(code, "A from 90 to 100, B from 75 to 89"), [])  # the question itself has the gap
+        self.assertEqual(gaps(code, "Read the marks as a whole number"), [])
+        self.assertEqual(gaps(code.replace("float", "int"), ""), [])
+        self.assertEqual(gaps(code.replace(" and m <= 89", ""), ""), [])
+
+    def test_a_goal_names_every_number_of_the_question(self):
+        text = "8. Grade A for 90 or more, B for 75 or more, Fail for less."
+        self.assertEqual(F.goal_errors(dict(goal="A from 90, B from 75, else Fail"), text), [])
+        self.assertIn("75", F.goal_errors(dict(goal="A from 90"), text)[0])
 
     def test_the_types_of_conversions_are_named(self):
         self.assertEqual(type_facts("count = 12\nprice = 4.5\ntext = str(count)  # float to string\nn = input('n')\nm = int(n)"), [
@@ -131,10 +145,11 @@ class Proof(unittest.TestCase):
         self.assertEqual(len(goals), 12)
         self.assertFalse(any("student_text" in c["messages"][1]["content"] for c in goals))
 
-    def test_right_work_has_twelve_rows_and_no_mistake(self):
+    def test_twelve_rows_and_a_gap_that_the_model_missed_is_not_right(self):
         rows, mistakes = self.run_checks()
         self.assertEqual([r["question"] for r in rows], [f"Q{n}" for n in range(1, 13)])
-        self.assertEqual(({r["status"] for r in rows}, mistakes), ({"Right"}, []))
+        self.assertEqual([r["question"] for r in rows if r["status"] != "Right"], ["Q8"])  # its record has the planted gap at 89.5
+        self.assertEqual((rows[7]["status"], mistakes), ("Check with faculty", []))
         self.assertEqual({r["record_test_cases"] for r in rows}, {3})
 
     def test_a_mistake_in_the_record_is_reported_although_the_upload_is_right(self):
@@ -223,7 +238,7 @@ class Proof(unittest.TestCase):
         def endless(value, user):
             return {"_reply": dict(done_reason="length")} if "k % 2" in user else value
         rows, mistakes = self.run_checks(program_test=endless)
-        self.assertEqual((rows[8]["status"], rows[7]["status"], mistakes), ("Check with faculty", "Right", []))
+        self.assertEqual((rows[8]["status"], rows[6]["status"], mistakes), ("Check with faculty", "Right", []))
         limits = {c["options"]["num_predict"] for c in self.chats if "mistakes" in c["format"]["properties"]}
         self.assertEqual(limits, {F.SHORT})
 
@@ -287,6 +302,14 @@ class Rules(unittest.TestCase):
         self.assertEqual((m["wrote"], m["correct"]), ("text = str(count)  # float to string", "text = str(price)  # float to string"))
         self.assertIn("str(price)  # float", F.with_correction(m, text))
         self.assertIsNone(F.with_correction(mistake(wrote="q = x // y"), text))
+
+    def test_a_correction_that_changes_nothing_is_left_out(self):
+        code = ('m = float(input())\nif m >= 90:\n    print("A")\nelif m >= 75 and m <= 89:\n    print("B")\nelif m >= 50:\n    print("C")\n'
+                'else:\n    print("Fail")')
+        real = mistake(wrote="elif m >= 75 and m <= 89:", correct="elif m >= 75:")
+        idle = mistake(wrote="elif m >= 50:", correct="elif m >= 50 and m < 75:")
+        for order in ([real, idle], [idle, real]):
+            self.assertEqual(F.without_idle(order, code), [real])
 
     def test_only_the_changed_line_is_quoted(self):
         m = F.narrow(mistake(wrote="a = 1\nb = a\nprint(c)", correct="a = 1\nb = a\nprint(b)"))
