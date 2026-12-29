@@ -7,7 +7,7 @@ import unittest
 
 from pipeline import feedback as F
 from pipeline.batch_eval import Batch
-from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, syntax_fact, unused_facts
+from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, syntax_fact, type_facts, unused_facts
 from pipeline.ingest import DEFAULTS, KIT, kit_folder, options
 from pipeline.questions import questions
 from pipeline.reports import PAGE, card_height, cards, filled, paged_student_report, question_height
@@ -60,6 +60,11 @@ class Facts(unittest.TestCase):
         self.assertIsNone(changed_branches("x = 1", "x = 2"))
         self.assertIn("n = 3 goes to: a", branch_facts("if n // 2 == 1:\n  a\nelse:\n  b"))
         self.assertIn("a = 2, b = 1 goes to: x;", branch_facts("if (a > b) { // bigger\n x;\n} else {\n y;\n}"))
+
+    def test_the_types_of_conversions_are_named(self):
+        self.assertEqual(type_facts("count = 12\nprice = 4.5\ntext = str(count)  # float to string\nn = input('n')\nm = int(n)"), [
+            "`str(count)` turns `count`, which holds a whole number, 12, into text (string).",
+            "`int(n)` turns `n`, which holds text (string) from input(), into a whole number."])
 
     def test_formulas_are_worked_out_as_written(self):
         rows = formula_facts("l = 5\nb = 3\nh = 2\ns = 2 * (l * b + b * h)\nq = l // h\ntotal = total + l\nname = first + ' ' + last")
@@ -271,6 +276,18 @@ class Rules(unittest.TestCase):
         for row in planted.copies(planted.PLANS["RECORD"])["record"][5][0]:
             self.assertIn(row, left)
 
+    def test_sentences_speak_to_the_student(self):
+        for old, new in (("Read a number.", "You read a number."), ("Displayed it.", "You displayed it."), ("You used `max()`.", "You used `max()`."),
+                         ("Your program adds.", "Your program adds."), ("The program adds.", "The program adds.")):
+            self.assertEqual(F.to_you(old), new)
+
+    def test_a_part_of_a_line_becomes_the_full_line(self):
+        text = "a = 1\ntext = str(count)  # float to string\nprint(text)"
+        m = F.whole_line(mistake(wrote="text = str(count)", correct="text = str(price)"), text)
+        self.assertEqual((m["wrote"], m["correct"]), ("text = str(count)  # float to string", "text = str(price)  # float to string"))
+        self.assertIn("str(price)  # float", F.with_correction(m, text))
+        self.assertIsNone(F.with_correction(mistake(wrote="q = x // y"), text))
+
     def test_only_the_changed_line_is_quoted(self):
         m = F.narrow(mistake(wrote="a = 1\nb = a\nprint(c)", correct="a = 1\nb = a\nprint(b)"))
         self.assertEqual((m["wrote"], m["correct"]), ("print(c)", "print(b)"))
@@ -344,8 +361,9 @@ class Kits(unittest.TestCase):
         for_page(old)
         self.assertEqual(old, dict(did_well=["a"], improve=[], next_steps=[]))
 
-    def test_v2_stays_the_default_and_both_can_be_chosen(self):
-        self.assertEqual((DEFAULTS["kit"], options()["kit"], KIT.name), ("v2", "v2", "v2"))
+    def test_both_versions_can_be_chosen(self):
+        self.assertEqual((DEFAULTS["kit"], KIT.name), ("v2", "v2"))
+        self.assertIn(options()["kit"], ("v2", "v2.1"))  # settings.json decides
         self.assertEqual(kit_folder("v2.1").name, "v2.1")
         for wrong in ("v3", "../v2", ""):
             with self.assertRaises(ValueError):

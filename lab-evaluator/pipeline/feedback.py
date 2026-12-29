@@ -292,6 +292,17 @@ def finder_errors(answer, group, place, sources):
     return found
 
 
+PAST = set("read wrote used found took made gave built put got ran drew did kept set chose split sent".split())
+
+
+def to_you(text):
+    """"Read a number." -> "You read a number." The student report speaks to the student."""
+    first = re.match(r"[A-Za-z]+", text)
+    if first and (first[0].lower() in PAST or re.fullmatch(r"[A-Z]?[a-z]+ed", first[0])):
+        return "You " + text[0].lower() + text[1:]
+    return text
+
+
 def settle(answer, group, place, sources):
     """One row for each question that was asked, with existing pages, cells and files only."""
     by_id, rows = {}, []
@@ -307,6 +318,7 @@ def settle(answer, group, place, sources):
             row["title"] = q["id"]
         if unfit(row["did"]):
             row["did"] = "Your work for this question is in your submission."
+        row["did"] = to_you(row["did"])
         for m in row.pop("spelling"):
             row["mistakes"].append(dict(kind="spelling", place="record" if place == "record" else "notebook", wrote=m["wrote"],
                                         correct=m["correct"], why="A word is misspelt.", ocr_doubt=False))
@@ -377,6 +389,17 @@ def narrow(m):
     return m
 
 
+def whole_line(m, text):
+    """Extend a quote of a part of a line to the student's full line, for example when the model left out the comment."""
+    part, fixed = m["wrote"].strip(), m["correct"].strip()
+    if "\n" in part or "\n" in fixed or len(squeezed(part)) < 4 or same_line(text, part):
+        return m
+    rows = list(dict.fromkeys(r for r in text.splitlines() if part in r))
+    if len(rows) == 1 and len(rows[0]) <= 160 and rows[0].count(part) == 1 and m["kind"] != "output":
+        m["wrote"], m["correct"] = rows[0], rows[0].replace(part, fixed)
+    return m
+
+
 def cleaned(found, place, q, sources):
     """(mistakes that Python found in the student's text, the others). Entries without a difference or said twice are dropped."""
     kept, held, seen = [], [], set()
@@ -385,6 +408,8 @@ def cleaned(found, place, q, sources):
         there = sources.locate(m, q)
         m["kind"] = kind_of(m)
         key = (m["page"], m["cell_index"], m["file"], squeezed(m["wrote"]))
+        if m["kind"] == "spelling" and not changed_words(m["wrote"], m["correct"]):
+            continue  # only punctuation changed, which is not spelling
         if same_text(m) or preference(m) or key in seen:
             continue
         seen.add(key)
@@ -403,9 +428,10 @@ def only_known_inputs(answer, text):
                for t in answer["tries"])
 
 
-def program_errors(answer, text):
+def program_errors(answer, text, outputs=True):
+    """outputs: the text holds outputs that the student wrote and the model could copy."""
     found = []
-    if not answer["mistakes"] and only_known_inputs(answer, text):
+    if outputs and not answer["mistakes"] and only_known_inputs(answer, text):
         found.append("every input in tries is already in the student's text, and the output that the student wrote there can be wrong. Use three new "
                      "inputs, and calculate each step yourself.")
     for m in answer["mistakes"]:
@@ -479,7 +505,8 @@ def with_correction(m, text):
     rows, old, new = text.splitlines(), [squeezed(r) for r in quoted(m["wrote"])], quoted(m["correct"])
     at = next((i for i in range(len(rows)) if [squeezed(r) for r in rows[i:i + len(old)]] == old), None)
     if at is None:
-        return None
+        part = m["wrote"].strip()  # a part of one long line
+        return text.replace(part, m["correct"].strip()) if len(squeezed(part)) >= 4 and text.count(part) == 1 else None
     if len(old) != len(new):
         first = rows[at][:len(rows[at]) - len(rows[at].lstrip())]
         lines = [first + r for r in textwrap.dedent("\n".join(new)).splitlines()]
@@ -564,7 +591,7 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
                         "Do not report them again. Find the real mistake, or return an empty list when there is none:\n"
                         + compact([{k: m[k] for k in ("wrote", "correct")} for m in failed]) + "\n")
         try:
-            answer = patient_ask(client, prompts["program_test"], request, schema, lambda a: program_errors(a, text), log("program_test"), guard,
+            answer = patient_ask(client, prompts["program_test"], request, schema, lambda a: program_errors(a, text, not good), log("program_test"), guard,
                                  SHORT)
         except Review:  # one program must not hold back the whole submission. Faculty checks this question
             answer, first_wrong = dict(tries=[], mistakes=[]), True
@@ -572,7 +599,7 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
         wrong_result = any(not same_result(t["student"], t["wanted"]) for t in answer["tries"])
         first_wrong = wrong_result if first_wrong is None else first_wrong
         before, fresh = [(m["wrote"], m["correct"]) for m in good], []
-        for n in map(narrow, answer["mistakes"]):
+        for n in [whole_line(narrow(m), text) for m in answer["mistakes"]]:
             ours = next((m for m in good if squeezed(n["wrote"]) in map(squeezed, (m["correct"], *quoted(m["correct"])))), None)
             if ours is None:
                 fresh.append(n)

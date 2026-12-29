@@ -107,7 +107,7 @@ class Batch:
             if analysis is None:
                 prompt = read(self.prompts / record["lab_profile"] / "code_reader.md").decode()
                 analysis = read_code(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
-                                     submission, log("code_reader"), self.guard)
+                                     submission, log("code_reader"), self.guard, self.detailed)
                 store("code_analysis.json", analysis, key)
             ocr, transcription = optional(out / "ocr.json"), optional(out / "transcription.json")
             if ocr is None or transcription is None:

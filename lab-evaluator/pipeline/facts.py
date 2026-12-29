@@ -184,6 +184,40 @@ def formula_facts(text, python=True):
     return rows
 
 
+KINDS = {int: "a whole number", float: "a decimal number (float)", str: "text (string)", bool: "True or False", list: "a list", dict: "a dictionary",
+         tuple: "a tuple", set: "a set"}
+TURNS = dict(int="a whole number", float="a decimal number (float)", str="text (string)", list="a list", tuple="a tuple", set="a set")
+
+
+def type_facts(text):
+    """Which type goes into each conversion of a Python program, and which variables are text from input()."""
+    kinds, found = {}, []
+    for row in text.splitlines():
+        match = re.match(r"\s*([A-Za-z_]\w*)\s*=(?!=)\s*(.+?)\s*(?:\s#.*)?$", row)
+        try:
+            tree = ast.parse(match[2], mode="eval").body if match else None
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            tree = None
+        for call in re.finditer(r"\b(int|float|str|list|tuple|set)\(\s*([A-Za-z_]\w*)\s*\)", row):
+            if call[2] in kinds:
+                found.append(f"`{call[0]}` turns `{call[2]}`, which holds {kinds[call[2]]}, into {TURNS[call[1]]}.")
+        if not match:
+            continue
+        kinds.pop(match[1], None)
+        try:
+            literal = ast.literal_eval(tree) if tree is not None else None
+        except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+            literal = None
+        name = tree.func.id if isinstance(tree, ast.Call) and isinstance(tree.func, ast.Name) else ""
+        if type(literal) in KINDS:
+            kinds[match[1]] = f"{KINDS[type(literal)]}, {match[2][:40]}"
+        elif name == "input":
+            kinds[match[1]] = "text (string) from input()"
+        elif name in TURNS:
+            kinds[match[1]] = TURNS[name]
+    return list(dict.fromkeys(found))[:12]
+
+
 def unused_facts(text):
     """Python variables that get a value and are never read again."""
     rows = [re.sub(r"\s#.*$", "", r) for r in html.unescape(text).splitlines()]
@@ -223,6 +257,8 @@ def facts(text, python=True, uploaded=False):
     if formulas := formula_facts(text, python):
         parts.append("If the variables hold numbers, the student's formulas, exactly as written, give these results. Use these numbers in tries and work "
                      "out from the question what the right results are:\n" + "\n".join(formulas))
+    if python and (types := type_facts(text)):
+        parts.append("Compare the types with the goal. Is each value that the goal names converted?\n" + "\n".join(types))
     if python and (unused := unused_facts(text)):
         parts.append("This can be right or wrong. Check it against the goal:\n" + "\n".join(unused))
     return "\n".join(parts)

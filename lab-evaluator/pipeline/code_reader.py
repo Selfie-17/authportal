@@ -90,14 +90,21 @@ def errors_in(answer, submission, experiments, schema):
     return found
 
 
-def read_code(client, prompt, schema, pages, record, submission, log, guard=gpu_guard):
-    """Return the Stage 1 result for one student."""
+def read_code(client, prompt, schema, pages, record, submission, log, guard=gpu_guard, one_experiment=False):
+    """Return the Stage 1 result for one student.
+
+    one_experiment (V2.1): a group with a wrong experiment id gets the only experiment of the week, instead of a second long answer.
+    """
     profile = record["lab_profile"]
     if not submission.units:
         return no_code(profile)
 
     def check(answer):
         finish(answer, submission, profile)
+        if one_experiment and len(record["experiment_ids"]) == 1 and isinstance(answer, dict):
+            for group in answer.get("groups") or []:
+                if isinstance(group, dict) and isinstance(group.get("suggested_experiment_id"), str):
+                    group["suggested_experiment_id"] = record["experiment_ids"][0]
         return errors_in(answer, submission, record["experiment_ids"], schema)
     return ask(client, prompt, message(pages, record["experiment_ids"], submission, schema), schema, check, log, guard)
 
