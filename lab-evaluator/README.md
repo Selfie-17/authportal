@@ -91,7 +91,7 @@ V2.2 has everything of V2.1, with prompts and schemas in reference/v2.2. V2.1 is
 - **The model only judges these results** (pipeline/python_check.py). A correction must change a wrong result, and the model must then choose the right output without knowing which one is the student's.
 - **Spelling:** the correction must be an English word of the word list /usr/share/dict/words. Names, other languages, British spelling, short forms and singular or plural are not mistakes. Without the list, only this filter is missing.
 - **JavaScript files** are parsed with `node --check` (pipeline/web_check.py). They are never run. Faculty sees the line that a browser cannot read.
-- **Work for another task than the manual** is reported at the top for faculty. The questions are then not tested, and the marks are not lowered for missing parts of the manual.
+- **Work for another task than the manual** is reported at the top for faculty. The questions are then not tested. The marks are for the student's own task, without the manual, so they can be too high. Faculty is told so.
 - **A README or a picture next to the work** no longer stops the evaluation. It is left out, and faculty sees its name. An archive still needs a person.
 
 `python -m tests.planted FOLDER [NAMES]` measures the real model with planted mistakes in invented submissions.

@@ -1083,7 +1083,8 @@ def reasons(rows, mistakes, listed, unclear=(), notes=(), match=None):
     if match and match["match"] != "same":
         found.insert(0, ("The work and the lab manual are about different tasks" if match["match"] == "different" else "Only a part of the work belongs to the lab manual")
                      + f". Manual: {match['manual_task'].rstrip('.')}. Work: {match['work_task'].rstrip('.')}. Check which task this student was given and whether the "
-                     "right manual was uploaded." + (" The questions were not tested against this manual." if match["match"] == "different" else ""))
+                     "right manual was uploaded." + (" The questions were not tested against this manual. The marks are for the "
+                                              "student's own task. There were no requirements to compare with, so they may be too high." if match["match"] == "different" else ""))
     for why, text in ((UNSURE, "may be reading errors of the handwriting"), (MISREAD, "are probably reading errors of the handwriting"), (NOT_FOUND, "quote a line that was not found"),
                       (WORDING, "had wording that a student must not see"), (REFUTED, "were not confirmed by a second check"),
                       (UNPROVEN, "have a correction that did not pass the test")):

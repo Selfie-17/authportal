@@ -363,6 +363,7 @@ class Report(unittest.TestCase):
         found = F.reasons([], [], True, match=self.match)
         self.assertIn("different tasks", found[0])
         self.assertIn("a registration form", found[0])
+        self.assertIn("may be too high", found[0])
         self.assertIn("Ask your faculty", F.student_view([], [], "Try it.", (), self.match)["overall_summary"])
         self.assertEqual(F.reasons([], [], True, match=dict(self.match, match="same")), [])
 
@@ -444,7 +445,10 @@ class OtherTask(unittest.TestCase):
             planted.build(base, ["RECORD"], KIT / "prompts")
             with FakeOllama(script=dict(manual_match=lambda value, user: long)) as fake:
                 state = Batch("W01", KIT / "prompts", base, fake.client, lambda *a, **k: None, today="2026-12-29").one("RECORD")
+                marks = [c for c in fake.chats() if "<question_checks>" in json.dumps(c)][-1]
             self.assertIsNone(state.get("reason"))
+            self.assertIn("The student's task was: canteen menu page", json.dumps(marks))
+            self.assertNotIn("registration form registration form", json.dumps(marks))  # the marks are not measured with the wrong manual
             folder = base / "work/v2.2/W01/RECORD"
             result = json.loads((folder / "evaluation.json").read_text())
             self.assertEqual(result["student_view"]["mistakes"], [])  # nothing is tested against the wrong manual
