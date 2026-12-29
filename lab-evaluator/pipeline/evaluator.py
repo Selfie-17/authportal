@@ -4,7 +4,7 @@ import re
 
 import jsonschema
 
-from .checks import blocking_reasons, citation_errors, drop_references, evidence_of_inconsistencies, finish, reference_help, student_errors, wrong_cells
+from .checks import blocking_reasons, citation_errors, drop_references, evidence_of_inconsistencies, finish, reference_help, sections_of_pages, student_errors, wrong_cells
 from .code_reader import compact, manual_text
 from .feedback import for_evaluator, reasons as question_reasons, student_view
 from .llm import Review, ask, gpu_guard
@@ -131,6 +131,7 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
         if checked and isinstance(answer, dict):
             add_checks(answer, *checked[:3], match=checked[6] if len(checked) > 6 else None)
             if len(checked) > 6:
+                sections_of_pages(answer, transcription)
                 evidence_of_inconsistencies(answer)
         found = kit_check(answer, schema, record["experiment_ids"])
         if any(e.startswith("schema:") for e in found):

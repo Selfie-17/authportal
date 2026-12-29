@@ -10,7 +10,7 @@ from pipeline import python_check as C
 from pipeline import second_reading as R
 from pipeline import web_check
 from pipeline.batch_eval import Batch
-from pipeline.checks import evidence_of_inconsistencies
+from pipeline.checks import evidence_of_inconsistencies, sections_of_pages
 from pipeline.ingest import V22, kit_folder, load_json, read
 from pipeline.programs import laid_out, programs, segments
 from pipeline.proofs import find, verdict
@@ -435,6 +435,16 @@ class References(unittest.TestCase):
         self.assertEqual(view["concepts_needing_practice"][0]["evidence_refs"], ["E1", "E2", "E9"])  # E9 does not exist and still fails
         self.assertEqual(view["experiments"][0]["evidence_refs"], ["I1"])  # the reasons for marks are never changed here
         evidence_of_inconsistencies(None)
+
+
+    def test_the_section_follows_from_the_page(self):
+        reading = dict(sections=[dict(section_id="R1", pages=[1]), dict(section_id="R2", pages=[2])])
+        places = [dict(source="report", page=p, report_section_id=s) for p, s in ((1, "R5"), (2, "R2"), (9, "R1"))]
+        cell = dict(source="notebook_cell", cell_index=1)
+        sections_of_pages(dict(faculty_view=dict(evidence=[dict(location=x) for x in (*places, cell)])), reading)
+        self.assertEqual([p["report_section_id"] for p in places], ["R1", "R2", "R1"])  # page 9 does not exist and still fails
+        self.assertEqual(cell, dict(source="notebook_cell", cell_index=1))
+        sections_of_pages([1], reading)
 
 
 class OtherTask(unittest.TestCase):

@@ -172,6 +172,27 @@ def evidence_of_inconsistencies(answer):
         pass  # a malformed answer is left to the schema
 
 
+def sections_of_pages(answer, transcription):
+    """Each location in the record names a page and a section. Faculty looks at the page, so the section follows from it.
+
+    The model often writes the question number as the section (question 5 on page 3: R5). Three such answers left a student without a report.
+    """
+    first = {}
+    for s in transcription["sections"]:
+        for page in s["pages"]:
+            first.setdefault(page, []).append(s["section_id"])
+
+    def visit(value):
+        if isinstance(value, dict):
+            named, here = value.get("report_section_id"), first.get(value["page"]) if type(value.get("page")) is int else None
+            if value.get("source") == "report" and named is not None and here and named not in here:
+                value["report_section_id"] = here[0]
+        for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+            visit(item)
+    if isinstance(answer, dict):
+        visit(answer.get("faculty_view"))
+
+
 def citation_errors(answer, submission, transcription):
     """Reject files, cells, lines and pages that do not exist, and claims nothing can support."""
     faculty, found = answer["faculty_view"], []
