@@ -221,9 +221,14 @@ class PortalJobV22(PortalJobV21):
     version = "Evaluator V2.2"
 
     def test_the_second_reading_is_timed(self):
-        self.run_job()
-        for student in self.times["students"]:
-            self.assertIn(("second_reading", 1, "ok", 1), [(e["step"], e.get("page"), e.get("result"), e.get("attempt")) for e in student["events"]])
+        # The normal fake cannot read a page, so both tries are used. The other one reads it at once.
+        for script, result, attempt in ((None, "unread", 2), (dict(reading=lambda value, user: "A page with the word Zebra on it."), "ok", 1)):
+            if script:
+                self.fake_script = script
+            self.run_job()
+            self.assertTrue(self.times["students"])
+            for student in self.times["students"]:
+                self.assertIn(("second_reading", 1, result, attempt), [(e["step"], e.get("page"), e.get("result"), e.get("attempt")) for e in student["events"]])
 
     def test_the_second_reading_reaches_the_portal_next_to_the_first(self):
         row = self.run_job()["DEMO001"]
