@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/program_test_schema/v2.2",
+  "title": "Stage 2c program test output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "goal",
+    "lines",
+    "tries",
+    "mistakes"
+  ],
+  "properties": {
+    "goal": {
+      "type": "string",
+      "maxLength": 250
+    },
+    "lines": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "tries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "input",
+          "steps",
+          "student",
+          "wanted"
+        ],
+        "properties": {
+          "input": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "steps": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "student": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "wanted": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    "mistakes": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "wrote",
+          "correct",
+          "why",
+          "ocr_doubt"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "code",
+              "output"
+            ]
+          },
+          "wrote": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "correct": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "why": {
+            "type": "string",
+            "maxLength": 260,
+            "minLength": 1
+          },
+          "ocr_doubt": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

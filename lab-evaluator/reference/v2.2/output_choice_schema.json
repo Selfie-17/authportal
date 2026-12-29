@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/output_choice_schema/v2.2",
+  "title": "Stage 2e output choice output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "wanted",
+    "a_right",
+    "b_right"
+  ],
+  "properties": {
+    "wanted": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "a_right": {
+      "type": "boolean"
+    },
+    "b_right": {
+      "type": "boolean"
+    }
+  }
+}

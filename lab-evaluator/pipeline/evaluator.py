@@ -4,7 +4,7 @@ import re
 
 import jsonschema
 
-from .checks import blocking_reasons, citation_errors, drop_references, finish, reference_help, student_errors, wrong_cells
+from .checks import blocking_reasons, citation_errors, drop_references, evidence_of_inconsistencies, finish, reference_help, student_errors, wrong_cells
 from .code_reader import compact, manual_text
 from .feedback import for_evaluator, reasons as question_reasons, student_view
 from .llm import Review, ask, gpu_guard
@@ -64,6 +64,10 @@ HANDWRITING = {
            "and \"certain\": false means a possible reading error or a mistake that is not proven. Different sample values in the two copies are normal.\n")}
 
 
+OTHER_TASK = ("The student's work is for another task than this manual, and faculty will check why. Do not lower the marks because parts of the manual are "
+              "missing. Give the marks for the quality of the work for the task that the student really did, and say so in the reasons.\n\n")
+
+
 def model_schema(schema):
     """Without the parts that Python writes in V2.1."""
     faculty = schema["properties"]["faculty_view"]
@@ -87,18 +91,19 @@ def message(pages, record, submission, code_analysis, transcription, schema, lab
             f"<code_analysis>\n{compact(code_analysis)}\n</code_analysis>\n\n"
             f'<submission type="{submission.type}" units="{len(submission.units)}">\n{code}\n</submission>\n\n'
             f"<report_transcription>\n{compact(transcription)}\n</report_transcription>\n\n"
+            + (OTHER_TASK if checked and len(checked) > 6 and (checked[6] or {}).get("match") == "different" else "")
             + ("" if checked is None else f"<question_checks>\n{compact(for_evaluator(*checked[:2]))}\n</question_checks>\n\n") +
             # The real id stays out of the prompt. Python writes it into the result.
             f"<student>\n{compact(dict(id='STUDENT', lab=lab))}\n</student>\n\n"
             f"<output_schema>\n{compact(schema)}\n</output_schema>\n")
 
 
-def add_checks(answer, rows, mistakes, task):
+def add_checks(answer, rows, mistakes, task, match=None):
     """Python writes the student view and the list of mistakes. A malformed answer is left to the schema."""
     try:
         answer["faculty_view"].update(mistakes=mistakes, question_checks=[
             {k: r[k] for k in ("question", "title", "record_pages", "record_test_cases", "status")} for r in rows])
-        answer["student_view"] = student_view(rows, mistakes, task, answer["faculty_view"]["experiments"])
+        answer["student_view"] = student_view(rows, mistakes, task, answer["faculty_view"]["experiments"], match)
     except (KeyError, TypeError, AttributeError):
         pass
 
@@ -108,6 +113,7 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
     """Return (evaluation, reasons that block approval, notes for faculty).
 
     checked is None for V2. For V2.1 it is (question rows, mistakes, viva task, manual has a question list, unclear questions).
+    V2.2 adds notes for faculty and whether the work belongs to the manual.
     """
     low = [s["section_id"] for s in transcription["sections"] if s["legibility"] == "low"]
     facts = dict(student_id=record["student_id"], lab=lab, inputs=dict(
@@ -119,7 +125,9 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
     def check(answer):
         finish(answer, facts)
         if checked and isinstance(answer, dict):
-            add_checks(answer, *checked[:3])
+            add_checks(answer, *checked[:3], match=checked[6] if len(checked) > 6 else None)
+            if len(checked) > 6:
+                evidence_of_inconsistencies(answer)
         found = kit_check(answer, schema, record["experiment_ids"])
         if any(e.startswith("schema:") for e in found):
             return [e[:300] for e in found]

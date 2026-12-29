@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/manual_match_schema/v2.2",
+  "title": "Stage 2g manual match output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manual_task",
+    "work_task",
+    "match"
+  ],
+  "properties": {
+    "manual_task": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1
+    },
+    "work_task": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1
+    },
+    "match": {
+      "enum": [
+        "same",
+        "partly",
+        "different"
+      ]
+    }
+  }
+}

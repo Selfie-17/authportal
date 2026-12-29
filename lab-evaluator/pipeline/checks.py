@@ -154,6 +154,24 @@ def drop_references(answer):
     return sorted(removed)
 
 
+def evidence_of_inconsistencies(answer):
+    """In the lists of concepts, an inconsistency id (I1) becomes the evidence ids of the same page, cell or file. Marks never change."""
+    try:
+        faculty = answer["faculty_view"]
+
+        def place(p):
+            return tuple(p.get(k) for k in ("source", "page", "report_section_id", "cell_index", "file"))
+        at = {}
+        for e in faculty["evidence"]:
+            at.setdefault(place(e["location"]), []).append(e["id"])
+        meant = {i["id"]: [e for p in i["locations"] for e in at.get(place(p), [])] for i in faculty["inconsistencies"]}
+        for name in ("concepts_understood", "concepts_needing_practice"):
+            for concept in faculty[name]:
+                concept["evidence_refs"] = list(dict.fromkeys(e for r in concept["evidence_refs"] for e in meant.get(r, [r])))
+    except (KeyError, TypeError, AttributeError):
+        pass  # a malformed answer is left to the schema
+
+
 def citation_errors(answer, submission, transcription):
     """Reject files, cells, lines and pages that do not exist, and claims nothing can support."""
     faculty, found = answer["faculty_view"], []

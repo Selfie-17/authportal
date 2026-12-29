@@ -426,7 +426,7 @@ class Kits(unittest.TestCase):
 
     def test_both_versions_can_be_chosen(self):
         self.assertEqual((DEFAULTS["kit"], KIT.name), ("v2", "v2"))
-        self.assertIn(options()["kit"], ("v2", "v2.1"))  # settings.json decides
+        self.assertIn(options()["kit"], ("v2", "v2.1", "v2.2"))  # settings.json decides
         self.assertEqual(kit_folder("v2.1").name, "v2.1")
         for wrong in ("v3", "../v2", ""):
             with self.assertRaises(ValueError):

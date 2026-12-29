@@ -119,6 +119,11 @@ public class EvaluationExportService {
             if (result.evaluation() != null) {
                 text(zip, folder + "/evaluation.json", mapper.writerWithDefaultPrettyPrinter().writeValueAsString(result.evaluation()));
                 files.add("evaluation.json");
+            } else {
+                // No student may look forgotten: say in the folder itself why there is no report.
+                text(zip, folder + "/why_no_report.txt", "This student has no evaluation report.\nStatus: " + result.status() + "\nReason: "
+                        + (result.message() == null || result.message().isBlank() ? "not recorded" : result.message()) + "\n");
+                files.add("why_no_report.txt");
             }
             var saved = db.queryForList("SELECT transcript,report_html,student_html FROM lab_evaluation_artifacts WHERE job_id=? AND work_id=? AND student_id=?",
                     item.jobId(), result.workId(), result.studentId()).stream().findFirst().orElse(Map.of());
@@ -132,9 +137,14 @@ public class EvaluationExportService {
             }
             if (saved.get("transcript") != null) {
                 String transcript = (String) saved.get("transcript");
-                text(zip, folder + "/ocr.txt", ocrText(mapper.readTree(transcript)));
+                var pages = mapper.readTree(transcript);
+                text(zip, folder + "/ocr.txt", ocrText(pages, "text"));
                 text(zip, folder + "/ocr.json", transcript);
                 files.addAll(List.of("ocr.txt", "ocr.json"));
+                if (pages.path("sections").path(0).has("first_reading")) {
+                    text(zip, folder + "/ocr_first_reading.txt", ocrText(pages, "first_reading"));
+                    files.add("ocr_first_reading.txt");
+                }
             } else missing.add("ocr.txt");
             // Exactly the hand-in that was evaluated, also if the student handed in again later.
             var originals = new ArrayList<Map<String, Object>>();
@@ -267,13 +277,14 @@ public class EvaluationExportService {
         return designated.isEmpty() ? pdfs : designated;
     }
 
-    static String ocrText(JsonNode transcript) {
+    /** field: "text" is what the evaluation used. From V2.2 on, "first_reading" is the other OCR result, for comparing. */
+    static String ocrText(JsonNode transcript, String field) {
         var text = new StringBuilder("Automatic transcription. Check the original record.\n");
         for (JsonNode section : transcript.path("sections")) {
             var pages = new StringJoiner(", ");
             section.path("pages").forEach(page -> pages.add(page.asText()));
             text.append("\n=== Page ").append(pages).append(" (legibility: ").append(section.path("legibility").asText("unknown")).append(") ===\n")
-                    .append(section.path("text").asText()).append('\n');
+                    .append(section.path(field).asText()).append('\n');
         }
         return text.toString();
     }

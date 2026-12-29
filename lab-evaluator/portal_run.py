@@ -90,10 +90,25 @@ def one_record(row, source):
         [f"More than one PDF was uploaded. Only the handwritten record was read. Check the typed PDF by hand: {names}."]
 
 
+PACKED = {".zip", ".rar", ".7z", ".tar", ".gz", ".jar"}  # the program itself can be inside
+
+
+def readable(file):
+    return Path(file["filename"]).suffix.lower() in CODE | {".pdf"}
+
+
+def without_extras(row):
+    """A README or a picture next to the work must not stop the evaluation. It is left out, and faculty sees its name."""
+    other = [f for f in row["files"] if not readable(f)]
+    if not other or any(Path(f["filename"]).suffix.lower() in PACKED for f in other) or not any(f["filename"].lower().endswith(".pdf") for f in row["files"]):
+        return row, []
+    names = ", ".join(sorted(f["filename"] for f in other))
+    return dict(row, files=[f for f in row["files"] if readable(f)]), [f"V2 cannot read this type of file, so it was left out. Check it by hand: {names}."]
+
+
 def problem(row):
     """Why V2 cannot take this hand-in, or None. Nothing is left out without saying so."""
-    other = sorted({Path(f["filename"]).suffix.lower() or "a name without an ending" for f in row["files"]
-                    if Path(f["filename"]).suffix.lower() not in CODE | {".pdf"}})
+    other = sorted({Path(f["filename"]).suffix.lower() or "a name without an ending" for f in row["files"] if not readable(f)})
     if other:
         return f"V2 cannot read this file type: {', '.join(other)}."
     if row["status"] != "ready":
@@ -138,7 +153,9 @@ class Week:
         ready = []
         for student, row in zip(self.students, manifest["students"]):
             if row["status"] != "not_submitted":
+                row, extras = without_extras(row)
                 row, student.reasons = one_record(row, folder)
+                student.reasons = extras + student.reasons
             why = problem(row) if row["status"] != "not_submitted" else None
             if row["status"] == "not_submitted":
                 student.finish("SKIPPED", "No submission.")
@@ -182,9 +199,10 @@ class Week:
             # In a job with several weeks our own model is still loaded from the week before. That is not a busy GPU.
             self.batch.started = client.placed is not None
         self.batch.known[student.sid] = student.reasons
+        self.batch.on_page = lambda page: log.info("stage=second_reading page=%d", page)
         state = self.batch.one(student.sid)
         out = self.out / student.sid
-        text = out / "transcription.json"
+        text = next((p for p in (out / "reading.json", out / "transcription.json") if p.is_file()), out / "transcription.json")
         extra = dict(transcript=load_json(read(text))) if text.is_file() else {}
         if state.get("reason"):
             student.finish("NEEDS_REVIEW", state["reason"], **extra)

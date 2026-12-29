@@ -255,3 +255,24 @@ Python checks that every manual question appears once and that every quoted line
 | Correct programs (24 Python, 2 Java) | 0 | 0 | 0 | 0 | 0 |
 
 Known limits: Java is weaker than Python, because most facts of `pipeline/facts.py` are for Python. In the Java week `balance = amount;` was missed in the upload, although an earlier version found it. Faculty sometimes gets a wrong claim about a correct line, with the reason. A student with 10 to 12 questions takes about 6 to 12 minutes.
+
+## V2.2: better reading and program checks (started 2026-12-29)
+
+**Order from the user:** improve the OCR and the accuracy of the program checks, using two audits of finished V2.1 evaluations (one Python week, one Web Technologies week), add what else is found, push to `main` and make it live. The two evaluation ZIPs were analysed outside the repository. No name, ID, mark or student text of them is in the repository.
+
+**What the audits found, and what V2.2 does** (details in README.md):
+
+| Finding | V2.2 |
+|---|---|
+| Reading errors were reported as mistakes | Two readings of each page, a third for proof, and doubtful signs go to faculty only |
+| Mistakes in the notebook were missed | Python proves the common kinds, and works out what simple programs display |
+| Cells or pages were matched to the wrong question | Headings and question texts are matched by Python |
+| Too many "Check with faculty" | Only when something really needs a person |
+| The manual and the work were about different tasks | Checked twice, said first in both reports, and not tested against the wrong manual |
+| A student had no report because of a README file | The file is left out and named. `why_no_report.txt` in the ZIP gives the reason for each student without a report |
+| Evidence that does not exist | Ids of inconsistencies become the evidence at the same place |
+
+The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the evaluation ZIP.
+
+**Known limits:** a real mistake that is only one doubtful sign in the handwriting goes to faculty, not to the student. A handwritten program with a missing line cannot be followed, and faculty gets a note. Programs with files, classes or libraries go back to the tests of V2.1. Java, SQL and HTML have no such proofs. The mistakes that V2.2 shows are still a draft until faculty checks them.
+

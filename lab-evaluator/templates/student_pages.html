@@ -52,7 +52,7 @@
     {% endif %}
   </article>
   {% else %}
-  <p class="box done"><strong>We found no mistakes that you must correct.</strong></p>
+  <p class="box done"><strong>{% if checks %}We are not sure about some parts of your work, so your faculty must look at it.{% else %}We found no mistakes that you must correct.{% endif %}</strong></p>
   {% endfor %}
   {% if page.last and checks %}<p class="soft">Your faculty will look at {{ checks | join(", ") }} with you.</p>{% endif %}
   {% endif %}

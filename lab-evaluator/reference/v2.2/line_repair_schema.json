@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/line_repair_schema/v2.2",
+  "title": "Stage 2f line repair output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "correct",
+    "why"
+  ],
+  "properties": {
+    "correct": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1
+    },
+    "why": {
+      "type": "string",
+      "maxLength": 260,
+      "minLength": 1
+    }
+  }
+}

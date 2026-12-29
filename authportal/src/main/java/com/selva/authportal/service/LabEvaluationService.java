@@ -166,7 +166,7 @@ public class LabEvaluationService {
         return enqueue(actor,req,Origin.NEW);
     }
 
-    /** What people read: V1, V2 or V2.1. */
+    /** What people read: V1, V2, V2.1 or V2.2. */
     static String evaluatorName(Object evaluator,Object version) {
         return version==null ? (String) evaluator : "V"+version;
     }
@@ -521,7 +521,7 @@ public class LabEvaluationService {
                 .stream().filter(r -> r.get("page")!=null).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("This report page was not found."));
         String page=(String) row.get("page"),name=evaluatorName(row.get("evaluator"),row.get("evaluator_version"));
-        return "ocr".equals(view) ? Map.of("evaluator",name,"text",EvaluationExportService.ocrText(decode(page,com.fasterxml.jackson.databind.JsonNode.class)))
+        return "ocr".equals(view) ? Map.of("evaluator",name,"text",EvaluationExportService.ocrText(decode(page,com.fasterxml.jackson.databind.JsonNode.class),"text"))
                 : Map.of("evaluator",name,"html",page);
     }
 

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/question_goal_schema/v2.2",
+  "title": "Stage 2a question goal output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "goal",
+    "hard_cases"
+  ],
+  "properties": {
+    "goal": {
+      "type": "string",
+      "maxLength": 400,
+      "minLength": 1
+    },
+    "hard_cases": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      }
+    }
+  }
+}

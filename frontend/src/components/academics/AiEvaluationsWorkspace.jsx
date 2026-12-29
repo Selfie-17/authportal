@@ -837,7 +837,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
   const handleConfirmSend = async () => {
     if (submitting || !selectedWorkId || selectedCount === 0 || !chosenProfile) return;
     if (v2 && !weekMeta?.manualAvailable) {
-      setError('Evaluator V2.1 needs the lab manual PDF of this week. Attach it or choose V1.');
+      setError('Evaluator V2.2 needs the lab manual PDF of this week. Attach it or choose V1.');
       return;
     }
     if (weekMeta && !weekMeta.manualAvailable && !manualText.trim()) {

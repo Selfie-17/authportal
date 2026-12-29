@@ -9,17 +9,18 @@ from .checks import kit_check
 from .compare import compare
 from .code_reader import manual_pages, read_code
 from .evaluator import checked_transcription, evaluate, lab_name, unread_reason
-from .feedback import check_questions, split, viva_task
-from .ingest import BASE, V21, digest, directory, identifier, load_json, options, read, replace
+from .feedback import check_questions, manual_match, split, table_lines, viva_task
+from .ingest import BASE, V21, V22, digest, directory, identifier, load_json, options, read, replace
 from .llm import CONTEXTS, OPTIONS, Ollama, Review, gpu_guard
 from .ocr import Halt, fingerprint
+from .second_reading import Evidence, combined, far_apart, read_halves, read_record
 from .reports import environment, faculty_report, paged_student_report, student_report
 from .questions import questions
 from .submission import load
 
 # Raise this when a change to the pipeline must redo finished evaluations.
 VERSION = 3
-CHECKS = 1  # the same for the question checks of V2.1 only
+CHECKS = 2  # the same for the question checks of V2.1 and V2.2 only
 OUTPUTS = ("code_analysis.json", "question_checks.json", "evaluation.json", "faculty.html", "student.html")
 
 
@@ -51,6 +52,12 @@ class Batch:
         if self.detailed:
             self.schemas.update({f"{n}_schema": load_json(read(self.kit / f"{n}_schema.json")) for n in V21})
             self.goals = {}  # the goal of each question, the same for all students
+        # V2.2 reads every page a second time and lets Python work out what a program displays.
+        self.proving = os.path.lexists(self.kit / "output_test_schema.json")
+        self.stages = V21 + V22 * self.proving
+        if self.proving:
+            self.schemas.update({f"{n}_schema": load_json(read(self.kit / f"{n}_schema.json")) for n in V22})
+        self.on_page = lambda page: None  # the portal shows this
         self.kit_check = kit_check(self.kit / "validate_output.py")
         self.manual = read(self.input / "manual.pdf")
         self.pages = manual_pages(self.manual)
@@ -113,24 +120,34 @@ class Batch:
             if ocr is None or transcription is None:
                 reuse("evaluation.json", None)
                 raise Review("The record has no finished OCR result. Run OCR first.")
+            evidence, apart = None, []
+            if self.proving:
+                ocr, transcription, evidence, apart = self.read_again(sid, record, out, ocr)
             blank = checked_transcription(ocr, transcription, record, self.schemas["report_transcription_schema"])
+            reading_sha = digest(dump(transcription)) if self.proving else digest(read(out / "transcription.json"))
             checked, checked_sha = None, None
             if self.detailed:
                 asked = questions(self.pages, record["experiment_ids"])
-                key = fingerprint(["questions", CHECKS, common, code_files, digest(read(out / "transcription.json"))])
+                key = fingerprint(["questions", CHECKS, common, code_files, reading_sha])
                 found = reuse("question_checks.json", key)
                 if found is None:
                     folder = self.prompts / record["lab_profile"]
-                    prompts = {n: read(folder / f"{n}.md").decode() for n in V21}
+                    prompts = {n: read(folder / f"{n}.md").decode() for n in self.stages}
+                    match = manual_match(self.client, prompts["manual_match"], self.schemas["manual_match_schema"], self.pages, submission,
+                                         transcription, log("manual_match"), self.guard) if self.proving else None
                     found = check_questions(self.client, prompts, self.schemas, self.pages, asked, record, submission, transcription,
-                                            log, self.guard, self.goals.setdefault((record["lab_profile"], *record["experiment_ids"]), {}))
+                                            log, self.guard, self.goals.setdefault((record["lab_profile"], *record["experiment_ids"]), {}),
+                                            **(dict(evidence=evidence, match=match) if self.proving else {}))
                     rows, mistakes = split(found, asked, submission, transcription)
                     found["viva_task"] = viva_task(self.client, prompts["viva_task"], self.schemas["viva_task_schema"],
                                                    rows, mistakes, log("viva_task"), self.guard)
                     store("question_checks.json", found, key)
                 checked = (*split(found, asked, submission, transcription), found["viva_task"], bool(asked[0]["text"]), found["unclear"])
+                if self.proving:
+                    notes = [f"The two readings of page(s) {', '.join(map(str, apart))} differ a lot. Compare these pages with the text."] if apart else []
+                    checked += (notes + found.get("notes", []), found["match"])
                 checked_sha = state["question_checks.json"]["sha256"]
-            key = fingerprint(["evaluation", common, *([checked_sha] if self.detailed else []), state["code_analysis.json"]["sha256"], digest(read(out / "transcription.json")),
+            key = fingerprint(["evaluation", common, *([checked_sha] if self.detailed else []), state["code_analysis.json"]["sha256"], reading_sha,
                                blank, unread_reason(ocr), self.known.get(sid, []), record["code_uploaded"], record["requested_profile"]])
             profile_text = read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode()
             # A substitute profile's course name and code would be wrong on the report.
@@ -144,7 +161,7 @@ class Batch:
                 reasons = self.known.get(sid, []) + unread_reason(ocr) + reasons
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]
-            meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"])
+            meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"], version=self.kit.name.replace("v", "V", 1))
             store("faculty.html", faculty_report(evaluation, meta, saved["reasons"], saved["notes"], self.env,
                                                  compare(submission, transcription, same_values=not self.detailed)).encode(), key)
             write = paged_student_report if self.detailed else student_report
@@ -160,6 +177,21 @@ class Batch:
             state["status"], state["reason"] = "needs_review", f"This submission could not be processed ({type(exc).__name__})."
         replace(state_path, dump(state))
         return state
+
+    def read_again(self, sid, record, out, ocr):
+        """(OCR result and transcription with the second reading, evidence, pages where the readings differ a lot). reading.json is what the portal gets."""
+        pdf, = [f for f in record["files"] if f["path"].lower().endswith(".pdf")]
+        data = read(self.input / sid / pdf["path"])
+        if digest(data) != pdf["sha256"] or ocr["pdf_sha256"] != pdf["sha256"]:
+            raise Review("The OCR result belongs to a different report. Run OCR again.")
+        first = {p["page"]: table_lines(p["text"]) if p["status"] == "ok" else "" for p in ocr["pages"]}
+        second = read_record(data, out, self.client, self.guard, first, progress=self.on_page)
+        best, transcription = combined(ocr, second)
+        # The first reading stays next to the text that is used, so faculty can compare them.
+        shown = dict(transcription, sections=[dict(s, first_reading=first[s["pages"][0]]) for s in transcription["sections"]])
+        replace(out / "reading.json", dump(shown))
+        evidence = Evidence(first, lambda page: read_halves(data, page, self.client, self.guard))
+        return best, transcription, evidence, far_apart(ocr, second)
 
     def others(self, sid):
         """Ids that would identify another student. Very short names would match normal words."""

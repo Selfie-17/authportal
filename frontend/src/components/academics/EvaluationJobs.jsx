@@ -13,8 +13,8 @@ const profiles = [
   ['26DA1181', 'ads_python_lab', 'Advanced Data Structures (Python)'],
 ];
 
-/** What people read. V2.1 is the present version behind the choice V2 ("kit" in lab-evaluator/settings.json). */
-export const EVALUATORS = { V1: 'V1', V2: 'V2.1' };
+/** What people read. V2.2 is the present version behind the choice V2 ("kit" in lab-evaluator/settings.json). */
+export const EVALUATORS = { V1: 'V1', V2: 'V2.2' };
 
 /** Which evaluator runs. Always starts at V1. Without a V2 profile for the subject, V2 cannot be chosen. */
 export function EvaluatorSelect({ value, onChange, v2, disabled }) {
@@ -93,7 +93,7 @@ export function EvaluationForm({ rows, request, onQueued }) {
         <button type="submit" className="btn-admin-add-user" disabled={busy || !request || !rows.length}>
           {busy ? 'Queuing…' : `Start evaluation (${rows.length})`}
         </button>
-        <span className="academic-muted">{evaluator === 'V2' ? 'V2.1 uses the profile set for each subject and the manual PDF. No email is sent.'
+        <span className="academic-muted">{evaluator === 'V2' ? 'V2.2 uses the profile set for each subject and the manual PDF. No email is sent.'
           : 'Only your admin account receives a completion email.'} Students receive nothing.</span>
       </div>
     </form>

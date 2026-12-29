@@ -25,7 +25,7 @@ def main():
     parser.add_argument("ids", nargs="*")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--full-page", action="store_true", help="OCR the full page without cropping")
-    parser.add_argument("--kit", help="v2 or v2.1 (default: kit in settings.json)")
+    parser.add_argument("--kit", help="v2, v2.1 or v2.2 (default: kit in settings.json)")
     parser.add_argument("--prompts-dir", type=Path, help="another prompts folder, instead of --kit")
     args = parser.parse_args()
     try:

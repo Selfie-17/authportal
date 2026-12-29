@@ -17,6 +17,8 @@ LIMIT = 128 * 1024 * 1024
 FORMAT = 2
 # V2.1 has one prompt and one schema for each of these. V2 has none of them.
 V21 = ("question_goal", "record_finder", "upload_finder", "program_test", "second_look", "viva_task")
+# V2.2 has these as well. It also reads every record page a second time (second_reading.py).
+V22 = ("output_test", "output_choice", "line_repair", "manual_match")
 DEFAULTS = {"model": "qwen3.5:9b", "kit": "v2", "basic_python_profile": None,
             "basic_python_profile_is_temporary": False}
 
@@ -83,7 +85,7 @@ def options(path=None):
 
 
 def kit_folder(name):
-    """reference/v2 or reference/v2.1. A wrong name never falls back to another version."""
+    """reference/v2, reference/v2.1 or reference/v2.2. A wrong name never falls back to another version."""
     folder = BASE / "reference" / identifier(name)
     if not (folder / "output_schema.json").is_file():
         raise ValueError(f"unknown kit {name}")
@@ -118,7 +120,7 @@ def settings(folder, prompts, chosen_options=None):
     assets += [prompts.parent / name for name in
                ("code_reader_schema.json", "report_transcription_schema.json", "output_schema.json",
                 "validate_output.py")]
-    assets += [p for n in V21 for p in (chosen / f"{n}.md", prompts.parent / f"{n}_schema.json") if os.path.lexists(p)]
+    assets += [p for n in V21 + V22 for p in (chosen / f"{n}.md", prompts.parent / f"{n}_schema.json") if os.path.lexists(p)]
     manual = read(folder / "manual.pdf")
     return {"week": folder.name, "lab_profile": profile, "requested_profile": requested, "temporary_profile": bool(temporary), "experiment_ids": ids,
             "version": identifier(prompts.parent.name),

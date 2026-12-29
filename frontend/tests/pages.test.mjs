@@ -572,7 +572,7 @@ test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports'
   assert.equal(await page.run(`${again}.value`), 'V1');
   await page.set(again, 'V2');
   await page.click('Re-run all students');
-  await page.until(shows('Re-run with V2.1 queued for 2 students.'));
+  await page.until(shows('Re-run with V2.2 queued for 2 students.'));
   assert.deepEqual(sent('/force-rerun'), { evaluator: 'V2' });
 });
 

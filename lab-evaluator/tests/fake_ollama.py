@@ -110,6 +110,15 @@ def finder(user):
 def small_answer(stage, user):
     if stage.endswith("_finder"):
         return finder(user)
+    if stage == "output_test":  # every result is right
+        count = len(re.findall(r"^\d+\. input: ", user, re.M))
+        return dict(rows=[dict(id=i, wanted="", right=True) for i in range(1, count + 1)], mistakes=[])
+    if stage == "line_repair":
+        return dict(correct=re.search(r"<line>\n(.*?)\n</line>", user, re.S)[1], why="The line is not complete.")
+    if stage == "output_choice":
+        return dict(wanted="1", a_right=True, b_right=True)
+    if stage == "manual_match":
+        return dict(manual_task="a small program", work_task="a small program", match="same")
     one = dict(input="1", steps="x = 1", student="1", wanted="1")
     return dict(question_goal=dict(goal=("Display the right value: area = a * b. " + user.partition("<question>\n")[2].partition("\n</question>")[0])[:400], hard_cases=[]),
                 program_test=dict(goal="Display it.", lines=[], tries=[one], mistakes=[]),
@@ -118,8 +127,15 @@ def small_answer(stage, user):
 
 
 def stage_of(body, user):
-    """V2.1 has a schema of its own for each kind of request."""
+    """V2.1 and V2.2 have a schema of their own for each kind of request. A page is read without one."""
+    if "format" not in body:
+        return "reading"
     keys = set(body["format"]["properties"])
+    for stage, key in (("output_test", "rows"), ("output_choice", "a_right"), ("manual_match", "match")):
+        if key in keys:
+            return stage
+    if keys == {"correct", "why"}:
+        return "line_repair"
     for stage, key in (("viva_task", "viva_task"), ("second_look", "label_wrong"), ("program_test", "mistakes"), ("question_goal", "hard_cases")):
         if key in keys:
             return stage
@@ -183,11 +199,13 @@ class FakeOllama:
         return [r for r in self.requests if r["messages"] and r["options"]["num_predict"] > 1]
 
     def answer(self, body):
-        user = body["messages"][1]["content"]
+        user = body["messages"][-1 if len(body["messages"]) == 1 else 1]["content"]
         stage = stage_of(body, user)
-        value = evaluation(user) if stage == "evaluator" else code_analysis(user) if stage == "code" else small_answer(stage, user)
+        value = "A page of text." if stage == "reading" else evaluation(user) if stage == "evaluator" else code_analysis(user) if stage == "code" else small_answer(stage, user)
         reply = dict(done=True, done_reason="stop", eval_count=900,
                      prompt_eval_count=int(self.ratio * sum(estimate(m["content"]) for m in body["messages"])))
+        if stage == "reading" and not self.script.get(stage):
+            reply["done_reason"] = "length"  # this fake cannot see. Then the first reading stays
         if self.script.get(stage):
             step = self.script[stage]  # a list is used once each; a function(answer, request text) every time
             changed = step(value, user) if callable(step) else step.pop(0)(value)

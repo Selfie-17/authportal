@@ -12,7 +12,9 @@ view. Whatever is held back goes to faculty with the reason.
 import ast
 from collections import Counter
 import difflib
+import functools
 import html
+from pathlib import Path
 import re
 import textwrap
 import warnings
@@ -23,6 +25,8 @@ from .checks import FACULTY_WORDS
 from .code_reader import compact, manual_text
 from .facts import changed_branches, conversion_gaps, facts, gaps, open_lines
 from .llm import NUM_PREDICT, Review, ask, gpu_guard
+from .python_check import Unfollowed, asked_functions, cell_places, check_program, file_programs, names_before, record_programs
+from .web_check import script_notes
 
 GROUP = 5  # questions in one finder request
 SHORT = 4096  # tokens for one answer about one program. Real ones need 300 to 1000, and a model that repeats itself is stopped
@@ -33,6 +37,7 @@ NOT_FOUND = "The quoted line was not found there, so the student does not see th
 REFUTED = "A second check did not confirm this mistake."
 UNPROVEN = "This line looks wrong, but the corrected program did not pass the test, so the correction may be wrong."
 WORDING = "The explanation used words that a student report must not contain."
+MISREAD = "Another reading of this page does not show this mistake, so it is probably a reading error."
 # On top of the words that V2 already keeps away from students.
 SUSPICION = re.compile(r"cheat|dishonest|integrity|malpractice|someone else|not your own|same as (?:another|other)|"
                        r"cop(?:y|ied|ying) (?:\w+ ){0,3}(?:from|answers?|outputs?|records?|work|programs?)\b", re.I)
@@ -110,6 +115,7 @@ class Sources:
         for (name, index), (_, source) in submission.sources.items():
             self.cells[name, index] = source + "\n" + "\n".join(o[1] for o in submission.outputs[name, index])
         self.uploaded = "\n".join([*submission.texts.values(), *self.cells.values()])
+        self.programs = {}  # (copy, question) -> [(program, names that earlier cells set)], filled in by V2.2
 
     def locate(self, m, q):
         """Fill in where the model's quote stands: first in the work for this question, then anywhere in this copy."""
@@ -736,8 +742,11 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
     return good + list(unproven.values()), held, bool(first_wrong and not good) or any(m.get("unproven") for m in good) or bool(holes) or disagreement(answer) is not None
 
 
-def check_questions(client, prompts, schemas, pages, asked, record, submission, transcription, log, guard=gpu_guard, goals=None):
-    """Return dict(goals, record, upload, held, unclear). record and upload have every question of the manual once, or are empty."""
+def check_questions(client, prompts, schemas, pages, asked, record, submission, transcription, log, guard=gpu_guard, goals=None, evidence=None, match=None):
+    """Return dict(goals, record, upload, held, unclear). record and upload have every question of the manual once, or are empty.
+
+    evidence (V2.2) knows the other readings of the pages. Then each mistake from the record gets "seen": True, False or None.
+    """
     sources = Sources(submission, transcription, record["lab_profile"])
     asked = [dict(q, about=f"All the work of experiment {q['experiment_id']} in this manual:\n{manual_text(pages)}") for q in asked]
     goals = goals_for(client, prompts, schemas, pages, asked, {} if goals is None else goals, log, guard)
@@ -755,10 +764,25 @@ def check_questions(client, prompts, schemas, pages, asked, record, submission, 
                                  start + "Find these questions now: " + ", ".join(q["id"] for q in group) + ".\n", schema,
                                  lambda a: finder_errors(a, group, place, sources), log(f"{place}_finder"), guard)
             result[place] += settle(answer, group, place, sources)
+    proving = "output_test" in prompts
+    if proving:
+        result["match"], result["notes"] = match, script_notes(submission)
+        place_programs(result, asked, sources)
+    if match and match["match"] == "different":  # tests against the wrong manual would only find wrong mistakes
+        for place in materials:
+            for q in result[place]:
+                q["mistakes"] = []
+        return result
     for place in materials:
         for question, q in zip(asked, result[place]):
             spelling, q["mistakes"] = q["mistakes"], []
-            if q["status"] == "Done":
+            if q["status"] == "Done" and proving and (own := sources.programs.get((place, q["question"]))):
+                q["mistakes"], held, unclear, notes = prove_programs(client, prompts, schemas, question, goals[q["question"]], place, q, sources,
+                                                                    own, log, guard)
+                result["held"] += held
+                result["unclear"] += [q["question"]] * unclear
+                result["notes"] += notes
+            elif q["status"] == "Done":
                 python = "python" in record["lab_profile"] and not [n for n in q["files"] if not n.lower().endswith(".py")]
                 q["mistakes"], held, unclear = test_program(client, prompts, schemas, question, goals[q["question"]], place, q, sources,
                                                             python, log, guard)
@@ -768,7 +792,149 @@ def check_questions(client, prompts, schemas, pages, asked, record, submission, 
             lines = {(m["page"], m["cell_index"], m["file"], squeezed(m["wrote"])) for m in q["mistakes"]}
             q["mistakes"] += [m for m in words if (m["page"], m["cell_index"], m["file"], squeezed(m["wrote"])) not in lines]
             result["held"] += held
+            for m in q["mistakes"]:
+                if evidence and place == "record" and m.get("real") is not False:
+                    m["seen"] = seen(m, q, sources, evidence)
     return result
+
+
+def seen(m, q, sources, evidence):
+    """True when the student certainly wrote it like this, False when it is probably a reading error, None when it is not clear."""
+    if m["kind"] == "spelling":
+        # One more reading of the page is not worth the time for a word. Both readings must show the wrong word.
+        return evidence.word(m, q["record_pages"])
+    if same_line(sources.uploaded, m["wrote"]):
+        return True
+    if m["wrote"].strip().lower() == m["correct"].strip().lower():
+        return False  # large and small letters look the same in handwriting
+    if look_alike(m["wrote"]) == look_alike(m["correct"]):
+        return None  # string5 and strings: no reading can tell these apart for certain
+    if m.get("rule") == "broken" or one_word_too_many(m):
+        return None  # a line that makes no sense is more often a bad reading, and a word too many may be crossed out on the paper
+    return evidence.of(m, q["record_pages"])
+
+
+def look_alike(text):
+    """The text with one sign for each group of signs that look the same in handwriting. The thin ones are often lost: string1[0]."""
+    return re.sub(r"[\s1li|]", "", text.lower()).translate(str.maketrans("502a9q6v;.×", "sozzggbu:,x"))
+
+
+def one_word_too_many(m):
+    """The correction only takes words away."""
+    wrote, correct = (re.findall(r"\w+", m[k]) for k in ("wrote", "correct"))
+    left = iter(wrote)
+    return len(correct) < len(wrote) and all(w in left for w in correct)
+
+
+def only_form(m):
+    """A "spelling mistake" that is only a short form, a capital, a hyphen or a number, or a name in the program."""
+    pairs = changed_words(m["wrote"], m["correct"])
+    text = " ".join(STRINGS.findall(squeeze_quotes(m["wrote"]))) if re.search(r"[(=]", m["wrote"]) else m["wrote"]
+    for old, new in pairs:
+        old_words, new_words = old.split(), new.split()
+        if re.sub(r"\W|_", "", old).lower() == re.sub(r"\W|_", "", new).lower() or re.search(r"\d", old + new):
+            continue
+        if len(old_words) == len(new_words) == 1 and (len(old) <= 3 and len(new) > len(old) or new.lower().startswith(old.lower()) and len(new) - len(old) > 2):
+            continue  # "num" for "number"
+        if not all(re.search(rf"\b{re.escape(w)}\b", text) for w in old_words):
+            continue  # a variable
+        return False
+    return True
+
+
+WORDS = Path("/usr/share/dict/words")
+BRITISH = (("our", "or"), ("ise", "ize"), ("isa", "iza"), ("isi", "izi"), ("yse", "yze"), ("tre", "ter"), ("ogue", "og"), ("ence", "ense"), ("ll", "l"), ("mme", "m"))
+
+
+@functools.lru_cache(maxsize=1)
+def english():
+    """The word list of this computer, without names. Empty when there is none, and then nothing is filtered."""
+    try:
+        return frozenset(w for w in WORDS.read_text(errors="replace").split() if w.islower() and w.isalpha())
+    except OSError:
+        return frozenset()
+
+
+def not_english(m):
+    """The proposed word is a name or a word of another language, or the student's word is right too. That is no spelling mistake."""
+    known = english()
+    for old, new in changed_words(m["wrote"], m["correct"]) if known else []:
+        old, new = old.lower().split(), new.lower().split()
+        if len(old) != len(new) and "".join(old) != "".join(new):
+            return True  # a word is missing or too many
+        for a, b in zip(old, new) if len(old) == len(new) else []:
+            if a != b and (b not in known or a in known and (a + "s" == b or b + "s" == a) or any(a == b.replace(us, uk) for uk, us in BRITISH)):
+                return True
+    return False
+
+
+# ---- V2.2: programs that Python can follow ----
+
+def place_programs(result, asked, sources):
+    """Find the exact program of each question, and correct the pages and files that the model named. sources.programs gets them."""
+    if "python" not in sources.language:
+        return
+    known, files = record_programs(sources.pages, asked), {}
+    for q in result["record"]:
+        found = known.get(q["question"])
+        if found and found["programs"]:
+            q["record_pages"] = found["pages"]
+            q["status"] = "Done"  # the program is there, also when the model did not see it
+            sources.programs["record", q["question"]] = [(code, set()) for code in found["programs"]]
+        elif found:
+            q["record_pages"] = sorted(set(found["pages"]) | set(q["record_pages"])) if q["status"] != NOT_DONE else q["record_pages"]
+    for name, text in sources.submission.texts.items():
+        if name.lower().endswith(".py"):
+            files[name] = file_programs(text, asked)
+    notebooks = {name for name, _ in sources.submission.sources}
+    placed = cell_places({i: v for (_, i), v in sources.submission.sources.items()}, asked) if len(notebooks) == 1 else {}
+    for q in result["upload"]:
+        if q["question"] in placed:  # the headings of the notebook are certain, the model's choice is not
+            q.update(cells=placed[q["question"]], status="Done")
+        cells = [(name, i) for name, i in sources.cells if i in q["cells"] and sources.submission.sources[name, i][0] == "code"
+                 and sources.submission.sources[name, i][1].strip()]
+        if cells and len({name for name, _ in cells}) == 1:
+            name = cells[0][0]
+            whole = {i: v for (n, i), v in sources.submission.sources.items() if n == name}
+            sources.programs["upload", q["question"]] = [("\n".join(whole[i][1] for _, i in cells), names_before(whole, cells[0][1]))]
+            continue
+        for name in [n for n in files if n in q["files"]] or [n for n in files if q["question"] in files[n]]:
+            if q["question"] in files[name]:
+                q.update(files=[name], status="Done")
+                sources.programs["upload", q["question"]] = [(files[name][q["question"]], set())]
+            elif len(asked) == 1 or q["files"] == [name] and not files[name]:
+                sources.programs["upload", q["question"]] = [(sources.submission.texts[name], set())]
+
+
+def prove_programs(client, prompts, schemas, question, goal, place, q, sources, own, log, guard):
+    """Return (mistakes, held, whether the result is unclear, notes for faculty) for the programs of one question in one copy."""
+    kept, held, unclear, notes = [], [], False, []
+    for code, earlier in own:
+        try:
+            found, doubt = check_program(client, prompts, schemas, question, goal, code, place == "record", earlier, log, guard)
+        except Unfollowed as exc:
+            found, doubt = exc.args[0], False
+            if place == "upload":  # uploaded text is exact, so the tests of V2.1 can judge it
+                more, missing, doubt = test_program(client, prompts, schemas, question, goal, place, q, sources, True, log, guard)
+                lines = {squeezed(m["wrote"]) for m in found}
+                found += [m for m in more if squeezed(m["wrote"]) not in lines]
+                held += missing
+            else:  # a part of the program is missing, on the paper or only in the reading
+                notes.append(f"The program for {q['question']} in the record could not be followed. Read the page.")
+                doubt = not found and ("upload", q["question"]) not in sources.programs  # without an uploaded copy nothing was checked
+        unclear = unclear or doubt
+        for m in found:
+            m = dict(m, place="record" if place == "record" else "notebook" if q["cells"] else "file", ocr_doubt=False)
+            there = sources.locate(m, q)
+            if unfit(m["why"]):
+                m["why"] = "This line is not right."
+            if any(squeezed(o["wrote"]) == squeezed(m["wrote"]) and o["page"] == m["page"] for o in kept):
+                continue
+            kept.append(m) if there else held.append(dict(m, question=q["question"], reason=NOT_FOUND))
+        if len(own) == 1 and (absent := asked_functions(question["text"], code)):
+            notes.append(f"{q['question']}: the {'handwritten' if place == 'record' else 'uploaded'} program does not use "
+                         + ", ".join(f"{n}()" for n in absent) + ".")
+    return kept, held, unclear, notes
 
 
 # ---- what each reader sees ----
@@ -780,6 +946,7 @@ def where(m):
 def split(checked, asked, submission, transcription):
     """Return (rows, mistakes). Python decides the status and which mistakes the student may see."""
     sources, rows, mistakes = Sources(submission, transcription), [], []
+    other_task, strict = (checked.get("match") or {}).get("match") == "different", "match" in checked
     copies = {place: {q["question"]: q for q in checked[place]} for place in ("record", "upload")}
     for question in asked:
         parts = {place: found[question["id"]] for place, found in copies.items() if question["id"] in found}
@@ -788,7 +955,13 @@ def split(checked, asked, submission, transcription):
         mine = []
         for q in there.values():
             for m in q["mistakes"]:
-                reason = REFUTED if m.get("real") is False else UNPROVEN if m.get("unproven") else UNSURE if reading_error(m, sources) else ""
+                if "seen" in m or strict and m["kind"] == "spelling":
+                    if m["kind"] == "spelling" and (only_form(m) or not_english(m)):
+                        continue
+                    doubt = "" if m.get("seen", True) else MISREAD if m["seen"] is False else UNSURE
+                else:
+                    doubt = UNSURE if reading_error(m, sources) else ""
+                reason = REFUTED if m.get("real") is False else UNPROVEN if m.get("unproven") else doubt
                 mine.append(dict(m, reason=reason, shown_to_student=not reason))
         mine += [dict(m, shown_to_student=False) for m in checked["held"] if m["question"] == question["id"]]
         shown = {m["kind"] for m in mine if m["shown_to_student"]}
@@ -801,6 +974,8 @@ def split(checked, asked, submission, transcription):
             status = FACULTY
         else:
             status = SPELLING if shown else RIGHT
+        if other_task and status != NOT_DONE:
+            status = FACULTY
         record = parts.get("record", {})
         rows.append(dict(question=question["id"], number=question["number"], title=first["title"], status=status,
                          did="You did not hand in work for this question." if status == NOT_DONE else first["did"],
@@ -823,11 +998,11 @@ def summary(rows):
 
 
 def for_evaluator(rows, mistakes):
-    """The proven checks, for the marks. "certain": false may be a reading error."""
+    """The checks, for the marks. A possible reading error is left out, so it can never lower a mark. "certain": false is not proven."""
     return [dict(question=r["question"], title=r["title"], record_pages=r["record_pages"], record_test_cases=r["record_test_cases"],
                  status=r["status"], mistakes=[dict(where=where(m) if m["place"] != "notebook" else f"cell {m['cell_index']}", kind=m["kind"],
                                                     wrote=m["wrote"], why=m["why"], certain=m["shown_to_student"])
-                                               for m in mistakes if m["question"] == r["question"] and m["reason"] in ("", UNSURE, UNPROVEN)])
+                                               for m in mistakes if m["question"] == r["question"] and m["reason"] in ("", UNPROVEN)])
             for r in rows]
 
 
@@ -856,20 +1031,46 @@ def viva_task(client, prompt, schema, rows, mistakes, log, guard=gpu_guard):
     return ask(client, prompt, text, schema, check, log, guard, own)["viva_task"]
 
 
-def student_view(rows, mistakes, task, experiments=()):
+def manual_match(client, prompt, schema, pages, submission, transcription, log, guard=gpu_guard):
+    """Whether the work belongs to this week's manual: dict(match, manual_task, work_task). "different" needs the same answer twice."""
+    def part(text, size=9000):
+        return OUR_TAGS.sub("&lt;", text if len(text) <= size else text[:size] + "\n[...]")
+    manual = f"<lab_manual>\n{part(manual_text(pages))}\n</lab_manual>"
+    work = (f"<record>\n{part(record_text(transcription))}\n</record>" + (f"\n\n<submission>\n{part(submission.text)}\n</submission>" if submission.units else ""))
+    answer = None
+    for parts in ((manual, work), (work, manual)):
+        try:
+            answer = patient_ask(client, prompt, "\n\n".join(parts) + f"\n\n<output_schema>\n{compact(schema)}\n</output_schema>\n", schema,
+                                 lambda a: [f"remove \"{w}\"." for k in ("manual_task", "work_task") if (w := unfit(a[k]))], log, guard, 1024)
+        except Review:
+            return dict(match="same", manual_task="", work_task="")
+        if answer["match"] != "different" or unfit(answer["manual_task"] + " " + answer["work_task"]):
+            return dict(answer, match="same" if answer["match"] == "different" else answer["match"])
+    return answer
+
+
+def student_view(rows, mistakes, task, experiments=(), match=None):
     """Marks are copied from the faculty view, never from the model."""
     keep = ("question", "title", "place", "page", "cell_index", "file", "kind", "wrote", "why", "correct")
-    return dict(overall_summary=summary(rows), questions=[{k: r[k] for k in ("question", "number", "title", "did", "status")} for r in rows],
+    first = summary(rows)
+    if match and match["match"] == "different":
+        first = (f"Your work is about: {match['work_task'].strip().rstrip('.')}. This week's manual is about: {match['manual_task'].strip().rstrip('.')}. "
+                 "Ask your faculty which task you must do.")
+    return dict(overall_summary=first, questions=[{k: r[k] for k in ("question", "number", "title", "did", "status")} for r in rows],
                 mistakes=[{k: m[k] for k in keep} for m in mistakes if m["shown_to_student"]],
                 marks=[dict(experiment_id=x["experiment_id"], title=x["title"], total=x["marks"]["total"], max_total=100,
                             scores={d["id"]: d["score"] for d in x["marks"]["dimensions"]}) for x in experiments],
                 viva_task=task)
 
 
-def reasons(rows, mistakes, listed, unclear=()):
+def reasons(rows, mistakes, listed, unclear=(), notes=(), match=None):
     """What faculty must look at because of the question checks."""
-    found = []
-    for why, text in ((UNSURE, "may be reading errors of the handwriting"), (NOT_FOUND, "quote a line that was not found"),
+    found = list(notes)
+    if match and match["match"] != "same":
+        found.insert(0, ("The work and the lab manual are about different tasks" if match["match"] == "different" else "Only a part of the work belongs to the lab manual")
+                     + f". Manual: {match['manual_task'].rstrip('.')}. Work: {match['work_task'].rstrip('.')}. Check which task this student was given and whether the "
+                     "right manual was uploaded." + (" The questions were not tested against this manual." if match["match"] == "different" else ""))
+    for why, text in ((UNSURE, "may be reading errors of the handwriting"), (MISREAD, "are probably reading errors of the handwriting"), (NOT_FOUND, "quote a line that was not found"),
                       (WORDING, "had wording that a student must not see"), (REFUTED, "were not confirmed by a second check"),
                       (UNPROVEN, "have a correction that did not pass the test")):
         some = [m["question"] for m in mistakes if m["reason"] == why]

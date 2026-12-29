@@ -50,6 +50,7 @@ def add_file(name, data):
 
 class PortalJob(unittest.TestCase):
     kit = "v2"
+    fake_script = None
 
     def setUp(self):
         folder = kit_folder(self.kit)  # whatever settings.json says
@@ -71,7 +72,7 @@ class PortalJob(unittest.TestCase):
         rebuilt(self.job / "input.zip", change or (lambda files: None))
         (self.job / "config.json").write_text(json.dumps(dict(evaluator=evaluator, assignments=[
             dict(workId=w, profile="oop_java_lab", manual=manual, experimentIds=["Week 1"]) for w in (42, 57)])))
-        with FakeOllama() as fake:
+        with FakeOllama(script=self.fake_script) as fake:
             portal_run.run(self.job, engine, fake.client, guard, wait)
             self.requests = fake.requests
         result = json.loads((self.job / "result.json").read_text())
@@ -103,12 +104,16 @@ class PortalJob(unittest.TestCase):
         self.assertNotIn("DEMO", "".join(self.events))
 
     def test_unsupported_files_need_review_with_the_reason(self):
-        for name, data in (("extra.zip", b"PK\5\6" + bytes(18)), ("notes.txt", b"my notes")):
-            rows = self.run_job(add_file(name, data))
-            self.assertEqual(rows["DEMO001"]["status"], "NEEDS_REVIEW")
-            self.assertIn(Path(name).suffix, rows["DEMO001"]["message"])
-            self.assertIsNone(rows["DEMO001"]["evaluation"])
-            self.assertEqual(rows["DEMO002"]["status"], "DRAFT")
+        rows = self.run_job(add_file("extra.zip", b"PK\5\6" + bytes(18)))  # the program can be inside
+        self.assertEqual((rows["DEMO001"]["status"], rows["DEMO001"]["evaluation"]), ("NEEDS_REVIEW", None))
+        self.assertIn(".zip", rows["DEMO001"]["message"])
+        self.assertEqual(rows["DEMO002"]["status"], "DRAFT")
+
+    def test_a_readme_next_to_the_work_does_not_stop_the_evaluation(self):
+        rows = self.run_job(add_file("README.md", b"# My page"))
+        self.assertEqual(rows["DEMO001"]["status"], "DRAFT")
+        self.assertIn("Check it by hand: README.md", rows["DEMO001"]["message"])  # faculty sees that it was not read
+        self.assertIn("README.md", rows["DEMO001"]["evaluation"]["faculty_view"]["attention_flags"][1])
 
     def test_too_long_work_needs_review_and_is_not_cut(self):
         source = "".join(f"int value{i} = {i};\n" for i in range(40000)).encode()
@@ -183,14 +188,30 @@ class PortalJob(unittest.TestCase):
 class PortalJobV21(PortalJob):
     """Every test above with V2.1, and what is different in it."""
     kit = "v2.1"
+    version = "Evaluator V2.1"
 
     def test_the_result_has_the_new_student_report(self):
         row = self.run_job()["DEMO001"]
         self.assertTrue("What you did" in row["studentHtml"] and "Your mistakes and the correct answers" in row["studentHtml"])
-        self.assertTrue("Evaluator V2.1" in row["reportHtml"])
+        self.assertTrue(self.version in row["reportHtml"])
         student = row["evaluation"]["student_view"]
         self.assertEqual(len(student["next_steps"]), 1)  # the portal page shows these lists
         self.assertIsInstance(student["improve"], list)
+
+
+class PortalJobV22(PortalJobV21):
+    """Every test above with V2.2, and what is different in it."""
+    kit = "v2.2"
+    version = "Evaluator V2.2"
+
+    def test_the_second_reading_reaches_the_portal_next_to_the_first(self):
+        row = self.run_job()["DEMO001"]
+        first = [s["text"] for s in row["transcript"]["sections"]]
+        self.assertEqual([s["first_reading"] for s in row["transcript"]["sections"]], first)  # the fake cannot read, so the first one is used
+        self.fake_script = dict(reading=lambda value, user: "A page with the word Zebra on it.")
+        row = self.run_job()["DEMO001"]
+        self.assertTrue(all("Zebra" in s["text"] for s in row["transcript"]["sections"]))
+        self.assertEqual([s["first_reading"] for s in row["transcript"]["sections"]], first)
 
 
 if __name__ == "__main__":

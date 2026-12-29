@@ -123,7 +123,7 @@ class EvaluationRerunTest {
     }
 
     private static Map<String, Object> ocr(String text) {
-        return Map.of("page_count", 1, "sections", List.of(Map.of("pages", List.of(1), "legibility", "medium", "text", text)));
+        return Map.of("page_count", 1, "sections", List.of(Map.of("pages", List.of(1), "legibility", "medium", "text", text, "first_reading", "raw words")));
     }
 
     private Claim finish(Result... rows) {
@@ -227,11 +227,14 @@ class EvaluationRerunTest {
         String root = "Week-01__W" + week + "/", students = root + "students/";
         var expected = new ArrayList<>(List.of("manifest.json", root + "lab-manual/Week_1_Manual.pdf",
                 students + IDS.get(0) + "/evaluation.json", students + IDS.get(0) + "/report.html", students + IDS.get(0) + "/ocr.txt", students + IDS.get(0) + "/ocr.json",
-                students + IDS.get(1) + "/ocr.txt", students + IDS.get(1) + "/ocr.json", students + IDS.get(2) + "/evaluation.json"));
+                students + IDS.get(0) + "/ocr_first_reading.txt", students + IDS.get(1) + "/why_no_report.txt",
+                students + IDS.get(1) + "/ocr.txt", students + IDS.get(1) + "/ocr.json", students + IDS.get(1) + "/ocr_first_reading.txt", students + IDS.get(2) + "/evaluation.json"));
         for (String id : IDS) for (String name : List.of("Main program.c", "notes " + id + ".ipynb", "r.pdf")) expected.add(students + id + "/original_files/" + name);
         assertThat(files.keySet()).containsExactlyInAnyOrderElementsOf(expected);
         assertThat(new String(files.get(root + "lab-manual/Week_1_Manual.pdf"))).startsWith("%PDF");
         assertThat(new String(files.get(students + IDS.get(0) + "/ocr.txt"))).contains("Page 1", "first reading");
+        assertThat(new String(files.get(students + IDS.get(0) + "/ocr_first_reading.txt"))).contains("Page 1", "raw words").doesNotContain("first reading");
+        assertThat(new String(files.get(students + IDS.get(1) + "/why_no_report.txt"))).contains("Status: SKIPPED", "Reason: ");
         // Unchanged, and each student's own.
         for (String id : IDS) {
             assertThat(new String(files.get(students + id + "/original_files/notes " + id + ".ipynb"))).isEqualTo(notebook(id));

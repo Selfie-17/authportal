@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/viva_task_schema/v2.2",
+  "title": "Stage 4 output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "viva_task"
+  ],
+  "properties": {
+    "viva_task": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    }
+  }
+}

@@ -62,7 +62,7 @@ def faculty_report(evaluation, meta, reasons, notes, env=None, comparison=None):
                  inputs["submission_type"], "Files received")),
              (inputs["report_pages"], "Record pages")]
     return (env or environment()).get_template("faculty.html").render(
-        version="V2.1" if "mistakes" in faculty else "V2", place=exact_place, title="Faculty review", topic=topic([x["title"] for x in faculty["experiments"]]), meta=meta, facts=facts,
+        version=meta.get("version") or ("V2.1" if "mistakes" in faculty else "V2"), place=exact_place, title="Faculty review", topic=topic([x["title"] for x in faculty["experiments"]]), meta=meta, facts=facts,
         faculty=faculty, experiments=faculty["experiments"], evidence={e["id"]: e for e in faculty["evidence"]},
         reasons=reasons, notes=notes, comparison=comparison, compare_dot=COMPARE_DOT, cite=cite, band_dot=BAND_DOT, status_dot=STATUS_DOT, severity_dot=SEVERITY_DOT,
         practice=[c["concept"] for c in faculty["concepts_needing_practice"]] + faculty["recurring_issues"])

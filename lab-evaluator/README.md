@@ -15,7 +15,7 @@ PYTHON="$HOME/Report-Analyser/.venv-paddle18/bin/python"
 settings.json holds these choices:
 
 - model: the Ollama model name.
-- kit: the version, "v2" or "v2.1". It is used by the portal job and by evaluate.py. `evaluate.py --kit v2` chooses another one for one run.
+- kit: the version, "v2", "v2.1" or "v2.2". It is used by the portal job and by evaluate.py. `evaluate.py --kit v2` chooses another one for one run.
 - basic_python_profile: V2 has no basic Python profile. For such a lab, write "lab_profile": "basic_python" in week.json. The value is a folder in reference/v2/prompts/ and was chosen by the user. With null, such a week stops. Never guess it.
 - basic_python_profile_is_temporary: true marks that choice as temporary in the faculty report. The weekly manual has priority over the substitute, and conflicts are listed for faculty.
 
@@ -78,6 +78,21 @@ V2.1 has its own prompts and schemas in reference/v2.1 (see the README there). W
 - A mistake in the record that can be an OCR error goes to faculty only, with its page.
 - Suspicions about copying are for faculty only.
 - The student report has A4 pages: what the student did, then the mistakes with the correct answers.
+
+## V2.2
+
+V2.2 has everything of V2.1, with prompts and schemas in reference/v2.2. V2.1 is unchanged and can be chosen again in settings.json. What is new:
+
+- **Two readings of each page.** The evaluation model also reads the page as a picture (pipeline/second_reading.py), because PaddleOCR often misreads handwritten code. The evaluation uses the second reading. ocr.json keeps the first one, and reading.json has both next to each other.
+- **A mistake in the record needs two readings that show it.** When the first two do not agree, the page is read a third time, larger and in two halves. A possible reading error is for faculty only and is not given to the marks stage. The same holds for signs that look alike on paper (2 and a, 5 and s, ; and :), for a word too many that may be crossed out, and for a line that nobody can read.
+- **Python finds the program of each question** in the record or in a long file, joins lines that were broken on paper and restores lost indents (pipeline/programs.py). No character inside a line changes. The cells of a notebook are placed by its headings ("Question 9") when it has them.
+- **Python proves mistakes without the model** (pipeline/proofs.py): missing marks, a name that never gets a value, input() text compared with a number, a test that is always true, a decimal between two limits, a label that does not fit its value, a wrong conversion. For even or odd, leap year, positive or negative and the largest of three numbers it knows the right answers.
+- **Python works out what a simple program displays** (pipeline/trace.py) by reading its syntax tree step by step. Student code is still never run: there is no exec, eval, import, file or network access, only numbers, texts and lists, with limits for steps and size.
+- **The model only judges these results** (pipeline/python_check.py). A correction must change a wrong result, and the model must then choose the right output without knowing which one is the student's.
+- **Spelling:** the correction must be an English word of the word list /usr/share/dict/words. Names, other languages, British spelling, short forms and singular or plural are not mistakes. Without the list, only this filter is missing.
+- **JavaScript files** are parsed with `node --check` (pipeline/web_check.py). They are never run. Faculty sees the line that a browser cannot read.
+- **Work for another task than the manual** is reported at the top for faculty. The questions are then not tested, and the marks are not lowered for missing parts of the manual.
+- **A README or a picture next to the work** no longer stops the evaluation. It is left out, and faculty sees its name. An archive still needs a person.
 
 `python -m tests.planted FOLDER [NAMES]` measures the real model with planted mistakes in invented submissions.
 

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lab-evaluator/second_look_schema/v2.2",
+  "title": "Stage 2c second look output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "goal",
+    "tries",
+    "label_wrong"
+  ],
+  "properties": {
+    "goal": {
+      "type": "string",
+      "maxLength": 250
+    },
+    "tries": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "input",
+          "steps",
+          "student",
+          "corrected",
+          "wanted"
+        ],
+        "properties": {
+          "input": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "steps": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "student": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "corrected": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "wanted": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    "label_wrong": {
+      "type": "boolean"
+    }
+  }
+}
