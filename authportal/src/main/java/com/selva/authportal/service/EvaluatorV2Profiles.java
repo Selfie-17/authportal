@@ -25,8 +25,13 @@ final class EvaluatorV2Profiles {
         return name == null ? null : BY_SUBJECT.get(name.strip().toLowerCase(Locale.ROOT));
     }
 
-    static String label(Object name) {
-        Profile profile = forSubject((String) name);
+    /** The profile kept with the subject, or else the one that belongs to its name. */
+    static Profile of(Object kept, Object name) {
+        return kept == null ? forSubject((String) name) : byKey((String) kept);
+    }
+
+    static String label(Object kept, Object name) {
+        Profile profile = of(kept, name);
         return profile == null ? null : profile.label();
     }
 

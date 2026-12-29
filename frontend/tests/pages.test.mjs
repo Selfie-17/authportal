@@ -4,11 +4,12 @@
 import test, { after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { build, createServer } from 'vite';
+import { FILES } from './sampleFiles.mjs';
 
 const API = 'http://localhost:8080';
 const BROWSERS = [
@@ -73,8 +74,8 @@ after(async () => {
 const token = `x.${Buffer.from(JSON.stringify({ sub: '1', exp: 4_000_000_000 })).toString('base64url')}.x`;
 let page;
 
-/** `answer(url, method, body)` returns the JSON of a request, a promise of it, or throws { status }. */
-async function open(path, role, answer) {
+/** `answer(url, method, body)` returns the JSON of a request, the bytes of a file, a promise of them, or throws { status }. `before` runs first in the page. */
+async function open(path, role, answer, before = '') {
   const { browserContextId } = await send('Target.createBrowserContext');
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -105,7 +106,7 @@ async function open(path, role, answer) {
       responseCode: status,
       responseHeaders: [['Access-Control-Allow-Origin', site], ['Access-Control-Allow-Credentials', 'true'], ['Access-Control-Allow-Headers', 'authorization,content-type'],
         ['Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE'], ['Content-Type', 'application/json']].map(([name, value]) => ({ name, value })),
-      body: Buffer.from(JSON.stringify(data)).toString('base64'),
+      body: (Buffer.isBuffer(data) ? data : Buffer.from(JSON.stringify(data))).toString('base64'),
     }).catch(() => {}); // the page has given the request up
   };
   listeners.add(listen);
@@ -114,7 +115,7 @@ async function open(path, role, answer) {
   await call('Fetch.enable', { patterns: [{ urlPattern: `${API}/*` }] });
   await call('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
   const user = { id: 1, name: 'Synthetic Person', email: 'person@example.test', role, enabled: true, emailVerified: true };
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('auth_token', ${JSON.stringify(token)}); localStorage.setItem('auth_user', ${JSON.stringify(JSON.stringify(user))});` });
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('auth_token', ${JSON.stringify(token)}); localStorage.setItem('auth_user', ${JSON.stringify(JSON.stringify(user))});${before}` });
   const run = async (expression) => {
     const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || 'evaluation');
@@ -434,7 +435,7 @@ test('issue 172: older feedback never replaces newer feedback, and the typed tex
 test('AI evaluation jobs: true counts, forced re-run after a confirmation, and the evaluation ZIP', { skip }, async () => {
   const job = (id, more) => ({
     id, createdAt: '2026-01-15T10:00:00Z', status: 'PARTIAL', workIds: [11], workMeta: [{ courseName: LAB.labName, weekNumber: 1, sectionName: '1', branch: 'CSE' }],
-    totalStudents: 6, reportCount: 1, skipped: 3, failed: 2, canRetry: true, canRerun: true, runNo: 1, silent: false, notification: 'SENT', message: '', evaluator: 'V1', ...more,
+    totalStudents: 6, reportCount: 1, skipped: 3, failed: 2, canRetry: true, canRerun: true, runNo: 1, silent: false, notification: 'SENT', message: '', evaluator: 'V1', evaluatorName: 'V1', ...more,
   });
   const jobs = [job('done'), job('busy', { status: 'RUNNING', canRetry: false, canRerun: false, message: 'Reading page 2' })];
   let refuse = true;
@@ -499,22 +500,22 @@ test('AI evaluation jobs: true counts, forced re-run after a confirmation, and t
   await menu(await page.run("[...document.querySelectorAll('.aie-jobs tbody tr')].findIndex((r) => r.innerText.includes('3 skipped'))"));
   await page.run(`${item('Export evaluation ZIP')}.click()`);
   await page.until(shows('Download ZIP'));
-  await page.run("document.querySelector('.aie-modal input[type=checkbox]').click()");
+  assert.match(await page.text(), /all files that the student handed in/);
   await page.click('Download ZIP');
   await page.until(shows('Evaluation ZIP downloaded.'));
-  assert.deepEqual(sent('/ai-evaluations/export').at(-1).body, { jobId: 'done', studentPdfs: true });
+  assert.deepEqual(sent('/ai-evaluations/export').at(-1).body, { jobId: 'done' });
 });
 
 test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports', { skip }, async () => {
   let v2Profile = null;
   const job = { id: 'two', createdAt: '2026-01-15T10:00:00Z', status: 'PARTIAL', workIds: [11], totalStudents: 2, reportCount: 1, skipped: 1, failed: 0,
-    canRetry: false, canRerun: true, runNo: 1, silent: true, notification: 'NOT_SENT', message: '', evaluator: 'V2',
+    canRetry: false, canRerun: true, runNo: 1, silent: true, notification: 'NOT_SENT', message: '', evaluator: 'V2', evaluatorName: 'V2.1',
     workMeta: [{ courseName: LAB.labName, weekNumber: 1, sectionName: '1', branch: 'CSE', v2Profile: 'Web Technologies' }] };
   const answer = (url, method) => {
     const path = url.pathname;
     if (path.endsWith('/force-rerun')) return { id: 'x', studentCount: 2, leftOut: 0, evaluator: 'V2' };
-    if (path.endsWith('/two/report')) return { evaluator: 'V2', html: `<html><body><p>page for ${url.searchParams.get('view')}</p><script>parent.hacked = 1</script></body></html>` };
-    if (path.endsWith('/ai-evaluations/two')) return { ...job, reportPages: { '11/N290001': ['faculty', 'student'] }, results: [
+    if (path.endsWith('/two/report')) return url.searchParams.get('view') === 'ocr' ? { evaluator: 'V2.1', text: 'read from <b>page</b> one' } : { evaluator: 'V2.1', html: `<html><body><p>page for ${url.searchParams.get('view')}</p><script>parent.hacked = 1</script></body></html>` };
+    if (path.endsWith('/ai-evaluations/two')) return { ...job, reportPages: { '11/N290001': ['faculty', 'student', 'ocr'], '11/N290002': ['ocr'] }, results: [
       { workId: 11, studentId: 'N290001', handinId: 5, revision: 1, status: 'DRAFT', message: 'Draft' },
       { workId: 11, studentId: 'N290002', handinId: 6, revision: 1, status: 'NEEDS_REVIEW', message: 'V2 cannot read this file type: .zip.' }] };
     if (path.endsWith('/ai-evaluations')) return method === 'POST' ? { id: 'two', status: 'QUEUED', studentCount: 1, evaluator: 'V2' } : [job];
@@ -549,15 +550,19 @@ test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports'
   await page.until("document.querySelectorAll('.aie-report-item').length === 2");
   await page.run("document.querySelectorAll('.aie-report-item')[1].open = true");
   await page.until(shows('V2 cannot read this file type: .zip.'));
-  assert.match(await page.text(), /N290001[\s\S]*Evaluator V2/);
+  assert.match(await page.text(), /N290001[\s\S]*Evaluator V2\.1/);
   for (const [button, view] of [['Faculty report', 'faculty'], ['Student report', 'student']]) {
     await page.run(`[...document.querySelectorAll('.aie-report-item button')].find((b) => b.textContent === '${button}').click()`);
     await page.until("document.querySelector('iframe.aie-pdf-frame')");
     assert.deepEqual(await page.run("(({ srcdoc, sandbox }) => [srcdoc.includes('page for " + view + "'), sandbox.length])(document.querySelector('iframe.aie-pdf-frame'))"), [true, 0]);
-    assert.match(await page.run("document.querySelector('.aie-modal').innerText"), /Evaluator V2[\s\S]*Draft/);
+    assert.match(await page.run("document.querySelector('.aie-modal').innerText"), /Evaluator V2\.1[\s\S]*Draft/);
     await page.run("document.querySelector('[aria-label=\"Close report\"]').click()");
     await page.until("!document.querySelector('.aie-modal')");
   }
+  await page.run("[...document.querySelectorAll('.aie-report-item')][1].querySelector('button.aie-btn-ghost:last-of-type') && [...document.querySelectorAll('.aie-report-item button')].filter((b) => b.textContent === 'OCR text')[1].click()");
+  await page.until(shows('read from <b>page</b> one'));
+  assert.match(page.requests.at(-1).url.search, /studentId=N290002&view=ocr/);
+  await page.run("document.querySelector('[aria-label=\"Close report\"]').click()");
   assert.equal(await page.run('window.hacked'), undefined);
 
   await page.run("document.querySelector('.aie-menu-trigger').click()");
@@ -567,6 +572,221 @@ test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports'
   assert.equal(await page.run(`${again}.value`), 'V1');
   await page.set(again, 'V2');
   await page.click('Re-run all students');
-  await page.until(shows('Re-run with V2 queued for 2 students.'));
+  await page.until(shows('Re-run with V2.1 queued for 2 students.'));
   assert.deepEqual(sent('/force-rerun'), { evaluator: 'V2' });
+});
+
+const names = Object.keys(FILES);
+const openFile = async (name) => {
+  await page.run(`document.querySelector('[title=${JSON.stringify(`View ${name}`)}]').click()`);
+  await page.until("document.querySelector('.file-viewer')");
+};
+const body = "document.querySelector('.file-viewer .pdf-modal-body')";
+const closeFile = async () => {
+  await page.run("document.querySelector('[aria-label=\"Close preview\"]').click()");
+  await page.until("!document.querySelector('.file-viewer')");
+};
+/** How much of a drawn page is dark, from 0 to 1. */
+const dark = (index) => `(() => { const c = document.querySelectorAll('.file-viewer canvas')[${index}]; if (!c?.width) return 0;
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] < 128 && d[i + 3] > 128) n += 1; return n / (d.length / 4); })()`;
+
+test('View shows every kind of uploaded file to a teacher, and nothing in a file runs', { skip }, async () => {
+  const row = { ...work('N290001', 11), files: names.map((filename, i) => ({ id: 100 + i, filename })) };
+  await open('/submissions', 'TEACHER', (url) => {
+    const file = /\/files\/(\d+)$/.exec(url.pathname);
+    if (file) return FILES[names[file[1] - 100]];
+    if (url.pathname.endsWith('/submissions/filters')) return CHOICES;
+    if (url.pathname.endsWith('/submissions/students')) return { rows: [row], totalRows: 1, page: 0, size: 25, totalPages: 1 };
+    if (url.pathname.endsWith('/history')) return [];
+    if (url.pathname.endsWith('/ai-drafts')) return { drafts: [], held: null };
+    return {};
+  });
+  await page.until(shows('N290001'));
+  await page.run("document.querySelector('.sub-st-expand-btn').click()");
+  await page.until("document.querySelectorAll('.submitted-file').length === " + names.length);
+  const expected = {
+    'main.c': ['#include <stdio.h>', 'return 0;'], 'Program 1 (final).py': ['print("<b>area</b>")'], 'index.html': ['<h1 onclick="hacked()">Synthetic heading</h1>'],
+    'notes.txt': ['Saved by an old editor: café'], 'analysis.ipynb': ['# Synthetic title', 'Code [3]', 'print(41 + 1)', '42', 'Synthetic error'],
+    'report.docx': ['First paragraph', 'Second'], 'slides.pptx': ['Early slide', 'Last slide'], 'marks.xlsx': ['Total', '42'],
+    'broken.pdf': ['Preview not available', 'damaged'], 'not really.pdf': ['not a PDF, although its name says so'], 'old.doc': ['older Office format', 'Download instead'],
+  };
+  for (const [name, texts] of Object.entries(expected)) {
+    await openFile(name);
+    for (const text of texts) await page.until(`${body}.innerText.includes(${JSON.stringify(text)})`, `${name}: ${text}`);
+    assert.equal(page.requests.at(-1).url.pathname, `/api/academics/files/${100 + names.indexOf(name)}`);
+    assert.match(await page.run("document.querySelector('.file-viewer .pdf-modal-header').innerText"), /N290001 · Student N290001/);
+    await closeFile();
+  }
+  await openFile('main.c');
+  await page.until("document.querySelector('.file-viewer .code-word')");
+  assert.deepEqual(await page.run("[...document.querySelectorAll('.file-viewer .code-word')].map((e) => e.textContent)"), ['int', 'return']);
+  assert.equal(await page.run("document.querySelectorAll('.file-line').length"), 5);
+  // Another file of the same submission, chosen in the window.
+  await page.set("document.querySelector('.file-viewer select')", String(100 + names.indexOf('record.pdf')));
+  await page.until(`${dark(0)} > 0.005`, 'the text of the first page is drawn');
+  assert.match(await page.run(`${body}.innerText`), /2 pages/);
+  await page.until(`${dark(1)} > 0.005`, 'the text of the second page is drawn');
+  await closeFile();
+  await openFile('scan.pdf');
+  await page.until(`${dark(0)} > 0.3 && ${dark(0)} < 0.4`, 'the scanned square is drawn');
+  await closeFile();
+  await openFile('analysis.ipynb');
+  await page.until("document.querySelector('.file-notebook img')?.naturalWidth === 1");
+  await closeFile();
+  await openFile('dot.png');
+  await page.until("document.querySelector('.file-pages img')?.naturalWidth === 1");
+  await closeFile();
+  await openFile('project.zip');
+  await page.until(shows('2 files in this ZIP'));
+  await page.run("document.querySelector('[aria-label=\"View src/Main.java\"]').click()");
+  await page.until("document.querySelector('.file-viewer .code-comment')?.textContent === '/* synthetic */'");
+  await page.click('All files of the ZIP');
+  await page.until(shows('2 files in this ZIP'));
+  await page.run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+  await page.until("!document.querySelector('.file-viewer')");
+  assert.equal(await page.run('window.hacked'), undefined);
+  assert.equal(await page.run("Boolean(document.querySelector('.sub-st-detail-inner'))"), true); // the row stays open
+});
+
+test('View works for the files of both systems in the administrator list', { skip }, async () => {
+  const entry = (id, source, files) => ({ id, source, studentId: `N29000${id}`, userName: `Person ${id}`, week: 1, courseName: LAB.labName, sessionYear: 2026, semester: 2,
+    branch: 'CSE', year: 'E1', section: '1', version: 1, updatedAt: '2026-01-15T10:00:00Z', reviewed: false, files });
+  let refuse = false;
+  await open('/admin', 'ADMIN', (url) => {
+    const path = url.pathname;
+    if (path.includes('/files/')) { if (refuse) throw Object.assign(new Error('You cannot open this file.'), { status: 403 }); return path.startsWith('/api/submissions/') ? FILES['index.html'] : FILES['main.c']; }
+    if (/submissions$/.test(path)) return { submissions: [entry(1, 'LAB', [{ id: 7, originalFilename: 'main.c' }]), entry(2, 'DIRECT', [{ id: 7, originalFilename: 'index.html' }])], totalItems: 2, totalFiles: 2 };
+    return path.endsWith('/filters') ? {} : [];
+  });
+  const tab = "[...document.querySelectorAll('.admin-tab-btn')].find((b) => /Submissions/.test(b.textContent))";
+  await page.until(tab);
+  await page.run(`${tab}.click()`);
+  await page.until(shows('N290001'));
+  for (const [label, path, text] of [['View main.c of N290001', '/api/academics/files/7', 'return 0;'], ['View index.html of N290002', '/api/submissions/2/files/7', 'Synthetic heading']]) {
+    await page.run(`document.querySelector('[aria-label="${label}"]').click()`);
+    await page.until(`document.querySelector('.file-code')?.innerText.includes('${text}')`);
+    assert.equal(page.requests.at(-1).url.pathname, path);
+    assert.match(await page.run("document.querySelector('.file-viewer .pdf-modal-subtitle').innerText"), new RegExp(label.slice(-7)));
+    await closeFile();
+  }
+  refuse = true;
+  await page.run("document.querySelector('[aria-label=\"View main.c of N290001\"]').click()");
+  await page.until(shows('You cannot open this file.'));
+  assert.equal(await page.run('window.hacked'), undefined);
+});
+
+const FAST = 'const every = setInterval; window.setInterval = (run, ms) => every(run, ms >= 60000 ? 200 : ms);'; // a minute passes quickly
+
+test('a finished evaluation appears for the teacher by itself, with its report pages and the OCR text', { skip }, async () => {
+  let done = false;
+  let broken = false;
+  const faculty = { experiments: [{ experiment_id: 'E1', title: 'Part', feedback: 'Fine', marks: { total: 80, dimensions: [] } }], evidence: [], viva_questions: [] };
+  const draft = { jobId: 'j1', createdMs: 1768400000001, revision: 1, evaluator: 'V2.1', state: 'WAITING', pages: ['faculty', 'student', 'ocr'],
+    evaluation: { faculty_view: faculty, student_view: { overall_summary: 'Good', did_well: [], improve: [], next_steps: [] } } };
+  const answer = (url) => {
+    const path = url.pathname;
+    if (path.endsWith('/submissions/filters')) return CHOICES;
+    if (path.endsWith('/submissions/students')) {
+      if (broken) fail();
+      const count = url.searchParams.get('status') === 'AI_DRAFT' && !done ? 0 : 1;
+      return { rows: count ? [{ ...work('N290001', 11), aiDraft: done }] : [], totalRows: count, page: 0, size: 25, totalPages: 1 };
+    }
+    if (path.endsWith('/history')) return [{ id: 5, revision: 1, version: 0, submitted: 1768400000000, late: false, marks: null, feedback: null, files: [{ id: 1, filename: 'main.c' }] }];
+    if (path.endsWith('/ai-drafts/page')) return url.searchParams.get('view') === 'ocr' ? { evaluator: 'V2.1', text: 'read from page one' } : { evaluator: 'V2.1', html: `<p>page for ${url.searchParams.get('view')}</p>` };
+    if (path.endsWith('/ai-drafts')) return done ? { drafts: [draft], held: null, canDecide: true, handin: { version: 0, marks: null }, evaluationReport: null }
+      : { drafts: [], canDecide: true, handin: { version: 0 }, held: { jobId: 'j0', createdMs: 1768400000000, evaluator: 'V2.1', message: 'Two pages could not be read.', pages: ['ocr'] } };
+    if (path.endsWith('/evaluations/grid')) return grid(2, false);
+    return {};
+  };
+  await open('/submissions', 'TEACHER', answer, FAST);
+  await page.until(shows('N290001'));
+  await page.run("document.querySelector('.sub-st-expand-btn').click()");
+  await page.until(shows('Two pages could not be read.'));
+  await page.until("document.querySelector('.academic-history textarea')");
+  await page.set("document.querySelector('.academic-history textarea')", 'typed before the report came');
+  done = true;
+  await page.until("document.querySelector('.sub-st-ai-draft')");
+  await page.until(shows('Draft, not official'));
+  assert.equal(await page.run("document.querySelector('.academic-history textarea').value"), 'typed before the report came');
+  // A short failure in the background changes nothing on the page.
+  broken = true;
+  await sleep(700);
+  assert.match(await page.text(), /N290001/);
+  assert.doesNotMatch(await page.text(), /Synthetic failure/);
+  broken = false;
+  for (const [button, view] of [['Faculty report', 'faculty'], ['Student report', 'student']]) {
+    await page.click(button);
+    await page.until("document.querySelector('iframe.aie-pdf-frame')");
+    assert.deepEqual(await page.run(`(({ srcdoc, sandbox }) => [srcdoc.includes('page for ${view}'), sandbox.length])(document.querySelector('iframe.aie-pdf-frame'))`), [true, 0]);
+    await page.run("document.querySelector('[aria-label=\"Close report\"]').click()");
+  }
+  await page.click('OCR text');
+  await page.until(shows('read from page one'));
+  const asked = page.requests.filter((r) => r.url.pathname.endsWith('/ai-drafts/page')).at(-1).url;
+  assert.equal(asked.pathname, '/api/academics/weeks/11/ai-drafts/page');
+  assert.deepEqual(Object.fromEntries(asked.searchParams), { studentId: 'N290001', jobId: 'j1', view: 'ocr' });
+
+  // The dashboard says so too, and leads to exactly these reports.
+  await page.close();
+  done = false;
+  await open('/teacher', 'TEACHER', answer, FAST);
+  await page.until(shows('Term 2'));
+  assert.doesNotMatch(await page.text(), /for your review/);
+  done = true;
+  await page.until(shows('1 AI report waits for your review.'));
+  await page.click('Open reports');
+  await page.until(shows('Student N290001'));
+  const list = page.requests.filter((r) => r.url.pathname.endsWith('/submissions/students') && r.url.searchParams.get('size') === '25').at(-1).url.searchParams;
+  assert.deepEqual([list.get('status'), list.get('sessionYear')], ['AI_DRAFT', null]);
+});
+
+test('teachers and administrators change the name of a subject', { skip }, async () => {
+  let name = 'Java Lab (26CS2181)';
+  const lab = { id: 1, courseId: 9, name, sectionId: 4, branch: 'CSE', sessionYear: 2026, semester: 2, year: 'E1', section: '1', weekCount: 1, publishedCount: 1 };
+  const answer = (url, method, sent) => {
+    const path = url.pathname;
+    if (path.endsWith('/lab-courses/9') && method === 'PATCH') {
+      if (!sent.name.includes('(26CS2181)')) throw Object.assign(new Error('Keep the subject code (26CS2181) at the end of the name.'), { status: 400 });
+      name = sent.name.trim();
+      return {};
+    }
+    if (path.endsWith('/faculty/labs')) return [{ ...lab, name }];
+    if (path.endsWith('/academics/labs/1')) return { lab: { ...lab, name }, weeks: [] };
+    if (path.endsWith('/branches')) return [{ branch: 'CSE', sessionYear: 2026, semester: 2, students: 1 }];
+    if (/\/academics\/20\d\d\/\d\/CSE$/.test(path)) return { sections: [{ id: 4, year: 'E1', section: '1', students: 1, registered: 1 }], courses: [{ id: 9, name }, { id: 10, name: 'Other' }], labs: [{ ...lab, name, faculty: [] }], weeks: [] };
+    return [];
+  };
+  const box = "document.querySelector('.subject-name-form input')";
+  for (const [path, role, next] of [['/teacher/labs/1', 'TEACHER', 'Java Programming (26CS2181)'], ['/admin/academics?view=labs&session=2026&semester=2&branch=CSE', 'ADMIN', 'Object Oriented Java (26CS2181)']]) {
+    await open(path, role, answer);
+    await page.until(shows(name));
+    await page.click('Edit subject name');
+    await page.until(box);
+    assert.match(await page.text(), /all sections of this branch and semester[\s\S]*Keep the subject code \(26CS2181\)/);
+    await page.set(box, 'Lost code');
+    await page.click('Save name');
+    await page.until(shows('Keep the subject code (26CS2181) at the end of the name.'));
+    await page.set(box, next);
+    await page.click('Save name');
+    await page.until(`!${box} && ${shows(next)}`);
+    const text = await page.text();
+    assert.doesNotMatch(text, /Java Lab/);
+    const patch = page.requests.filter((r) => r.method === 'PATCH').at(-1);
+    assert.deepEqual([patch.url.pathname, patch.body], ['/api/academics/lab-courses/9', { name: next }]);
+    if (role === 'TEACHER') assert.equal(await page.run("document.querySelector('.faculty-class-name').textContent"), next);
+    await page.close();
+  }
+  page = null;
+});
+
+test('the finished website has no file type that nginx does not know', { skip }, async () => {
+  const out = join(folder, 'dist');
+  await build({ root: process.env.PORTAL_TEST_ROOT || fileURLToPath(new URL('..', import.meta.url)), envDir: fileURLToPath(new URL('.', import.meta.url)), logLevel: 'error', build: { outDir: out } });
+  const assets = readdirSync(join(out, 'assets'));
+  assert.deepEqual(assets.filter((name) => !/\.(js|css|svg|png|jpe?g|webp|woff2?|ttf)$/.test(name)), []);
+  assert.ok(assets.some((name) => /^pdf\.worker.*\.js$/.test(name)));
+  for (const name of ['wasm/jbig2.wasm', 'wasm/openjpeg.wasm', 'cmaps/UniJIS-UTF16-H.bcmap', 'standard_fonts/FoxitSerif.pfb']) {
+    assert.ok(existsSync(join(out, 'pdfjs', name)), name);
+  }
 });

@@ -276,6 +276,8 @@ See [load-testing/README.md](./load-testing/README.md) for local and Render prog
 | `GET` | `/api/academics/weeks/{id}/workbook` | `STUDENT`, `TEACHER`, `ADMIN` | Download reference Excel workbook |
 | `GET` | `/api/academics/files/{id}` | `STUDENT`, `TEACHER`, `ADMIN` | Download submitted handin file |
 | `GET` | `/api/academics/weeks/{id}/zip` | `TEACHER`, `ADMIN` | Stream all latest student submissions for a week as ZIP |
+| `PATCH` | `/api/academics/lab-courses/{id}` | `TEACHER` (own subject), `ADMIN` | Change the name of a subject; the subject code stays |
+| `GET` | `/api/academics/weeks/{id}/ai-drafts/page` | `TEACHER` (own lab), `ADMIN` | Faculty report, student report or OCR text of one AI result |
 | `GET` | `/api/admin/academics/faculty` | `ADMIN` | List enabled teacher accounts |
 | `GET` | `/api/admin/academics/branches` | `ADMIN` | List active branches with enrolled counts |
 | `GET` | `/api/admin/academics/{session}/{semester}/{branch}` | `ADMIN` | Fetch branch overview, labs, courses & sections |

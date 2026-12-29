@@ -4587,3 +4587,13 @@
 .aie-question-reviews .academic-status {
   margin-inline-start: .6rem;
 }
+
+/* A submitted file: View and Download side by side */
+.submitted-file { display: inline-flex; max-width: 100%; }
+.submitted-file .sub-st-file-chip { min-width: 0; }
+.submitted-file .sub-st-file-chip:first-child { border-radius: 6px 0 0 6px; }
+.submitted-file .sub-st-file-chip + .sub-st-file-chip { margin-left: -1px; border-radius: 0 6px 6px 0; font-weight: 700; }
+.submitted-file-view { color: #1d4ed8; font-weight: 700; flex-shrink: 0; }
+.aie-ocr-text { margin: 0; padding: 1rem; height: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.55; background: #fff; }
+.subject-name-form { max-width: 40rem; margin-top: .5rem; }
+.academic-filters-bar > .btn-secondary { align-self: flex-end; }

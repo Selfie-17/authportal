@@ -32,7 +32,7 @@ public class LabEvaluationService {
     private static final Set<String> PROFILES = Set.of("data_structures_lab","oop_java_lab",
             "data_science_python_lab","web_technologies_lab","ann_lab","ads_python_lab");
     private static final String SUMMARY =
-            "id,created_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,evaluator,"
+            "id,created_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,evaluator,evaluator_version,"
             + "(SELECT COUNT(*) FROM lab_evaluation_students s WHERE s.job_id=j.id AND s.state='FAILED') AS failed";
     /** Longer OCR text or report pages are left out instead of failing a finished evaluation. */
     private static final int MAX_ARTIFACT=8_000_000;
@@ -71,9 +71,11 @@ public class LabEvaluationService {
         }
         Result withoutArtifacts() { return new Result(workId,studentId,handinId,revision,status,message,evaluation); }
     }
-    /** evaluator: the version that really made these results, as named by the workstation. */
-    public record ResultBatch(List<Result> results,@JsonInclude(JsonInclude.Include.NON_NULL) String evaluator) {
-        public ResultBatch(List<Result> results) { this(results,null); }
+    /** evaluator: the one that really made these results, as named by the workstation. evaluatorVersion: its exact version, such as 2.1. */
+    public record ResultBatch(List<Result> results,@JsonInclude(JsonInclude.Include.NON_NULL) String evaluator,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) String evaluatorVersion) {
+        public ResultBatch(List<Result> results,String evaluator) { this(results,evaluator,null); }
+        public ResultBatch(List<Result> results) { this(results,null,null); }
     }
     /** fresh: the workstation must not reuse earlier model answers. */
     public record Claim(String id,String lease,List<Assignment> assignments,boolean fresh,String evaluator) {}
@@ -164,6 +166,11 @@ public class LabEvaluationService {
         return enqueue(actor,req,Origin.NEW);
     }
 
+    /** What people read: V1, V2 or V2.1. */
+    static String evaluatorName(Object evaluator,Object version) {
+        return version==null ? (String) evaluator : "V"+version;
+    }
+
     private static String version(String evaluator) {
         require(evaluator==null || V1.equals(evaluator) || V2.equals(evaluator),"Choose evaluator V1 or V2.");
         return evaluator==null ? V1 : evaluator;
@@ -176,7 +183,7 @@ public class LabEvaluationService {
         for (var a:req.assignments()) {
             var work=works.get(a.workId());
             require(work!=null,"Refresh the page and choose the lab week again.");
-            var profile=EvaluatorV2Profiles.forSubject(work.courseName());
+            var profile=EvaluatorV2Profiles.of(work.evaluatorProfile(),work.courseName());
             require(profile!=null,"Evaluator V2 has no profile for "+work.courseName()+" yet. Choose V1.");
             require(a.manual()==null || a.manual().isBlank(),
                     "Evaluator V2 reads the lab manual PDF of the week. Remove the pasted manual text or choose V1.");
@@ -287,7 +294,7 @@ public class LabEvaluationService {
         Map<String, Map<String, Object>> statuses = new LinkedHashMap<>();
         // Reports are private to the administrator who asked for them, but work that is being evaluated is busy for everyone.
         db.query("""
-                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.evaluator,j.owner_id=? AS mine,v.decision,v.note
+                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.evaluator,j.evaluator_version,j.owner_id=? AS mine,v.decision,v.note
                 FROM lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id
                 LEFT JOIN lab_evaluation_reviews v ON v.job_id=s.job_id AND v.work_id=s.work_id AND v.student_id=s.student_id
                 WHERE s.work_id=? AND (j.owner_id=? OR s.active=1)
@@ -302,7 +309,7 @@ public class LabEvaluationService {
                     && "EVALUATED".equals(statuses.get(student).get("status"))) return;
             var entry=new LinkedHashMap<String,Object>();
             entry.put("status",state);
-            entry.put("evaluator",rs.getString("evaluator"));
+            entry.put("evaluator",evaluatorName(rs.getString("evaluator"),rs.getString("evaluator_version")));
             if (rs.getBoolean("mine")) entry.put("jobId",rs.getString("job_id"));
             if (noReport) entry.put("message",rs.getString("message"));
             if ("EVALUATED".equals(state)) {
@@ -322,7 +329,7 @@ public class LabEvaluationService {
         var metaRows = db.queryForList("""
                 SELECT w.id AS workId, w.week_number AS weekNumber, w.title AS weekTitle,
                        w.workbook_key AS workbookKey,
-                       c.lab_name AS courseName, s.branch, s.year_level AS yearLevel,
+                       c.lab_name AS courseName, c.evaluator_profile AS evaluatorProfile, s.branch, s.year_level AS yearLevel,
                        s.section_name AS sectionName, s.session_year AS sessionYear, s.semester,
                        (SELECT COUNT(*) FROM academic_work_resources r WHERE r.work_id = w.id AND LOWER(r.original_filename) LIKE '%.pdf') AS pdfManualCount
                 FROM academic_work w
@@ -347,7 +354,7 @@ public class LabEvaluationService {
             weekMeta.put("semester", m.get("semester"));
             weekMeta.put("manualAvailable", hasManual);
             // Null: this subject cannot use V2.
-            weekMeta.put("v2Profile", EvaluatorV2Profiles.label(m.get("courseName")));
+            weekMeta.put("v2Profile", EvaluatorV2Profiles.label(m.get("evaluatorProfile"), m.get("courseName")));
         }
 
         var response = new LinkedHashMap<String, Object>();
@@ -434,6 +441,7 @@ public class LabEvaluationService {
         data.put("runNo",r.get("run_no"));
         data.put("silent",r.get("silent"));
         data.put("evaluator",r.get("evaluator"));
+        data.put("evaluatorName",evaluatorName(r.get("evaluator"),r.get("evaluator_version")));
         data.put("message",r.get("message"));
         data.put("notification",r.get("notification"));
         return data;
@@ -444,7 +452,7 @@ public class LabEvaluationService {
         String placeholders = workIds.stream().map(id -> "?").collect(Collectors.joining(","));
         var rows = db.queryForList("""
                 SELECT w.id AS workId, w.week_number AS weekNumber, w.title AS weekTitle,
-                       c.lab_name AS courseName, s.section_name AS sectionName,
+                       c.lab_name AS courseName, c.evaluator_profile AS evaluatorProfile, s.section_name AS sectionName,
                        s.branch, s.year_level AS yearLevel
                 FROM academic_work w
                 JOIN academic_labs l ON l.id = w.lab_id
@@ -453,7 +461,7 @@ public class LabEvaluationService {
                 WHERE w.id IN (""" + placeholders + ")", workIds.toArray());
         Map<Long,Map<String,Object>> map = new HashMap<>();
         for (var r : rows) {
-            r.put("v2Profile", EvaluatorV2Profiles.label(r.get("courseName")));
+            r.put("v2Profile", EvaluatorV2Profiles.label(r.remove("evaluatorProfile"), r.get("courseName")));
             map.put(((Number) r.get("workId")).longValue(), r);
         }
         return map;
@@ -478,25 +486,43 @@ public class LabEvaluationService {
         data.put("results",result==null ? List.of() : decode(result,ResultBatch.class).results());
         // Which report pages exist, as "work/student". The pages themselves are large and are loaded one at a time.
         Map<String,List<String>> pages=new HashMap<>();
-        db.query("SELECT work_id,student_id,report_html IS NOT NULL,student_html IS NOT NULL FROM lab_evaluation_artifacts WHERE job_id=?",rs -> {
+        db.query("SELECT work_id,student_id,report_html IS NOT NULL,student_html IS NOT NULL,transcript IS NOT NULL FROM lab_evaluation_artifacts WHERE job_id=?",rs -> {
             var views=new ArrayList<String>();
             if (rs.getBoolean(3)) views.add("faculty");
             if (rs.getBoolean(4)) views.add("student");
+            if (rs.getBoolean(5)) views.add("ocr");
             pages.put(rs.getLong(1)+"/"+rs.getString(2),views);
         },id);
         data.put("reportPages",pages);
         return data;
     }
 
-    /** One stored report page. It is sent as text, so a browser never opens it as a page of the portal itself. */
+    /** One stored page of the administrator's own job. */
     public Map<String,Object> reportPage(User actor,String id,long workId,String studentId,String view) {
         admin(actor);
-        require("faculty".equals(view) || "student".equals(view),"Choose the faculty or the student report.");
-        return db.queryForList("SELECT j.evaluator,"+("faculty".equals(view) ? "a.report_html" : "a.student_html")+" AS html"
+        if (db.queryForObject("SELECT COUNT(*) FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",Integer.class,id,actor.getId())==0) {
+            throw new ResourceNotFoundException("This report page was not found.");
+        }
+        return storedPage(id,workId,studentId,view);
+    }
+
+    private static final Map<String,String> PAGES=Map.of("faculty","report_html","student","student_html","ocr","transcript");
+
+    /**
+     * The faculty report, the student report or the OCR text. The caller has checked who may see it.
+     * It is sent as text, so a browser never opens it as a page of the portal itself.
+     */
+    Map<String,Object> storedPage(String id,long workId,String studentId,String view) {
+        String column=PAGES.get(view);
+        require(column!=null,"Choose the faculty report, the student report or the OCR text.");
+        var row=db.queryForList("SELECT j.evaluator,j.evaluator_version,a."+column+" AS page"
                         +" FROM lab_evaluation_artifacts a JOIN lab_evaluation_jobs j ON j.id=a.job_id"
-                        +" WHERE a.job_id=? AND j.owner_id=? AND a.work_id=? AND a.student_id=?",id,actor.getId(),workId,studentId)
-                .stream().filter(row -> row.get("html")!=null).findFirst()
+                        +" WHERE a.job_id=? AND a.work_id=? AND a.student_id=?",id,workId,studentId)
+                .stream().filter(r -> r.get("page")!=null).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("This report page was not found."));
+        String page=(String) row.get("page"),name=evaluatorName(row.get("evaluator"),row.get("evaluator_version"));
+        return "ocr".equals(view) ? Map.of("evaluator",name,"text",EvaluationExportService.ocrText(decode(page,com.fasterxml.jackson.databind.JsonNode.class)))
+                : Map.of("evaluator",name,"html",page);
     }
 
     @Transactional
@@ -598,6 +624,7 @@ public class LabEvaluationService {
         // A workstation that does not know V2 would answer without a version. Its V1 result must not pass as V2.
         require(evaluator.equals(version(batch.evaluator())),"The results come from a different evaluator.");
         boolean v2=V2.equals(evaluator);
+        require(batch.evaluatorVersion()==null || v2 && batch.evaluatorVersion().matches("2(\\.\\d{1,3})?"),"The results come from an unknown version.");
         var settings=payload.settings().stream().collect(Collectors.toMap(Assignment::workId, Function.identity()));
         var byStudent=payload.handins().stream().collect(Collectors.toMap(h->h.workId()+"/"+h.studentId(), Function.identity()));
         int drafts=0;
@@ -661,10 +688,10 @@ public class LabEvaluationService {
         // Only the winning lease may trigger a single notification, after saving the reports.
         tx.executeWithoutResult(status -> {
         int updated=db.update("""
-                UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?
+                UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?,evaluator_version=?
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
                 """,state,count,skipped,encode(new ResultBatch(batch.results().stream().map(Result::withoutArtifacts).toList())),
-                message,mail?"PENDING":"NOT_SENT",id,lease,System.currentTimeMillis());
+                message,mail?"PENDING":"NOT_SENT",batch.evaluatorVersion(),id,lease,System.currentTimeMillis());
         if(updated!=1) throw new LeaseExpired();
         db.update("DELETE FROM lab_evaluation_students WHERE job_id=?",id);
         db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state,marks,message) VALUES(?,?,?,?,?,?,?)",

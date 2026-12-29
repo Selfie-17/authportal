@@ -36,7 +36,7 @@ import java.util.zip.ZipInputStream;
 @Slf4j
 public class AcademicWorkService {
     private static final String LAB = """
-            SELECT l.id,c.lab_name AS name,s.id AS sectionId,s.branch,s.session_year AS sessionYear,
+            SELECT l.id,c.id AS courseId,c.lab_name AS name,s.id AS sectionId,s.branch,s.session_year AS sessionYear,
                    s.semester,s.year_level AS year,s.section_name AS section
             FROM academic_labs l JOIN academic_sections s ON s.id=l.section_id
             JOIN academic_lab_courses c ON c.id=l.course_id
@@ -149,7 +149,7 @@ public class AcademicWorkService {
 
     public List<Map<String, Object>> facultyLabs(User actor) {
         return jdbc.queryForList("""
-                SELECT l.id,c.lab_name AS name,s.id AS sectionId,s.branch,s.session_year AS sessionYear,
+                SELECT l.id,c.id AS courseId,c.lab_name AS name,s.id AS sectionId,s.branch,s.session_year AS sessionYear,
                        s.semester,s.year_level AS year,s.section_name AS section,
                        COALESCE(wc.totalWeeks,0) AS weekCount,
                        COALESCE(wc.publishedWeeks,0) AS publishedCount

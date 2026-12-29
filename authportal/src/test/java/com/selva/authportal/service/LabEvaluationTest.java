@@ -50,7 +50,7 @@ class LabEvaluationTest {
         mvc.perform(get(url).with(user("faculty").roles("TEACHER"))).andExpect(status().isForbidden());
         mvc.perform(post(worker+"/claim").with(user(principal))).andExpect(status().isForbidden());
         var work=new AiExportService.WorkRow(42,1,1,"Arrays","",true,true,true,null,1L,
-                null,null,1,2,"DS",null,3,"1","CSE","E1",2098,2);
+                null,null,1,2,"DS",null,3,"1","CSE","E1",2098,2,null);
         var entry=new AiExportService.StudentExportItem("DEMO",502L,1,1L,false,"submitted",
                 false,false,List.of(),List.of(),List.of());
         var snapshot=new AiExportService.ExportSnapshot("test",Instant.now(),"snapshot",null,
@@ -124,7 +124,7 @@ class LabEvaluationTest {
         var admin = account("lab-sel-owner", Role.ADMIN);
         var principal = new CustomUserDetails(admin);
         var work = new AiExportService.WorkRow(42, 1, 1, "Arrays", "", true, true, true, null, 1L,
-                null, null, 1, 2, "DS", null, 3, "1", "CSE", "E1", 2098, 2);
+                null, null, 1, 2, "DS", null, 3, "1", "CSE", "E1", 2098, 2,null);
         var s1 = new AiExportService.StudentExportItem("S001", 601L, 1, 1L, false, "submitted",
                 false, false, List.of(), List.of(), List.of());
         var s2 = new AiExportService.StudentExportItem("S002", 602L, 1, 1L, false, "submitted",
@@ -201,7 +201,7 @@ class LabEvaluationTest {
         var admin = account("lab-review-owner", Role.ADMIN);
         var principal = new CustomUserDetails(admin);
         var work = new AiExportService.WorkRow(42, 1, 1, "Python", "", true, true, true, null, 1L,
-                null, null, 1, 2, "DSP", null, 3, "1", "CSE", "Week 1", 2098, 2);
+                null, null, 1, 2, "DSP", null, 3, "1", "CSE", "Week 1", 2098, 2,null);
         var s1 = new AiExportService.StudentExportItem("R001", 701L, 1, 1L, false, "submitted",
                 false, false, List.of(), List.of(), List.of());
         var s2 = new AiExportService.StudentExportItem("R002", 702L, 1, 1L, false, "submitted",

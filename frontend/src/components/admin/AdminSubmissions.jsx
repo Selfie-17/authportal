@@ -7,7 +7,7 @@ import { ACADEMIC_API, downloadAcademic } from '../../services/academicsService'
 import { adminService } from '../../services/adminService';
 import { submissionService } from '../../services/submissionService';
 
-const PdfPreview = lazy(() => import('./SubmissionPdfPreview'));
+const FileViewer = lazy(() => import('../files/FileViewer'));
 
 const NO_FILTERS = {
   sessionYear: '', semester: '', courseId: '', week: '', branch: '', year: '', section: '',
@@ -16,7 +16,9 @@ const NO_FILTERS = {
 const NO_OPTIONS = { sessionYears: [], years: [], sections: [], branches: [], courses: [] };
 
 export const academicYear = (year) => `${year}–${year + 1}`;
-const isPdf = (file) => /\.pdf$/i.test(file.originalFilename);
+const filePath = (submission, file) => (submission.source === 'LAB' ? `${ACADEMIC_API}/files/${file.id}` : `/api/submissions/${submission.id}/files/${file.id}`);
+const detailsOf = (sub) => [sub.studentId, sub.userName, `Week ${sub.week}`, sub.courseName, `${sub.branch || ''} ${sub.year} Section ${sub.section}`.trim(),
+  `${academicYear(sub.sessionYear)}, Semester ${sub.semester}`, `v${sub.version}`].filter(Boolean).join(' · ');
 
 /** The filters that are set, as the server expects them. */
 const chosen = (filters) => Object.fromEntries(Object.entries(filters)
@@ -331,11 +333,9 @@ export default function AdminSubmissions({ onDeleted, onError }) {
                           <button type="button" className="btn-file-chip" onClick={() => handleDownload(sub, f)} title={`Download ${f.originalFilename}`}>
                             ⬇️ {f.originalFilename}
                           </button>
-                          {isPdf(f) && (
-                            <button type="button" className="btn-file-chip" onClick={() => setPreview({ submission: sub, fileId: f.id })} aria-label={`Preview ${f.originalFilename} of ${sub.studentId}`}>
-                              View
-                            </button>
-                          )}
+                          <button type="button" className="btn-file-chip" onClick={() => setPreview({ submission: sub, fileId: f.id })} aria-label={`View ${f.originalFilename} of ${sub.studentId}`}>
+                            View
+                          </button>
                         </span>
                       ))}
                     </div>
@@ -373,10 +373,10 @@ export default function AdminSubmissions({ onDeleted, onError }) {
       {!loading && !error && <Pagination currentPage={page} totalItems={totalItems} itemsPerPage={size} onPageChange={setPage} />}
       {preview && (
         <Suspense fallback={null}>
-          <PdfPreview
-            submission={preview.submission}
-            files={preview.submission.files.filter(isPdf)}
-            initialFileId={preview.fileId}
+          <FileViewer
+            files={preview.submission.files.map((f) => ({ id: f.id, name: f.originalFilename, path: filePath(preview.submission, f) }))}
+            initialId={preview.fileId}
+            details={detailsOf(preview.submission)}
             onClose={() => setPreview(null)}
           />
         </Suspense>

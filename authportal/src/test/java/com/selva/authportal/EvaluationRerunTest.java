@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -59,6 +60,7 @@ class EvaluationRerunTest {
 
     private User admin;
     private User other;
+    private List<User> students;
     private long week;
 
     @BeforeEach
@@ -68,12 +70,13 @@ class EvaluationRerunTest {
         User teacher = fixture.user("Rerun Teacher", "rerun.t@example.test", Role.TEACHER);
         admin = fixture.user("Rerun Admin", "rerun.admin@example.test", Role.ADMIN);
         other = fixture.user("Other Admin", "rerun.other@example.test", Role.ADMIN);
-        var students = new ArrayList<User>();
+        students = new ArrayList<>();
         for (String id : IDS) students.add(fixture.student(id, SCOPE, "E2", "1"));
         long lab = fixture.lab(SCOPE, fixture.course(SCOPE, "RERUNS"), fixture.section(SCOPE, "E2", "1"), teacher);
         works.lab(teacher, lab);
         week = fixture.publishedWeek(teacher, lab, 1);
-        for (User student : students) works.submit(student, week, List.of(LabFixture.code("a.c"), LabFixture.pdf("r.pdf")));
+        for (int i = 0; i < IDS.size(); i++) works.submit(students.get(i), week, List.of(LabFixture.code("Main program.c"), LabFixture.pdf("r.pdf"),
+                new MockMultipartFile("files", "notes " + IDS.get(i) + ".ipynb", "application/json", notebook(IDS.get(i)).getBytes())));
         when(email.isConfigured()).thenReturn(true);
         when(email.sendEmail(anyString(), anyString(), anyString())).thenReturn(EmailSendResult.builder().success(true).build());
     }
@@ -113,6 +116,10 @@ class EvaluationRerunTest {
                 "faculty_view", Map.of("experiments", List.of(Map.of("experiment_id", "E1", "marks", Map.of("total", score * 5, "dimensions", dims)))));
         return new Result(week, id, ((Number) hand.get("id")).longValue(), ((Number) hand.get("revision")).intValue(),
                 status, "Test " + status, draft, transcript, html);
+    }
+
+    private static String notebook(String id) {
+        return "{\"cells\":[],\"metadata\":{\"of\":\"" + id + "\"},\"nbformat\":4,\"nbformat_minor\":5}";
     }
 
     private static Map<String, Object> ocr(String text) {
@@ -207,39 +214,58 @@ class EvaluationRerunTest {
     }
 
     @Test
-    void zipHoldsReportsOcrManualAndPdfsOnRequest() throws Exception {
+    void zipHoldsReportsOcrManualAndEveryOriginalFile() throws Exception {
         String first = queue();
         finish(row(IDS.get(0), "DRAFT", 10, ocr("first reading"), "<html>first</html>"),
                 row(IDS.get(1), "SKIPPED", 0, ocr("held reading"), "<html>must not be stored</html>"), row(IDS.get(2), "DRAFT", 11, null, null));
         String stored = jdbc.queryForObject("SELECT result_json FROM lab_evaluation_jobs WHERE id=?", String.class, first);
         assertThat(stored).doesNotContain("first reading", "<html>", "transcript", "reportHtml");
 
-        var files = unzip(new EvaluationExportService.ExportRequest(first, null, false));
+        // Handed in again after the evaluation: the ZIP keeps the files that were evaluated.
+        works.submit(students.get(0), week, List.of(LabFixture.code("newer.c"), LabFixture.pdf("newer.pdf")));
+        var files = unzip(new EvaluationExportService.ExportRequest(first, null));
         String root = "Week-01__W" + week + "/", students = root + "students/";
-        assertThat(files.keySet()).containsExactlyInAnyOrder("manifest.json", root + "lab-manual/Week_1_Manual.pdf",
+        var expected = new ArrayList<>(List.of("manifest.json", root + "lab-manual/Week_1_Manual.pdf",
                 students + IDS.get(0) + "/evaluation.json", students + IDS.get(0) + "/report.html", students + IDS.get(0) + "/ocr.txt", students + IDS.get(0) + "/ocr.json",
-                students + IDS.get(1) + "/ocr.txt", students + IDS.get(1) + "/ocr.json", students + IDS.get(2) + "/evaluation.json");
+                students + IDS.get(1) + "/ocr.txt", students + IDS.get(1) + "/ocr.json", students + IDS.get(2) + "/evaluation.json"));
+        for (String id : IDS) for (String name : List.of("Main program.c", "notes " + id + ".ipynb", "r.pdf")) expected.add(students + id + "/original_files/" + name);
+        assertThat(files.keySet()).containsExactlyInAnyOrderElementsOf(expected);
         assertThat(new String(files.get(root + "lab-manual/Week_1_Manual.pdf"))).startsWith("%PDF");
         assertThat(new String(files.get(students + IDS.get(0) + "/ocr.txt"))).contains("Page 1", "first reading");
+        // Unchanged, and each student's own.
+        for (String id : IDS) {
+            assertThat(new String(files.get(students + id + "/original_files/notes " + id + ".ipynb"))).isEqualTo(notebook(id));
+            assertThat(new String(files.get(students + id + "/original_files/Main program.c"))).isEqualTo("int main(){return 0;}");
+        }
         // Reports from before this change have no stored page or OCR text, and the ZIP says so.
-        assertThat(json.readTree(files.get("manifest.json")).at("/weeks/0/students/2/missing").toString()).contains("report.html", "ocr.txt");
+        var manifest = json.readTree(files.get("manifest.json"));
+        assertThat(manifest.at("/weeks/0/students/2/missing").toString()).contains("report.html", "ocr.txt");
+        assertThat(manifest.at("/weeks/0/students/0/original_files")).hasSize(3);
+        assertThat(manifest.at("/unavailable_files")).isEmpty();
 
-        var withPdfs = unzip(new EvaluationExportService.ExportRequest(first, null, true));
-        assertThat(withPdfs.keySet()).containsAll(files.keySet()).contains(students + IDS.get(0) + "/record.pdf", students + IDS.get(1) + "/record.pdf");
-        assertThat(withPdfs).hasSize(files.size() + 3);
+        // A lost file is named in a notice and in the manifest. The rest is still there.
+        String lost = jdbc.queryForObject("SELECT f.storage_key FROM academic_handin_files f JOIN academic_handins h ON h.id=f.handin_id "
+                + "WHERE h.work_id=? AND h.student_id=? AND f.filename='r.pdf'", String.class, week, IDS.get(1));
+        jdbc.update("UPDATE academic_handin_files SET storage_key='academics/lost.pdf' WHERE storage_key=?", lost);
+        var partial = unzip(new EvaluationExportService.ExportRequest(first, null));
+        expected.remove(students + IDS.get(1) + "/original_files/r.pdf");
+        expected.add("MISSING_FILES_NOTICE.txt");
+        assertThat(partial.keySet()).containsExactlyInAnyOrderElementsOf(expected);
+        assertThat(new String(partial.get("MISSING_FILES_NOTICE.txt"))).startsWith("1 files").contains(IDS.get(1) + "/original_files/r.pdf (missing from file storage)");
+        assertThat(json.readTree(partial.get("manifest.json")).at("/weeks/0/students/1/missing").toString()).contains("original_files/r.pdf");
 
         // For a week, the newest report counts. A later failed run does not hide an earlier report.
         jobs.forceRerun(admin, first, null, null);
         finish(row(IDS.get(0), "DRAFT", 18, ocr("second reading"), "<html>second</html>"),
                 row(IDS.get(1), "DRAFT", 15, null, "<html>new</html>"), row(IDS.get(2), "FAILED", 0, null, null));
-        var newest = unzip(new EvaluationExportService.ExportRequest(null, List.of(week), false));
+        var newest = unzip(new EvaluationExportService.ExportRequest(null, List.of(week)));
         assertThat(new String(newest.get(students + IDS.get(0) + "/report.html"))).contains("second");
         assertThat(newest).containsKeys(students + IDS.get(1) + "/evaluation.json", students + IDS.get(2) + "/evaluation.json");
-        assertThat(new String(unzip(new EvaluationExportService.ExportRequest(first, null, false)).get(students + IDS.get(0) + "/report.html"))).contains("first");
+        assertThat(new String(unzip(new EvaluationExportService.ExportRequest(first, null)).get(students + IDS.get(0) + "/report.html"))).contains("first");
 
-        assertThatThrownBy(() -> exports.prepare(other, new EvaluationExportService.ExportRequest(first, null, false))).isInstanceOf(ResourceNotFoundException.class);
-        for (var wrong : Arrays.asList(null, new EvaluationExportService.ExportRequest(null, List.of(), false),
-                new EvaluationExportService.ExportRequest(first, List.of(week), false), new EvaluationExportService.ExportRequest(null, List.of(1L), false))) {
+        assertThatThrownBy(() -> exports.prepare(other, new EvaluationExportService.ExportRequest(first, null))).isInstanceOf(ResourceNotFoundException.class);
+        for (var wrong : Arrays.asList(null, new EvaluationExportService.ExportRequest(null, List.of()),
+                new EvaluationExportService.ExportRequest(first, List.of(week)), new EvaluationExportService.ExportRequest(null, List.of(1L)))) {
             assertThatThrownBy(() -> exports.prepare(admin, wrong)).isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -289,12 +315,15 @@ class EvaluationRerunTest {
         // The profile must be the one of the subject.
         assertThatThrownBy(() -> jobs.complete(claim.id(), claim.lease(), new ResultBatch(List.of(first, rows.get(1), rows.get(2)), "V2")))
                 .isInstanceOf(IllegalArgumentException.class);
-        jobs.complete(claim.id(), claim.lease(), new ResultBatch(rows, "V2"));
+        for (String wrong : List.of("9.9", "2.1<b>")) {
+            assertThatThrownBy(() -> jobs.complete(claim.id(), claim.lease(), new ResultBatch(rows, "V2", wrong))).isInstanceOf(IllegalArgumentException.class);
+        }
+        jobs.complete(claim.id(), claim.lease(), new ResultBatch(rows, "V2", "2.1"));
 
         var done = jobs.detail(admin, job);
-        assertThat(done).containsEntry("evaluator", "V2").containsEntry("status", "PARTIAL").containsEntry("notification", "NOT_SENT")
+        assertThat(done).containsEntry("evaluator", "V2").containsEntry("evaluatorName", "V2.1").containsEntry("status", "PARTIAL").containsEntry("notification", "NOT_SENT")
                 .containsEntry("silent", true).containsEntry("reportPages", Map.of(week + "/" + IDS.get(0), List.of("faculty", "student")));
-        assertThat(jobs.reportPage(admin, job, week, IDS.get(0), "student")).containsEntry("html", "<html>student page</html>").containsEntry("evaluator", "V2");
+        assertThat(jobs.reportPage(admin, job, week, IDS.get(0), "student")).containsEntry("html", "<html>student page</html>").containsEntry("evaluator", "V2.1");
         assertThatThrownBy(() -> jobs.reportPage(other, job, week, IDS.get(0), "faculty")).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> jobs.reportPage(admin, job, week, IDS.get(1), "faculty")).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> jobs.reportPage(admin, job, week, IDS.get(0), "x")).isInstanceOf(IllegalArgumentException.class);
@@ -307,13 +336,45 @@ class EvaluationRerunTest {
         finishV2("V2", row(IDS.get(2), "FAILED", 0, null, null));
         // A forced run uses the chosen version, V1 without a choice, and keeps the earlier reports.
         String forced = (String) jobs.forceRerun(admin, job, null, null).get("id");
-        assertThat(jobs.detail(admin, forced)).containsEntry("evaluator", "V1").containsEntry("runNo", 2);
+        assertThat(jobs.detail(admin, forced)).containsEntry("evaluator", "V1").containsEntry("evaluatorName", "V1").containsEntry("runNo", 2);
         var v1 = jobs.claim();
         assertThat(v1.assignments().getFirst().profile()).isEqualTo("data_structures_lab");
         jobs.complete(v1.id(), v1.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toList()));
         assertThat(jobs.forceRerun(admin, forced, null, "V2")).containsEntry("evaluator", "V2");
         assertThat(jobs.detail(admin, job).get("results")).isEqualTo(done.get("results"));
         verify(email, never()).sendEmail(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void aRenamedSubjectKeepsItsProfileItsReportsAndItsStudents() {
+        subject("DSP");
+        long course = jdbc.queryForObject("SELECT id FROM academic_lab_courses WHERE session_year=2094 AND branch='MME'", Long.class);
+        String before = queue();
+        finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));
+        String queued = queueV2(); // waiting while the name changes
+        academicAdmin.renameCourse(admin, course, "Data Science with Python");
+        academicAdmin.renameCourse(admin, course, "Python for Data Science");
+
+        assertThat((List<Map<String, Object>>) jobs.detail(admin, before).get("workMeta")).singleElement()
+                .satisfies(meta -> assertThat(meta).containsEntry("courseName", "Python for Data Science").containsKey("v2Profile").doesNotContainEntry("v2Profile", null));
+        assertThat(jobs.detail(admin, before).get("results")).asList().hasSize(3);
+        assertThat(jobs.claim()).satisfies(claim -> {
+            assertThat(claim.id()).isEqualTo(queued);
+            assertThat(claim.assignments().getFirst().profile()).isEqualTo("basic_python");
+            assertThat(jobs.download(claim.id(), claim.lease())).isNotNull();
+        });
+        finishAll();
+        assertThat(jobs.forceRerun(admin, before, null, "V1")).containsEntry("evaluator", "V1");
+        // A subject without a profile does not get one from a rename.
+        subject("RERUNS");
+        jdbc.update("UPDATE academic_lab_courses SET evaluator_profile=NULL WHERE id=?", course);
+        academicAdmin.renameCourse(admin, course, "Metallurgy");
+        assertThat(jdbc.queryForMap("SELECT evaluator_profile FROM academic_lab_courses WHERE id=?", course)).containsEntry("evaluator_profile", null);
+    }
+
+    private void finishAll() {
+        jdbc.update("UPDATE lab_evaluation_jobs SET state='FAILED',lease_id=NULL WHERE owner_id=? AND state='RUNNING'", admin.getId());
+        jdbc.update("UPDATE lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id SET s.state='FAILED' WHERE j.owner_id=? AND s.state='RUNNING'", admin.getId());
     }
 
     @Test

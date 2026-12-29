@@ -226,13 +226,21 @@ Python checks that every manual question appears once and that every quoted line
 - The OCR sometimes writes a page of lines as one HTML table (26 of 413 saved pages). V2.1 turns it back into lines. Only the OCR's own table form is changed. A Python line without its colon is never "Right".
 - When one program has several mistakes, each one is tested without the others. A correction that is not needed goes to faculty only.
 
-**Choosing the version:** `"kit"` in `settings.json` is "v2.1" or "v2". The portal's evaluator "V2" uses it for every new job. The portal has no separate entry for V2.1. No change to the JAR, the database or nginx was needed.
+**Choosing the version:** `"kit"` in `settings.json` is "v2.1" or "v2". The portal's evaluator "V2" uses it for every new job. Since portal 2.1 the pages show it as "V2.1": the result file carries `evaluatorVersion` (from `"kit"`), and the job keeps it. The value in the API and the database stays "V2".
 
 **Stopped job:** the V2 job 445ab9cb (42 students) was stopped on 2026-12-29 at the user's request. It is marked as failed in the portal with the message "Stopped by the administrator", so the worker does not take it again. The user starts a new one. Do not start it.
 
 **Also fixed:** in a portal job with several weeks, the second week stopped with "GPU busy", because the model of the week before was still loaded. This was in V2 as well.
 
 **Live since 2026-12-29, 14:02.** Only the evaluation worker was restarted. The portal and nginx did not change.
+
+### Portal 2.1 (2026-12-29)
+
+- The JAR is now `authportal-2.1.jar`, and `/health` names the version. Migration V38 adds two empty columns (the kept profile of a subject, the exact version of a job).
+- Teachers see the report pages and the OCR text of the drafts of their own labs, also when V2 made no report ("No report, needs your check"). The list of submissions renews itself every minute.
+- The evaluation ZIP holds every file that the student handed in, with its own name, in `students/<ID>/original_files/`. A file that cannot be read is named in `MISSING_FILES_NOTICE.txt` and in the manifest.
+- A subject can get another name. Its evaluator profile stays, because the profile is kept with the subject at the first change.
+- One V2.1 student takes longer on real records than in the tests: the first one of a live job took about 27 minutes after the OCR.
 
 **Results with qwen3.5:9b on invented students.** The full runs came before the last small fixes. Afterwards only the questions that these fixes affect were tested again.
 

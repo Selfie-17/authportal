@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ACADEMIC_API, ADMIN_ACADEMIC_API, sendAcademic } from '../../services/academicsService';
 import { AcademicTable, Field, Notice, Panel, Resource, Status, istTime, useAcademicResource } from './AcademicUI';
 import AcademicTracker from './AcademicTracker';
+import SubjectName from './SubjectName';
 
 function Choices({ label, name, options, selected = [] }) {
   const defaults = new Set(selected);
@@ -125,6 +126,11 @@ export default function LabAssignments({ base, data, onChanged }) {
               {data.courses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select></Field>
           </div>
+          <SubjectName key={course.id} courseId={course.id} name={course.name} onSaved={(name) => {
+            setCourseId(course.id);
+            setMessage(`The subject is now called ${name}.`);
+            onChanged();
+          }} />
         </div>
         <AcademicTable rows={labs} empty="This lab course has no assigned sections." columns={[
           ['Section', (lab) => <strong>{sectionLabel(lab)}</strong>],

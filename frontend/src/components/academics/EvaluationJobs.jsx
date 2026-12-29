@@ -13,13 +13,16 @@ const profiles = [
   ['26DA1181', 'ads_python_lab', 'Advanced Data Structures (Python)'],
 ];
 
+/** What people read. V2.1 is the present version behind the choice V2 ("kit" in lab-evaluator/settings.json). */
+export const EVALUATORS = { V1: 'V1', V2: 'V2.1' };
+
 /** Which evaluator runs. Always starts at V1. Without a V2 profile for the subject, V2 cannot be chosen. */
 export function EvaluatorSelect({ value, onChange, v2, disabled }) {
   return <label className="aie-filter-field aie-evaluator">
     <span>Evaluator</span>
     <select className="aie-select" value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
       <option value="V1">V1</option>
-      <option value="V2" disabled={!v2}>{v2 ? 'V2' : 'V2 (no profile for this subject)'}</option>
+      <option value="V2" disabled={!v2}>{v2 ? EVALUATORS.V2 : `${EVALUATORS.V2} (no profile for this subject)`}</option>
     </select>
   </label>;
 }
@@ -90,7 +93,7 @@ export function EvaluationForm({ rows, request, onQueued }) {
         <button type="submit" className="btn-admin-add-user" disabled={busy || !request || !rows.length}>
           {busy ? 'Queuing…' : `Start evaluation (${rows.length})`}
         </button>
-        <span className="academic-muted">{evaluator === 'V2' ? 'V2 uses the profile set for each subject and the manual PDF. No email is sent.'
+        <span className="academic-muted">{evaluator === 'V2' ? 'V2.1 uses the profile set for each subject and the manual PDF. No email is sent.'
           : 'Only your admin account receives a completion email.'} Students receive nothing.</span>
       </div>
     </form>
@@ -225,7 +228,7 @@ export function EvaluationJobs({ revision }) {
     <AcademicTable rows={jobs} empty="No evaluations yet. Choose lab assignments below." columns={[
       ['Started (IST)', job => istTime(new Date(job.createdAt))],
       ['Assignments', job => job.workIds.map(id => `#${id}`).join(', ')],
-      ['Evaluator', 'evaluator'],
+      ['Evaluator', 'evaluatorName'],
       ['Status', job => <><Status tone={job.status === 'COMPLETED' ? 'good' : active(job) ? 'neutral' : 'warn'}>{job.status}</Status>
         {job.message && <div>{job.message}</div>}</>],
       ['Reports', 'reportCount'], ['Skipped', 'skipped'], ['Failed', 'failed'], ['Admin email', job => job.silent ? 'Off' : job.notification],

@@ -107,6 +107,8 @@ print("private stderr", file=sys.stderr)
         process, result, config = attempt(v2, dict(evaluator="V2", results=[]))
         self.assertEqual(Path(process.call_args.args[0][1]).parts[-2:], ("lab-evaluator", "portal_run.py"))
         self.assertEqual((result, config["evaluator"]), (dict(evaluator="V2", results=[]), "V2"))
+        exact = dict(evaluator="V2", evaluatorVersion="2.1", results=[])
+        self.assertEqual(attempt(v2, dict(exact, private="no"))[1], exact)  # which V2 it was goes to the portal as well
         process, result, config = attempt(dict(CLAIM, evaluator="V1"), dict(results=[]))
         self.assertEqual(Path(process.call_args.args[0][1]).name, "portal_worker.py")
         self.assertEqual((result["evaluator"], "evaluator" in config), ("V1", False))

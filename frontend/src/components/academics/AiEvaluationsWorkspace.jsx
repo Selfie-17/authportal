@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ACADEMIC_API, academicData, academicRequest, downloadAcademic, downloadEvaluations, sendAcademic } from '../../services/academicsService';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ACADEMIC_API, academicData, downloadEvaluations, sendAcademic } from '../../services/academicsService';
 import AiExportPanel from './AiExportPanel';
-import { Draft, EvaluatorSelect } from './EvaluationJobs';
+import { Draft, EVALUATORS, EvaluatorSelect } from './EvaluationJobs';
+import ReportPages from './ReportPages';
+import SubmittedFiles from '../files/SubmittedFiles';
 import { pollJobs } from '../../utils/pollJobs';
 import Pagination from '../admin/Pagination';
 import { Notice, Status, currentTerm, formatSectionLabel, istTime, sessionLabel } from './AcademicUI';
 
+const FileViewer = lazy(() => import('../files/FileViewer'));
 const EVAL_API = `${ACADEMIC_API}/ai-evaluations`;
 const PAGE_SIZE = 25;
 
@@ -57,101 +60,6 @@ function CircleCheck({ checked, disabled, indeterminate, onChange, label }) {
         <span className="aie-check-dash" />
       ) : null}
     </button>
-  );
-}
-
-function PdfPreviewModal({ file, onClose }) {
-  const [url, setUrl] = useState('');
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!file) return undefined;
-    let objectUrl = '';
-    const controller = new AbortController();
-    academicRequest(`${ACADEMIC_API}/files/${file.id}`, { signal: controller.signal })
-      .then((res) => res.blob())
-      .then((blob) => {
-        if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
-        setUrl(objectUrl);
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) setError(err.message || 'Unable to load PDF preview.');
-      });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [file]);
-
-  if (!file) return null;
-  return (
-    <div className="aie-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={`Preview ${file.filename}`}>
-      <div className="aie-modal aie-modal-pdf" onClick={(e) => e.stopPropagation()}>
-        <div className="aie-modal-head">
-          <div>
-            <strong>{file.filename}</strong>
-          </div>
-          <div className="aie-modal-head-actions">
-            <button
-              type="button"
-              className="aie-btn-ghost"
-              onClick={() => downloadAcademic(`${ACADEMIC_API}/files/${file.id}`, file.filename)}
-            >
-              Download
-            </button>
-            <button type="button" className="aie-btn-ghost" onClick={onClose} aria-label="Close preview">✕</button>
-          </div>
-        </div>
-        <div className="aie-modal-pdf-body">
-          {error ? <Notice error>{error}</Notice> : url ? (
-            <iframe title={file.filename} src={url} className="aie-pdf-frame" />
-          ) : (
-            <div className="aie-muted-state">Loading PDF…</div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** One stored report page. The empty sandbox keeps it from running anything or reaching the portal. */
-function ReportPageModal({ page, onClose }) {
-  const [html, setHtml] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({ workId: page.workId, studentId: page.studentId, view: page.view });
-    academicData(`${EVAL_API}/${encodeURIComponent(page.jobId)}/report?${query}`, { signal: controller.signal, cache: 'no-store' })
-      .then((res) => { if (!controller.signal.aborted) setHtml(res.html); })
-      .catch((e) => { if (!controller.signal.aborted) setError(e.message || 'Unable to load the report.'); });
-    return () => controller.abort();
-  }, [page]);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  const title = `${page.view === 'student' ? 'Student' : 'Faculty'} report · ${page.studentId} · Evaluator ${page.evaluator}`;
-  return (
-    <div className="aie-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="aie-modal aie-modal-pdf" onClick={(e) => e.stopPropagation()}>
-        <div className="aie-modal-head">
-          <div>
-            <strong>{title}</strong>
-            <div className="aie-muted-sm">Draft. A teacher must check it before the marks count.</div>
-          </div>
-          <button type="button" className="aie-btn-ghost" onClick={onClose} aria-label="Close report" autoFocus>✕</button>
-        </div>
-        <div className="aie-modal-pdf-body">
-          {error ? <Notice error>{error}</Notice> : html ? (
-            <iframe title={title} sandbox="" srcDoc={html} className="aie-pdf-frame" />
-          ) : (
-            <div className="aie-muted-state">Loading report…</div>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -270,10 +178,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [dialogBusy, setDialogBusy] = useState(false);
   const sending = useRef(false); // two quick clicks arrive before the state changes
   const [dialogError, setDialogError] = useState('');
-  const [withPdfs, setWithPdfs] = useState(false);
   const [rerunWith, setRerunWith] = useState('V1');
-  const [reportPage, setReportPage] = useState(null);
-  const closeReport = useCallback(() => setReportPage(null), []);
 
   useEffect(() => pollJobs({
     load: (signal) => academicData(EVAL_API, { signal, cache: 'no-store' }),
@@ -324,7 +229,6 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
 
   const openDialog = (next) => {
     setDialogError('');
-    setWithPdfs(false);
     setRerunWith('V1');
     setDialog(next);
   };
@@ -338,12 +242,12 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
     setNotice('');
     try {
       if (kind === 'export') {
-        await downloadEvaluations({ jobId: job.id, studentPdfs: withPdfs });
+        await downloadEvaluations({ jobId: job.id });
         setNotice('Evaluation ZIP downloaded.');
       } else {
         const body = { evaluator: rerunWith, ...(student && { students: [{ workId: student.workId, studentId: student.studentId }] }) };
         const queued = await sendAcademic(`${EVAL_API}/${encodeURIComponent(job.id)}/force-rerun`, body, 'POST');
-        setNotice(`Re-run with ${queued.evaluator} queued for ${queued.studentCount} ${queued.studentCount === 1 ? 'student' : 'students'}. No email will be sent.${
+        setNotice(`Re-run with ${EVALUATORS[queued.evaluator]} queued for ${queued.studentCount} ${queued.studentCount === 1 ? 'student' : 'students'}. No email will be sent.${
           queued.leftOut ? ` ${queued.leftOut} left out because the submission no longer exists.` : ''}`);
         setReloadTick((v) => v + 1);
       }
@@ -428,7 +332,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                       {meta ? `Week ${meta.weekNumber}` : '—'}
                       {job.runNo > 1 && <span className="aie-muted-sm"> · Run {job.runNo}</span>}
                     </td>
-                    <td data-label="Evaluator">{job.evaluator}</td>
+                    <td data-label="Evaluator">{job.evaluatorName}</td>
                     <td data-label="Students">{total || '—'}</td>
                     <td data-label="Reports">{job.reportCount}</td>
                     <td data-label="Result">
@@ -494,7 +398,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               <h3 className="aie-section-title" style={{ fontSize: '1rem' }}>Student Reports</h3>
               {jobDetail && (
                 <p className="aie-section-sub">
-                  Evaluator {jobDetail.evaluator} · {jobDetail.reportCount} generated · {jobDetail.skipped} {jobDetail.evaluator === 'V2' ? 'need review' : 'skipped'} · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
+                  Evaluator {jobDetail.evaluatorName} · {jobDetail.reportCount} generated · {jobDetail.skipped} {jobDetail.evaluator === 'V2' ? 'need review' : 'skipped'} · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
                 </p>
               )}
             </div>
@@ -521,7 +425,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                   <summary>
                     <div className="aie-report-summary-left">
                       <strong>{row.studentId}</strong>
-                      <span className="aie-muted-sm">Week #{row.workId}{row.revision ? ` · Rev ${row.revision}` : ''} · Evaluator {jobDetail.evaluator}</span>
+                      <span className="aie-muted-sm">Week #{row.workId}{row.revision ? ` · Rev ${row.revision}` : ''} · Evaluator {jobDetail.evaluatorName}</span>
                     </div>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                       {row.handinId && jobDetail.canRerun && (
@@ -537,20 +441,11 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                           Re-run
                         </button>
                       )}
-                      {(jobDetail.reportPages?.[`${row.workId}/${row.studentId}`] || []).map((view) => (
-                        <button
-                          key={view}
-                          type="button"
-                          className="aie-btn-ghost"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setReportPage({ jobId: jobDetail.id, workId: row.workId, studentId: row.studentId, view, evaluator: jobDetail.evaluator });
-                          }}
-                        >
-                          {view === 'student' ? 'Student report' : 'Faculty report'}
-                        </button>
-                      ))}
+                      <ReportPages
+                        pages={jobDetail.reportPages?.[`${row.workId}/${row.studentId}`]}
+                        pathOf={(view) => `${EVAL_API}/${encodeURIComponent(jobDetail.id)}/report?${new URLSearchParams({ workId: row.workId, studentId: row.studentId, view })}`}
+                        about={`${row.studentId} · Evaluator ${jobDetail.evaluatorName}`}
+                      />
                       {row.evaluation && (
                         <button
                           type="button"
@@ -599,15 +494,10 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
           </ul>
         </JobDialog>
       )}
-      {reportPage && <ReportPageModal page={reportPage} onClose={closeReport} />}
       {dialog?.kind === 'export' && (
         <JobDialog title="Export evaluation ZIP" busy={dialogBusy} error={dialogError} onConfirm={confirmDialog} onClose={() => setDialog(null)}
           confirmLabel="Download ZIP">
-          <p style={{ marginTop: 0 }}>For each student: the evaluation, the OCR text and the report pages (HTML). The lab manual PDF of the week is included.</p>
-          <label className="aie-check-line">
-            <input type="checkbox" checked={withPdfs} disabled={dialogBusy} onChange={(e) => setWithPdfs(e.target.checked)} />
-            <span>Add the students’ PDF records (larger file)</span>
-          </label>
+          <p style={{ marginTop: 0 }}>For each student: the evaluation, the OCR text, the report pages (HTML) and all files that the student handed in (PDF, code and others). The lab manual PDF of the week is included.</p>
           <p className="aie-muted-sm" style={{ marginBottom: 0 }}>Older evaluations have no stored OCR text or report page. Re-run them to add these.</p>
         </JobDialog>
       )}
@@ -947,7 +837,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
   const handleConfirmSend = async () => {
     if (submitting || !selectedWorkId || selectedCount === 0 || !chosenProfile) return;
     if (v2 && !weekMeta?.manualAvailable) {
-      setError('Evaluator V2 needs the lab manual PDF of this week. Attach it or choose V1.');
+      setError('Evaluator V2.1 needs the lab manual PDF of this week. Attach it or choose V1.');
       return;
     }
     if (weekMeta && !weekMeta.manualAvailable && !manualText.trim()) {
@@ -976,7 +866,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
       setSelectedIds(new Set());
       setJobsRefresh((v) => v + 1);
       setStatusTick((v) => v + 1);
-      setNotice(`Queued ${selectedStudents.length} ${selectedStudents.length === 1 ? 'student' : 'students'} for AI evaluation with ${evaluator}. ${v2 ? 'No email will be sent.' : 'Only your admin email will be notified when ready.'}`);
+      setNotice(`Queued ${selectedStudents.length} ${selectedStudents.length === 1 ? 'student' : 'students'} for AI evaluation with ${EVALUATORS[evaluator]}. ${v2 ? 'No email will be sent.' : 'Only your admin email will be notified when ready.'}`);
     } catch (e) {
       setError(e.message || 'Could not queue evaluation job.');
     } finally {
@@ -1269,7 +1159,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                                   className="aie-pdf-btn"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setPreviewFile(primaryPdf);
+                                    setPreviewFile({ id: primaryPdf.id, files: row.pdfFiles, studentId: row.studentId });
                                   }}
                                 >
                                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1300,17 +1190,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                             <tr className="aie-expand-row">
                               <td colSpan={5}>
                                 <div className="aie-expand-files" onClick={(e) => e.stopPropagation()}>
-                                  {[...row.codeFiles, ...row.pdfFiles].map((f) => (
-                                    <button
-                                      key={f.id}
-                                      type="button"
-                                      className="sub-st-file-chip"
-                                      onClick={() => downloadAcademic(`${ACADEMIC_API}/files/${f.id}`, f.filename)}
-                                    >
-                                      <span className="sub-st-file-name">{f.filename}</span>
-                                      <span className="sub-st-file-dl">↓</span>
-                                    </button>
-                                  ))}
+                                  <SubmittedFiles files={[...row.codeFiles, ...row.pdfFiles]} details={row.studentId} />
                                 </div>
                               </td>
                             </tr>
@@ -1439,7 +1319,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                 <dt>Section</dt><dd>{selectedLabObj ? formatSectionLabel(selectedLabObj.section, selectedLabObj.branch) : '—'}</dd>
                 <dt>Week</dt><dd>Week {selectedWeekObj?.weekNumber}{selectedWeekObj?.title ? ` — ${selectedWeekObj.title}` : ''}</dd>
                 <dt>Selected students</dt><dd>{selectedCount}</dd>
-                <dt>Evaluator</dt><dd>{evaluator}</dd>
+                <dt>Evaluator</dt><dd>{EVALUATORS[evaluator]}</dd>
                 <dt>Evaluation profile</dt><dd>{chosenProfile}</dd>
               </dl>
               {weekMeta && !weekMeta.manualAvailable && !v2 && (
@@ -1470,7 +1350,12 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
         </div>
       )}
 
-      <PdfPreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      {previewFile && (
+        <Suspense fallback={null}>
+          <FileViewer files={previewFile.files.map((f) => ({ id: f.id, name: f.filename, path: `${ACADEMIC_API}/files/${f.id}` }))}
+            initialId={previewFile.id} details={previewFile.studentId} onClose={() => setPreviewFile(null)} />
+        </Suspense>
+      )}
     </div>
   );
 }

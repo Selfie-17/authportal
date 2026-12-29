@@ -49,7 +49,8 @@ public class HealthController {
         return ResponseEntity.ok(Map.of(
                 "status", "UP",
                 "timestamp", Instant.now().toString(),
-                "service", "authportal"
+                "service", "authportal",
+                "version", java.util.Objects.requireNonNullElse(getClass().getPackage().getImplementationVersion(), "development")
         ));
     }
 }

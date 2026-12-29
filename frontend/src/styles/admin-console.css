@@ -159,14 +159,6 @@
 .console-files td { overflow-wrap: anywhere; }
 .console-files :is(.revision-badge, .student-id-badge), .console-files td:last-child button { white-space: nowrap; }
 .console-files :is(th, td) { padding-inline: .75rem; }
-.console-pdf .pdf-modal-title-group, .console-pdf .pdf-modal-filename { min-width: 0; overflow-wrap: anywhere; }
-.console-pdf .pdf-modal-body { overflow: auto; }
-.console-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 1rem; padding: 1rem; }
-@media (max-width: 620px) {
-  .console-pdf { padding: 0; }
-  .console-pdf .pdf-modal-container { height: 100%; border-radius: 0; }
-  .console-pdf .pdf-modal-header { padding: .75rem; }
-}
 
 /* The import fields need more room than the title leaves on smaller desktops. */
 .admin-console .admin-header-row { flex-wrap: wrap; row-gap: 1rem; }

@@ -182,7 +182,8 @@ class Job:
             raise ValueError("Missing results")
         if data.get("evaluator", "V1") != self.evaluator:
             raise ValueError("Results of another evaluator")
-        return {"evaluator": self.evaluator, "results": data["results"]}
+        version = {"evaluatorVersion": data["evaluatorVersion"]} if data.get("evaluatorVersion") else {}
+        return {"evaluator": self.evaluator, **version, "results": data["results"]}
 
     def run(self):
         thread = threading.Thread(target=self.heartbeat, daemon=True)

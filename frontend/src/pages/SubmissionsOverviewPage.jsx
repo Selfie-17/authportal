@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ACADEMIC_API, academicData, downloadAcademic } from '../services/academicsService';
+import { useSearchParams } from 'react-router-dom';
+import { ACADEMIC_API, academicData } from '../services/academicsService';
 import { authService } from '../services/authService';
 import { SubmissionHistory } from '../components/academics/AcademicTracker';
 import AiDraftReview from '../components/academics/AiDraftReview';
+import SubmittedFiles from '../components/files/SubmittedFiles';
+import { useBackgroundTick } from '../utils/useBackgroundTick';
 import Pagination from '../components/admin/Pagination';
 import {
   AcademicLayout,
@@ -33,11 +36,6 @@ function uniqueSorted(values, numeric = false) {
   const unique = Array.from(new Set(values.filter((v) => v != null && v !== '')));
   if (numeric) return unique.map(Number).sort((a, b) => b - a);
   return unique.sort((a, b) => String(a).localeCompare(String(b)));
-}
-
-function getFileExt(name = '') {
-  const idx = name.lastIndexOf('.');
-  return idx >= 0 ? name.slice(idx + 1).toUpperCase() : 'FILE';
 }
 
 function statusBadge(status) {
@@ -72,35 +70,6 @@ function ChevronIcon({ expanded }) {
   );
 }
 
-function FileChip({ file }) {
-  const [busy, setBusy] = useState(false);
-  const ext = getFileExt(file.filename);
-  const handleDownload = async (e) => {
-    e.stopPropagation();
-    setBusy(true);
-    try {
-      await downloadAcademic(`${ACADEMIC_API}/files/${file.id}`, file.filename);
-    } catch (err) {
-      alert(`Failed to download file: ${err.message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <button
-      type="button"
-      className="sub-st-file-chip"
-      onClick={handleDownload}
-      disabled={busy}
-      title={`Download ${file.filename} (${ext})`}
-    >
-      <span className="sub-st-file-ext">{ext}</span>
-      <span className="sub-st-file-name">{file.filename}</span>
-      <span className="sub-st-file-dl" aria-hidden="true">{busy ? '…' : '↓'}</span>
-    </button>
-  );
-}
-
 function TableSkeleton() {
   return (
     <div className="sub-ov-skeleton-wrap" role="status" aria-label="Loading student submissions">
@@ -116,6 +85,9 @@ export default function SubmissionsOverviewPage() {
   const isAdmin = user?.role === 'ADMIN';
   const isTeacher = user?.role === 'TEACHER';
   const [showFilters, setShowFilters] = useState(false);
+  // The dashboard links here with the drafts that wait for the teacher, of every term.
+  const linked = useSearchParams()[0].get('status');
+  const linkedStatus = STATUS_OPTIONS.some(([value]) => value === linked) ? linked : null;
 
   const [filters, setFilters] = useState({
     sessionYear: '',
@@ -126,7 +98,7 @@ export default function SubmissionsOverviewPage() {
     facultyId: '',
     labId: '',
     weekNumber: '',
-    status: 'ALL',
+    status: linkedStatus || 'ALL',
     search: '',
   });
   const [searchInput, setSearchInput] = useState('');
@@ -140,6 +112,9 @@ export default function SubmissionsOverviewPage() {
   const [expandedKey, setExpandedKey] = useState(null);
 
   const abortRef = useRef(null);
+  const loadingRef = useRef(false);
+  const tick = useBackgroundTick();
+  const shownTick = useRef(tick);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -163,7 +138,7 @@ export default function SubmissionsOverviewPage() {
       .then((options) => {
         const year = options.defaultSessionYear;
         const semester = options.defaultSemester;
-        if ((options.labs || []).some((l) => Number(l.sessionYear) === Number(year) && Number(l.semester) === Number(semester))) {
+        if (!linkedStatus && (options.labs || []).some((l) => Number(l.sessionYear) === Number(year) && Number(l.semester) === Number(semester))) {
           setFilters((prev) => ({ ...prev, sessionYear: String(year), semester: String(semester) }));
         }
         setFilterOptions(options);
@@ -174,10 +149,14 @@ export default function SubmissionsOverviewPage() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [filterOptions, refreshTick, filters]); // after a failure, any change of the filters tries again
+  }, [filterOptions, refreshTick, filters, linkedStatus]); // after a failure, any change of the filters tries again
 
   useEffect(() => {
     if (!filterOptions) return undefined;
+    // New hand-ins and finished AI evaluations appear by themselves. This stays silent and never disturbs what is open.
+    const quiet = shownTick.current !== tick;
+    shownTick.current = tick;
+    if (quiet && loadingRef.current) return undefined;
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -197,24 +176,30 @@ export default function SubmissionsOverviewPage() {
     params.set('size', String(PAGE_SIZE));
     params.set('options', 'false');
 
-    setLoading(true);
-    setError('');
+    if (!quiet) {
+      loadingRef.current = true;
+      setLoading(true);
+      setError('');
+    }
     academicData(`${ACADEMIC_API}/submissions/students?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
         setData(res);
       })
       .catch((err) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || quiet) return;
         setData(null); // rows of the previous filters must not stand under the new ones
         setError(err.message || 'Unable to load student submissions.');
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (controller.signal.aborted) return;
+        loadingRef.current = false;
+        setLoading(false);
       });
+    return undefined; // the next request ends this one
+  }, [filters, page, refreshTick, isAdmin, filterOptions, tick]);
 
-    return () => controller.abort();
-  }, [filters, page, refreshTick, isAdmin, filterOptions]);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const allLabs = filterOptions?.labs || NONE;
   const allWeeks = filterOptions?.weeks || NONE;
@@ -557,9 +542,7 @@ export default function SubmissionsOverviewPage() {
                                       Submitted Files ({row.files?.length || 0})
                                     </span>
                                     {row.files && row.files.length > 0 ? (
-                                      <div className="sub-st-files-list">
-                                        {row.files.map((file) => <FileChip key={file.id} file={file} />)}
-                                      </div>
+                                      <SubmittedFiles files={row.files} details={`${row.studentId} · ${row.studentName} · ${row.labName} · Week ${row.weekNumber}`} />
                                     ) : (
                                       <span className="academic-muted">
                                         No files uploaded yet for Week {row.weekNumber}.
@@ -571,7 +554,7 @@ export default function SubmissionsOverviewPage() {
                                   {row.handinId && (
                                     <div className="sub-st-detail-history">
                                       <SubmissionHistory
-                                        key={`${row.workId}:${row.studentId}`}
+                                        key={`${row.workId}:${row.studentId}:${row.handinId}`}
                                         workId={row.workId}
                                         studentId={row.studentId}
                                         canReview={isTeacher}
@@ -579,7 +562,7 @@ export default function SubmissionsOverviewPage() {
                                         onReviewed={() => setRefreshTick((v) => v + 1)}
                                       />
                                       <AiDraftReview
-                                        key={`draft:${row.workId}:${row.studentId}`}
+                                        key={`draft:${row.workId}:${row.studentId}:${row.handinId}:${row.aiDraft}`}
                                         workId={row.workId}
                                         studentId={row.studentId}
                                         revision={refreshTick}

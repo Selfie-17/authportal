@@ -101,7 +101,7 @@ public class AiExportService {
             String workbookKey, String workbookName,
             long labId, long courseId, String courseName, String courseCode,
             long sectionId, String sectionName, String branch, String yearLevel,
-            int sessionYear, int semester
+            int sessionYear, int semester, String evaluatorProfile
     ) {
         String academicSession() { return sessionYear + "-" + String.format("%02d", (sessionYear + 1) % 100); }
         String courseSlug() { return courseCode != null ? safeSlug(courseCode, 24) : "Course-" + courseId; }
@@ -774,7 +774,7 @@ public class AiExportService {
                 SELECT w.id AS work_id, w.version AS work_version, w.week_number, w.title, w.instructions,
                        w.require_code, w.require_pdf, w.allow_late, w.deadline_ms, w.published_ms,
                        w.workbook_key, w.workbook_name,
-                       l.id AS lab_id, c.id AS course_id, c.lab_name AS course_name,
+                       l.id AS lab_id, c.id AS course_id, c.lab_name AS course_name, c.evaluator_profile,
                        s.id AS section_id, s.section_name, s.branch, s.year_level, s.session_year, s.semester
                 FROM academic_work w
                 JOIN academic_labs l ON l.id = w.lab_id
@@ -807,7 +807,8 @@ public class AiExportService {
                     str(r.get("branch")),
                     str(r.get("year_level")),
                     ((Number) r.get("session_year")).intValue(),
-                    ((Number) r.get("semester")).intValue()
+                    ((Number) r.get("semester")).intValue(),
+                    (String) r.get("evaluator_profile")
             ));
         }
         return out;

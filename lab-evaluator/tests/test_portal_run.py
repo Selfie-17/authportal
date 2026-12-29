@@ -75,7 +75,7 @@ class PortalJob(unittest.TestCase):
             portal_run.run(self.job, engine, fake.client, guard, wait)
             self.requests = fake.requests
         result = json.loads((self.job / "result.json").read_text())
-        self.assertEqual(result["evaluator"], "V2")
+        self.assertEqual((result["evaluator"], result["evaluatorVersion"]), ("V2", portal_run.options()["kit"].removeprefix("v")))
         self.assertEqual(sorted(p.name for p in self.job.iterdir()), ["config.json", "input.zip", "result.json"])
         return {r["studentId"]: r for r in result["results"]}
 

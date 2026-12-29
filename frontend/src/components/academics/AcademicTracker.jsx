@@ -7,6 +7,7 @@ import { authService } from '../../services/authService';
 import {
   AcademicTable, DownloadButton, Field, Notice, Panel, Resource, Status, istTime, useAcademicResource,
 } from './AcademicUI';
+import SubmittedFiles from '../files/SubmittedFiles';
 
 function ReviewForm({ revision, onSaved }) {
   const { value, change, discard, dirty } = useDraft(`review:${revision.id}`,
@@ -73,8 +74,7 @@ export function SubmissionHistory({ workId, studentId, canReview, revision = 0, 
           <span>{istTime(item.submitted)} IST {item.late ? '· Late' : ''}</span>
         </summary>
         <div className="academic-panel-body academic-detail">
-          <div className="academic-row">{item.files.map((file) => <DownloadButton key={file.id}
-            path={`${ACADEMIC_API}/files/${file.id}`} filename={file.filename}>{file.filename}</DownloadButton>)}</div>
+          <SubmittedFiles files={item.files} details={[studentId, `Revision ${item.revision}`].filter(Boolean).join(' · ')} />
           {canReview ? <ReviewForm key={item.version} revision={item} onSaved={() => {
             setMessage('Review saved.');
             setRefresh((value) => value + 1);

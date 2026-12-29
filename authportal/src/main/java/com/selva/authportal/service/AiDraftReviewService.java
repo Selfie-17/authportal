@@ -40,6 +40,7 @@ public class AiDraftReviewService {
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final AcademicWorkService works;
+    private final LabEvaluationService jobs;
     private final AuditService audit;
 
     public record ExperimentReview(String id, BigDecimal mark, String feedback) {}
@@ -60,7 +61,7 @@ public class AiDraftReviewService {
         var reviews = new HashMap<String, Map<String, Object>>();
         jdbc.queryForList("""
                 SELECT v.job_id AS jobId,v.revision,v.draft_ms AS createdMs,v.decision,v.marks,v.feedback,v.experiments,v.note,
-                       v.previous_marks AS previousMarks,v.reviewed_ms AS reviewedMs,u.name AS reviewer,v.draft,j.evaluator
+                       v.previous_marks AS previousMarks,v.reviewed_ms AS reviewedMs,u.name AS reviewer,v.draft,j.evaluator,j.evaluator_version
                 FROM lab_evaluation_reviews v LEFT JOIN users u ON u.id=v.reviewer_id LEFT JOIN lab_evaluation_jobs j ON j.id=v.job_id
                 WHERE v.work_id=:work AND v.student_id=:student
                 """, params).forEach(row -> reviews.put((String) row.get("jobId"), row));
@@ -71,7 +72,7 @@ public class AiDraftReviewService {
         }
         reviews.forEach((job, row) -> {
             var view = view(job, ((Number) row.get("createdMs")).longValue(), ((Number) row.get("revision")).intValue(),
-                    (String) row.remove("evaluator"), read((String) row.remove("draft")));
+                    LabEvaluationService.evaluatorName(row.remove("evaluator"), row.remove("evaluator_version")), read((String) row.remove("draft")));
             if (row.get("experiments") != null) row.put("experiments", plain(read(row.get("experiments").toString())));
             view.put("review", row);
             list.add(view);
@@ -88,10 +89,51 @@ public class AiDraftReviewService {
                 view.put("state", view.containsKey("review") ? "DECIDED" : i == 0 && same ? "WAITING" : "OUTDATED");
             }
         }
+        var held = held(params, history, list);
+        addPages(params, list, held);
         result.put("drafts", list);
+        result.put("held", held);
         result.put("canDecide", actor.getRole() == Role.TEACHER);
         result.put("evaluationReport", evaluationReport(workId, student));
         return result;
+    }
+
+    /** Why the newest evaluation of the newest hand-in made no report, if it asked for a person instead. */
+    private Map<String, Object> held(MapSqlParameterSource params, List<Map<String, Object>> history, List<Map<String, Object>> drafts) {
+        if (history.isEmpty()) return null;
+        var row = jdbc.queryForList("""
+                SELECT d.job_id AS jobId,j.created_ms AS createdMs,d.message,j.evaluator,j.evaluator_version
+                FROM lab_evaluation_students d JOIN lab_evaluation_jobs j ON j.id=d.job_id
+                WHERE d.work_id=:work AND d.student_id=:student AND d.state='NEEDS_REVIEW' AND d.revision=:revision
+                ORDER BY j.created_ms DESC LIMIT 1
+                """, params.addValue("revision", history.getFirst().get("revision"))).stream().findFirst().orElse(null);
+        if (row == null || !drafts.isEmpty() && (Long) drafts.getFirst().get("createdMs") > ((Number) row.get("createdMs")).longValue()) return null;
+        row.put("evaluator", LabEvaluationService.evaluatorName(row.get("evaluator"), row.remove("evaluator_version")));
+        return row;
+    }
+
+    /** Which stored pages each result has. The pages themselves are large and are loaded one at a time. */
+    private void addPages(MapSqlParameterSource params, List<Map<String, Object>> drafts, Map<String, Object> held) {
+        var byJob = new HashMap<Object, Map<String, Object>>();
+        drafts.forEach(view -> byJob.put(view.get("jobId"), view));
+        if (held != null) byJob.put(held.get("jobId"), held);
+        byJob.values().forEach(view -> view.put("pages", new ArrayList<String>()));
+        if (!byJob.isEmpty()) jdbc.query("""
+                SELECT job_id,report_html IS NOT NULL,student_html IS NOT NULL,transcript IS NOT NULL
+                FROM lab_evaluation_artifacts WHERE job_id IN (:jobs) AND work_id=:work AND student_id=:student
+                """, params.addValue("jobs", byJob.keySet()), row -> {
+            @SuppressWarnings("unchecked") var pages = (List<String>) byJob.get(row.getString(1)).get("pages");
+            if (row.getBoolean(2)) pages.add("faculty");
+            if (row.getBoolean(3)) pages.add("student");
+            if (row.getBoolean(4)) pages.add("ocr");
+        });
+    }
+
+    /** One stored page of this student's work, whoever started the evaluation. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> page(User actor, long workId, String studentId, String jobId, String view) {
+        works.history(actor, workId, studentId); // refuses staff of other labs
+        return jobs.storedPage(jobId, workId, AcademicScope.required(studentId, 32), view);
     }
 
     @Transactional
@@ -168,11 +210,12 @@ public class AiDraftReviewService {
 
     private List<Draft> unreviewed(MapSqlParameterSource params) {
         return jdbc.query("""
-                SELECT d.job_id,d.revision,j.created_ms,j.evaluator FROM lab_evaluation_students d JOIN lab_evaluation_jobs j ON j.id=d.job_id
+                SELECT d.job_id,d.revision,j.created_ms,j.evaluator,j.evaluator_version FROM lab_evaluation_students d JOIN lab_evaluation_jobs j ON j.id=d.job_id
                 WHERE d.work_id=:work AND d.student_id=:student AND d.state='EVALUATED' AND d.revision IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM lab_evaluation_reviews v WHERE v.job_id=d.job_id AND v.work_id=d.work_id AND v.student_id=d.student_id)
                 ORDER BY j.created_ms DESC, d.job_id LIMIT 10
-                """, params, (row, i) -> new Draft(row.getString(1), row.getLong(3), row.getInt(2), row.getString(4)));
+                """, params, (row, i) -> new Draft(row.getString(1), row.getLong(3), row.getInt(2),
+                LabEvaluationService.evaluatorName(row.getString(4), row.getString(5))));
     }
 
     /** One student's result out of the job's document. */

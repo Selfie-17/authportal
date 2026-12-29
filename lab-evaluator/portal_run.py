@@ -244,7 +244,7 @@ def run(job, engine=PaddleEngine, client=None, guard=gpu_guard, wait=wait_for_gp
                     student.finish("FAILED", BUSY)
         results = [student.done for week in weeks for student in week.students]
     pending = job / "result.tmp"
-    pending.write_text(json.dumps(dict(evaluator="V2", results=results), allow_nan=False))
+    pending.write_text(json.dumps(dict(evaluator="V2", evaluatorVersion=options()["kit"].removeprefix("v"), results=results), allow_nan=False))
     pending.replace(job / "result.json")
 
 

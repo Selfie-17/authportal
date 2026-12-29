@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'rea
 import Navbar from '../components/Navbar';
 import ReportFilters from '../components/teacher/ReportFilters';
 import StudentScoreTable from '../components/teacher/StudentScoreTable';
+import WaitingDrafts from '../components/teacher/WaitingDrafts';
 import { evaluationService } from '../services/evaluationService';
 import { deriveEngineering, deriveSection } from '../utils/studentDataHelper';
 import '../styles/portal.css';
@@ -361,6 +362,8 @@ export default function TeacherSubmissionsPage() {
             </button>
           </div>
         )}
+
+        <WaitingDrafts />
 
         {/* Observation Reports — Filter and Table */}
         <ReportFilters

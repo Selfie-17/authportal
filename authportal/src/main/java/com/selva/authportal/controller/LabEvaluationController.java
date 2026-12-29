@@ -71,7 +71,7 @@ public class LabEvaluationController {
         }
     }
 
-    /** ZIP with evaluations, OCR text, report pages and the lab manual of each week. Student PDFs only on request. */
+    /** ZIP with evaluations, OCR text, report pages, all files that the students handed in, and the lab manual of each week. */
     @PostMapping("/export")
     public ResponseEntity<StreamingResponseBody> export(@AuthenticationPrincipal CustomUserDetails principal,
                                                         @RequestBody EvaluationExportService.ExportRequest request) {
@@ -83,7 +83,7 @@ public class LabEvaluationController {
                 .body(archive::write);
     }
 
-    /** The faculty or the student page of one report, as text. */
+    /** The faculty page, the student page or the OCR text of one report, as text. */
     @GetMapping("/{id}/report")
     public ResponseEntity<?> reportPage(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
                                         @RequestParam long workId, @RequestParam String studentId, @RequestParam String view) {

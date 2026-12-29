@@ -30,7 +30,7 @@ class AcademicWorkControllerTest {
     private final AcademicWorkService service = mock(AcademicWorkService.class);
     private final com.selva.authportal.service.AiDraftReviewService drafts = mock(com.selva.authportal.service.AiDraftReviewService.class);
     private final JwtService jwt = new JwtService("academic-test-key-that-is-more-than-32-characters", 60_000);
-    private final AcademicWorkController controller = new AcademicWorkController(service, mock(com.selva.authportal.service.OfficialMarks.class),
+    private final AcademicWorkController controller = new AcademicWorkController(service, mock(com.selva.authportal.service.AcademicAdminService.class), mock(com.selva.authportal.service.OfficialMarks.class),
             drafts, mock(StorageService.class), jwt);
     private final User student = User.builder().id(1L).email("n240001@rguktn.ac.in").role(Role.STUDENT)
             .authProvider(AuthProvider.LOCAL).build();
@@ -96,7 +96,7 @@ class AcademicWorkControllerTest {
     @Test
     void downloadsAllWeekMaterialsAsZipWithOriginalFilenames() throws Exception {
         StorageService storage = mock(StorageService.class);
-        AcademicWorkController zipController = new AcademicWorkController(service, mock(com.selva.authportal.service.OfficialMarks.class),
+        AcademicWorkController zipController = new AcademicWorkController(service, mock(com.selva.authportal.service.AcademicAdminService.class), mock(com.selva.authportal.service.OfficialMarks.class),
             mock(com.selva.authportal.service.AiDraftReviewService.class), storage, jwt);
         when(service.resourceZip(student, 10L)).thenReturn(List.of(
                 new AcademicWorkService.Download("key-1", "README.md"),

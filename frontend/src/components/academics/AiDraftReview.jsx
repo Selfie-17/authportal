@@ -6,6 +6,14 @@ import { unsaved } from '../../utils/unsaved';
 import { useDraft } from '../../utils/useDraft';
 import { Field, Notice, Panel, Resource, Status, istTime, useAcademicResource } from './AcademicUI';
 import { Draft } from './EvaluationJobs';
+import ReportPages from './ReportPages';
+
+/** The stored report pages and the OCR text of one result. */
+function Pages({ workId, studentId, result }) {
+  if (!result.pages?.length) return null;
+  return <div className="academic-row"><ReportPages pages={result.pages} className="btn-secondary" about={`${studentId} · Evaluator ${result.evaluator}`}
+    pathOf={(view) => `${ACADEMIC_API}/weeks/${workId}/ai-drafts/page?${new URLSearchParams({ studentId, jobId: result.jobId, view })}`} /></div>;
+}
 
 const DECISIONS = {
   APPROVED: ['Approved', 'good'],
@@ -13,7 +21,7 @@ const DECISIONS = {
   REEVALUATE: ['Reevaluation requested', 'warn'],
 };
 
-function DecidedDraft({ draft }) {
+function DecidedDraft({ draft, workId, studentId }) {
   const { review } = draft;
   return <details className="academic-instructions">
     <summary>
@@ -29,6 +37,7 @@ function DecidedDraft({ draft }) {
       {review.experiments?.length > 1 && <ul>{review.experiments.map((item) => <li key={item.id}>{item.id}: {item.mark} / 100</li>)}</ul>}
       {review.feedback && <p className="academic-instructions">{review.feedback}</p>}
     </div>}
+    <Pages workId={workId} studentId={studentId} result={draft} />
     <details><summary>Original AI draft</summary><Draft data={draft.evaluation} /></details>
   </details>;
 }
@@ -110,20 +119,28 @@ function DecisionForm({ workId, studentId, draft, handin, evaluationReport, onDe
 export default function AiDraftReview({ workId, studentId, revision = 0, onDecided }) {
   const [reload, setReload] = useState(0);
   const result = useAcademicResource(`${ACADEMIC_API}/weeks/${workId}/ai-drafts?studentId=${encodeURIComponent(studentId)}`, reload + revision);
-  if (result.loading || result.data?.drafts.length === 0) return null;
+  if (result.loading || (result.data && !result.data.drafts.length && !result.data.held)) return null;
   if (result.error) return <div className="academic-row">
     <Notice error>{`The AI drafts could not be loaded. ${result.error.message}`}</Notice>
     <button type="button" className="btn-secondary" onClick={() => setReload((value) => value + 1)}>Try again</button>
   </div>;
   return <Panel title="AI evaluation" className="ai-draft-panel"><div className="academic-panel-body academic-detail">
-    <Resource result={result}>{({ drafts, handin, canDecide, evaluationReport }) => drafts.map((draft) => (draft.state === 'WAITING' ? (
+    <Resource result={result}>{({ drafts, held, handin, canDecide, evaluationReport }) => <>
+      {held && <div className="academic-detail">
+        <div><Status tone="warn">No report, needs your check</Status> <span className="academic-muted">Evaluator {held.evaluator} · {istTime(held.createdMs)} IST</span></div>
+        <p>{held.message}</p>
+        <Pages workId={workId} studentId={studentId} result={held} />
+      </div>}
+      {drafts.map((draft) => (draft.state === 'WAITING' ? (
       <div key={draft.jobId} className="academic-detail">
         <div><Status tone="warn">Draft, not official</Status> <span className="academic-muted">Revision {draft.revision}{draft.evaluator && ` · Evaluator ${draft.evaluator}`} · {istTime(draft.createdMs)} IST</span></div>
+        <Pages workId={workId} studentId={studentId} result={draft} />
         <details><summary>Full AI draft with evidence</summary><Draft data={draft.evaluation} /></details>
         {canDecide ? <DecisionForm workId={workId} studentId={studentId} draft={draft} handin={handin} evaluationReport={evaluationReport}
           onDecided={() => { setReload((value) => value + 1); onDecided?.(); }} />
           : <p>{draft.evaluation.faculty_view.experiments.map((item) => `${item.experiment_id}: ${item.marks.total} / 100`).join(' · ')}. A teacher of this lab has to approve it.</p>}
       </div>
-    ) : <DecidedDraft key={draft.jobId} draft={draft} />))}</Resource>
+      ) : <DecidedDraft key={draft.jobId} draft={draft} workId={workId} studentId={studentId} />))}
+    </>}</Resource>
   </div></Panel>;
 }

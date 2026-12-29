@@ -4,23 +4,29 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.selva.authportal.exception.ResourceNotFoundException;
+import com.selva.authportal.exception.StorageUnavailableException;
 import com.selva.authportal.model.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * ZIP of finished AI evaluations: result, OCR text and report page of each student, with the lab manual PDF of the week.
+ * ZIP of finished AI evaluations: result, OCR text, report pages and every file that the student handed in,
+ * with the lab manual PDF of the week.
  * An administrator only gets their own evaluations, as on the page.
  */
 @Slf4j
@@ -33,7 +39,7 @@ public class EvaluationExportService {
     private final StorageService storage;
 
     /** Either one job, or weeks. For weeks the newest report of each student is used. */
-    public record ExportRequest(String jobId, List<Long> workIds, Boolean studentPdfs) {}
+    public record ExportRequest(String jobId, List<Long> workIds) {}
 
     private record Item(String jobId, long createdMs, int runNo, String evaluator, LabEvaluationService.Result result) {}
 
@@ -42,12 +48,13 @@ public class EvaluationExportService {
         private final Map<Long, List<Item>> weeks;
         private final Map<Long, AiExportService.WorkRow> works = new HashMap<>();
         private final Map<Long, List<AiExportService.MaterialRow>> materials;
-        private final boolean studentPdfs;
+        private final List<String> unavailable = new ArrayList<>();
+        private Path copy;
+        private int failuresInARow;
 
-        private Archive(String filename, Map<Long, List<Item>> weeks, AiExportService.ExportSnapshot snapshot, boolean studentPdfs) {
+        private Archive(String filename, Map<Long, List<Item>> weeks, AiExportService.ExportSnapshot snapshot) {
             this.filename = filename;
             this.weeks = weeks;
-            this.studentPdfs = studentPdfs;
             if (snapshot != null) snapshot.works().forEach(work -> works.put(work.workId(), work));
             this.materials = snapshot == null ? Map.of() : snapshot.materialsByWork();
         }
@@ -55,15 +62,23 @@ public class EvaluationExportService {
         public String filename() { return filename; }
 
         public void write(OutputStream out) throws IOException {
+            copy = Files.createTempFile("zip-item-", ".tmp");
+            try { writeAll(out); }
+            finally { Files.deleteIfExists(copy); }
+        }
+
+        private void writeAll(OutputStream out) throws IOException {
             // Not closed after an error: a partial archive must not look whole.
             ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
             var manifest = new LinkedHashMap<String, Object>();
             manifest.put("exported_at", Instant.now().toString());
             manifest.put("note", "Private AI drafts. Check the original record and code before using any mark.");
-            manifest.put("student_pdfs_included", studentPdfs);
             var weekList = new ArrayList<Map<String, Object>>();
             for (var week : weeks.entrySet()) weekList.add(writeWeek(zip, week.getKey(), week.getValue()));
             manifest.put("weeks", weekList);
+            manifest.put("unavailable_files", unavailable);
+            if (!unavailable.isEmpty()) text(zip, ZipDownload.NOTICE, unavailable.size()
+                    + " files could not be included in this download:\n\n - " + String.join("\n - ", unavailable) + "\n");
             text(zip, "manifest.json", mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest));
             zip.finish();
             zip.flush();
@@ -121,17 +136,22 @@ public class EvaluationExportService {
                 text(zip, folder + "/ocr.json", transcript);
                 files.addAll(List.of("ocr.txt", "ocr.json"));
             } else missing.add("ocr.txt");
-            if (studentPdfs) {
-                var pdfs = db.queryForList("""
-                        SELECT f.storage_key,f.filename FROM academic_handin_files f JOIN academic_handins h ON h.id=f.handin_id
-                        WHERE h.id=? AND h.work_id=? AND h.student_id=? AND LOWER(f.filename) LIKE '%.pdf' ORDER BY f.id
-                        """, result.handinId(), result.workId(), result.studentId());
-                if (pdfs.isEmpty()) missing.add("student PDF");
-                for (int i = 0; i < pdfs.size(); i++) {
-                    String name = pdfs.size() == 1 ? "record.pdf" : "record_" + (i + 1) + ".pdf";
-                    if (file(zip, folder + "/" + name, (String) pdfs.get(i).get("storage_key"))) files.add(name);
-                    else missing.add(name);
-                }
+            // Exactly the hand-in that was evaluated, also if the student handed in again later.
+            var originals = new ArrayList<Map<String, Object>>();
+            var used = new HashSet<String>();
+            for (var stored : db.queryForList("""
+                    SELECT f.storage_key,f.filename FROM academic_handin_files f JOIN academic_handins h ON h.id=f.handin_id
+                    WHERE h.id=? AND h.work_id=? AND h.student_id=? ORDER BY f.id
+                    """, result.handinId(), result.workId(), result.studentId())) {
+                String name = (String) stored.get("filename");
+                String path = "original_files/" + AiExportService.uniqueSafeName(name, used, "file");
+                boolean included = file(zip, folder + "/" + path, (String) stored.get("storage_key"));
+                (included ? files : missing).add(path);
+                originals.add(Map.of("name", name, "path", path, "included", included));
+            }
+            if (originals.isEmpty()) {
+                missing.add("original_files");
+                unavailable.add(folder + "/original_files (no stored files belong to the evaluated submission)");
             }
             var info = new LinkedHashMap<String, Object>();
             info.put("student_id", result.studentId());
@@ -141,6 +161,7 @@ public class EvaluationExportService {
             info.put("evaluated_job", item.jobId());
             info.put("evaluation_run", item.runNo());
             info.put("evaluator", item.evaluator());
+            info.put("original_files", originals);
             info.put("queued_at", Instant.ofEpochMilli(item.createdMs()).toString());
             info.put("files", files);
             info.put("missing", missing);
@@ -153,13 +174,28 @@ public class EvaluationExportService {
             zip.closeEntry();
         }
 
+        /** False if the file could not be read. It is copied first, so a file that breaks off halfway never ends up damaged in the ZIP. */
         private boolean file(ZipOutputStream zip, String path, String storageKey) throws IOException {
-            if (storageKey == null || !storage.fileExists(storageKey)) return false;
-            try (InputStream in = storage.openStream(storageKey)) {
-                zip.putNextEntry(new ZipEntry(path));
-                in.transferTo(zip);
-                zip.closeEntry();
+            String problem = null;
+            if (failuresInARow >= 3) problem = "file storage is not responding";
+            else if (storageKey == null) problem = "missing from file storage";
+            else try (InputStream in = storage.openStream(storageKey)) {
+                Files.copy(in, copy, StandardCopyOption.REPLACE_EXISTING);
+                failuresInARow = 0;
+            } catch (FileNotFoundException e) {
+                problem = "missing from file storage";
+            } catch (IOException | StorageUnavailableException e) {
+                failuresInARow++;
+                log.warn("ai_job action=export result=unreadable", e);
+                problem = "could not be read, please try again";
             }
+            if (problem != null) {
+                unavailable.add(path + " (" + problem + ")");
+                return false;
+            }
+            zip.putNextEntry(new ZipEntry(path));
+            Files.copy(copy, zip);
+            zip.closeEntry();
             return true;
         }
     }
@@ -174,19 +210,18 @@ public class EvaluationExportService {
         if (weeks.isEmpty()) {
             throw new IllegalArgumentException(oneJob ? "This job has no results to export yet." : "There are no evaluations for the selected weeks yet.");
         }
-        boolean pdfs = Boolean.TRUE.equals(request.studentPdfs());
         int students = weeks.values().stream().mapToInt(List::size).sum();
-        log.info("ai_job action=export actor_id={} weeks={} students={} student_pdfs={}", actor.getId(), weeks.size(), students, pdfs);
+        log.info("ai_job action=export actor_id={} weeks={} students={}", actor.getId(), weeks.size(), students);
         var snapshot = snapshot(actor, new ArrayList<>(weeks.keySet()));
         String name = "RGUKT_Evaluations_" + (snapshot != null && snapshot.works().size() == 1
                 ? String.format("W%02d_WID%d", snapshot.works().getFirst().weekNumber(), snapshot.works().getFirst().workId())
                 : weeks.size() + "weeks") + ".zip";
-        return new Archive(name, weeks, snapshot, pdfs);
+        return new Archive(name, weeks, snapshot);
     }
 
     private Map<Long, List<Item>> job(User actor, String jobId) {
-        var items = db.query("SELECT id,created_ms,run_no,evaluator,result_json FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
-                (rs, n) -> items(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getString(5)), jobId, actor.getId())
+        var items = db.query("SELECT id,created_ms,run_no,evaluator,evaluator_version,result_json FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
+                (rs, n) -> items(rs.getString(1), rs.getLong(2), rs.getInt(3), LabEvaluationService.evaluatorName(rs.getString(4), rs.getString(5)), rs.getString(6)), jobId, actor.getId())
                 .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Job not found."));
         var weeks = new TreeMap<Long, List<Item>>();
         items.forEach(item -> weeks.computeIfAbsent(item.result().workId(), id -> new ArrayList<>()).add(item));
@@ -196,10 +231,10 @@ public class EvaluationExportService {
     /** One result per student: the newest report, or the newest other result if there is no report. */
     private Map<Long, List<Item>> newest(User actor, Set<Long> workIds) {
         var chosen = new TreeMap<Long, TreeMap<String, Item>>();
-        db.query("SELECT id,created_ms,run_no,evaluator,result_json,work_ids FROM lab_evaluation_jobs WHERE owner_id=? AND result_json IS NOT NULL ORDER BY created_ms DESC, run_no DESC",
+        db.query("SELECT id,created_ms,run_no,evaluator,evaluator_version,result_json,work_ids FROM lab_evaluation_jobs WHERE owner_id=? AND result_json IS NOT NULL ORDER BY created_ms DESC, run_no DESC",
                 rs -> {
-                    if (Arrays.stream(read(rs.getString(6), Long[].class)).noneMatch(workIds::contains)) return;
-                    for (Item item : items(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getString(5))) {
+                    if (Arrays.stream(read(rs.getString(7), Long[].class)).noneMatch(workIds::contains)) return;
+                    for (Item item : items(rs.getString(1), rs.getLong(2), rs.getInt(3), LabEvaluationService.evaluatorName(rs.getString(4), rs.getString(5)), rs.getString(6))) {
                         if (!workIds.contains(item.result().workId())) continue;
                         chosen.computeIfAbsent(item.result().workId(), id -> new TreeMap<>()).merge(item.result().studentId(), item,
                                 (kept, older) -> !"DRAFT".equals(kept.result().status()) && "DRAFT".equals(older.result().status()) ? older : kept);

@@ -29,6 +29,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AcademicWorkController {
     private final AcademicWorkService work;
+    private final com.selva.authportal.service.AcademicAdminService academics;
     private final com.selva.authportal.service.OfficialMarks officialMarks;
     private final com.selva.authportal.service.AiDraftReviewService draftReviews;
     private final StorageService storage;
@@ -44,6 +45,16 @@ public class AcademicWorkController {
     @PreAuthorize("hasRole('TEACHER')")
     public List<Map<String, Object>> facultyLabs(@AuthenticationPrincipal CustomUserDetails principal) {
         return work.facultyLabs(principal.getUser());
+    }
+
+    record SubjectName(String name) {}
+
+    /** The new name of a subject, for administrators and for the teachers of that subject. */
+    @PatchMapping("/lab-courses/{id}")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void renameSubject(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long id, @RequestBody SubjectName subject) {
+        academics.renameCourse(principal.getUser(), id, subject.name());
     }
 
     @GetMapping("/submissions/overview")
@@ -226,6 +237,15 @@ public class AcademicWorkController {
     public Map<String, Object> drafts(@AuthenticationPrincipal CustomUserDetails principal,
             @RequestHeader("Authorization") String auth, @PathVariable long id, @RequestParam String studentId) {
         return draftReviews.drafts(actor(principal, auth), id, studentId);
+    }
+
+    /** The faculty report, the student report or the OCR text behind one draft, for the lab's teachers and administrators. */
+    @GetMapping("/weeks/{id}/ai-drafts/page")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public ResponseEntity<Map<String, Object>> draftPage(@AuthenticationPrincipal CustomUserDetails principal, @RequestHeader("Authorization") String auth,
+            @PathVariable long id, @RequestParam String studentId, @RequestParam String jobId, @RequestParam String view) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(draftReviews.page(actor(principal, auth), id, studentId, jobId, view));
     }
 
     @PostMapping("/faculty/weeks/{id}/ai-drafts/{studentId}")

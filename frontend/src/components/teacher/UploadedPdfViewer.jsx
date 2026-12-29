@@ -1,11 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { evaluationService } from '../../services/evaluationService';
-
-if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
-}
+import { openPdf } from '../../utils/pdfEngine';
 
 /**
  * Individual PDF Page Canvas Renderer for High-DPI Light Document Display
@@ -152,7 +147,7 @@ export default function UploadedPdfViewer({
 
     try {
       const decodeStart = performance.now();
-      loadingTask = pdfjsLib.getDocument({ url: blobUrl });
+      loadingTask = openPdf({ url: blobUrl });
 
       loadingTask.promise
         .then((loadedPdf) => {

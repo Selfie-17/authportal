@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import { ACADEMIC_API, academicData, sendAcademic } from '../services/academicsService';
@@ -12,9 +12,12 @@ import {
   sessionLabel,
   useAcademicResource,
 } from '../components/academics/AcademicUI';
+import SubjectName from '../components/academics/SubjectName';
 import { WeekRulesEditor } from '../components/academics/WeekRules';
 import { rulesInput, rulesOf } from '../utils/weekRules';
 import '../styles/academics.css';
+
+const FileViewer = lazy(() => import('../components/files/FileViewer'));
 
 const MATERIAL_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.c,.h,.cpp,.java,.py,.js,.html,.css,.txt,.md,.zip';
 
@@ -118,7 +121,7 @@ function FacultyClassroomShell({ labs, selectedLabId, children }) {
 /* ============================================================================
    PAGE 1: Selected Class & Full-Width Week Rows (/teacher/labs/:labId)
    ============================================================================ */
-function TeacherLabWeeksView({ labId }) {
+function TeacherLabWeeksView({ labId, onRenamed }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -167,6 +170,7 @@ function TeacherLabWeeksView({ labId }) {
             <div>
               <h1 className="portal-title">{lab.name}</h1>
               <p className="academic-meta-line">{labLabel(lab)}</p>
+              <SubjectName courseId={lab.courseId} name={lab.name} onSaved={() => { setRevision((value) => value + 1); onRenamed(); }} />
             </div>
             <div className="faculty-add-week-bar">
               <span className="faculty-progress">
@@ -250,6 +254,7 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
   const [resources, setResources] = useState(initialResources || []);
   const [replacingId, setReplacingId] = useState(null);
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [viewing, setViewing] = useState(null); // the material that is open in the viewer
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -567,6 +572,17 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
                                 className="teacher-material-dropdown-item"
                                 onClick={() => {
                                   setOpenMenuId(null);
+                                  setViewing(res.id);
+                                }}
+                              >
+                                View file
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="teacher-material-dropdown-item"
+                                onClick={() => {
+                                  setOpenMenuId(null);
                                   startReplaceResource(res.id);
                                 }}
                               >
@@ -589,6 +605,12 @@ function MinimalWeekEditorForm({ lab, week, resources: initialResources, submiss
                       </li>
                     ))}
                   </ul>
+                  {viewing != null && resources.some((res) => res.id === viewing) && (
+                    <Suspense fallback={null}>
+                      <FileViewer initialId={viewing} onClose={() => setViewing(null)}
+                        files={resources.map((res) => ({ id: res.id, name: res.originalFilename, path: `${ACADEMIC_API}/resources/${res.id}/download` }))} />
+                    </Suspense>
+                  )}
 
                   <DownloadButton
                     path={`${ACADEMIC_API}/weeks/${week.id}/resources/zip`}
@@ -682,7 +704,8 @@ function TeacherWeekEditorView({ labId, weekId }) {
    ============================================================================ */
 export default function FacultyAcademicsPage() {
   const { labId, weekId } = useParams();
-  const labsResult = useAcademicResource(`${ACADEMIC_API}/faculty/labs`);
+  const [renamed, setRenamed] = useState(0);
+  const labsResult = useAcademicResource(`${ACADEMIC_API}/faculty/labs`, renamed);
 
   if (labsResult.loading || labsResult.error) {
     return (
@@ -723,7 +746,7 @@ export default function FacultyAcademicsPage() {
       {weekId ? (
         <TeacherWeekEditorView labId={parsedLabId} weekId={weekId} />
       ) : (
-        <TeacherLabWeeksView key={parsedLabId} labId={parsedLabId} />
+        <TeacherLabWeeksView key={parsedLabId} labId={parsedLabId} onRenamed={() => setRenamed((value) => value + 1)} />
       )}
     </FacultyClassroomShell>
   );

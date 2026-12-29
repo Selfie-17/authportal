@@ -3,9 +3,11 @@ package com.selva.authportal.service;
 import com.selva.authportal.exception.ResourceNotFoundException;
 import com.selva.authportal.exception.ConflictException;
 import com.selva.authportal.model.Role;
+import com.selva.authportal.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -246,6 +248,39 @@ public class AcademicAdminService {
         } catch (DuplicateKeyException e) {
             throw new ConflictException("This lab course already exists for the selected branch and semester.");
         }
+    }
+
+    /**
+     * Changes only the name that people read. Labs, submissions and evaluations belong to the subject by its id.
+     * Administrators may rename every subject, teachers only one that they teach.
+     */
+    @Transactional
+    public void renameCourse(User actor, long courseId, String newName) {
+        var params = new HashMap<String, Object>(Map.of("course", courseId, "actor", actor.getId()));
+        var course = jdbc.queryForList("SELECT lab_name,evaluator_profile FROM academic_lab_courses WHERE id=:course FOR UPDATE", params)
+                .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("This subject no longer exists."));
+        if (actor.getRole() != Role.ADMIN && (actor.getRole() != Role.TEACHER || jdbc.queryForObject("""
+                SELECT COUNT(*) FROM academic_lab_faculty f JOIN academic_labs l ON l.id=f.lab_id
+                WHERE l.course_id=:course AND f.faculty_id=:actor
+                """, params, Integer.class) == 0)) {
+            throw new AccessDeniedException("You can only rename a subject that you teach.");
+        }
+        String old = (String) course.get("lab_name"), name = AcademicScope.required(newName, 120);
+        if (name.equals(old)) return;
+        String code = AiExportService.extractOfficialCourseCode(old);
+        if (code != null && !code.equals(AiExportService.extractOfficialCourseCode(name))) {
+            throw new IllegalArgumentException("Keep the subject code (" + code + ") at the end of the name.");
+        }
+        // The evaluator's profile was chosen for the old name, so it is kept with the subject from now on.
+        var profile = EvaluatorV2Profiles.of(course.get("evaluator_profile"), old);
+        params.put("name", name);
+        params.put("profile", profile == null ? null : profile.key());
+        try {
+            jdbc.update("UPDATE academic_lab_courses SET lab_name=:name,evaluator_profile=:profile WHERE id=:course", params);
+        } catch (DuplicateKeyException e) {
+            throw new ConflictException("Another subject of this branch and semester already has this name.");
+        }
+        record("LAB_COURSE_RENAMED", "LAB_COURSE", courseId, "from " + old + " to " + name);
     }
 
     @Transactional

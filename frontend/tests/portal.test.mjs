@@ -176,16 +176,11 @@ test('the limits of a week narrow what the portal accepts, and no limits change 
   assert.equal(weekRules({ maxFiles: 50 }, portal).maxFiles, 20);
 });
 
-test('a preview shows only real PDF files and passes on why a file cannot be opened', async () => {
-  const { fetchPdf } = await load('/src/utils/pdfFile.js');
-  answer = () => new Response('%PDF-1.4 content');
-  assert.equal(new TextDecoder().decode(await fetchPdf('/x')), '%PDF-1.4 content');
-  for (const wrong of ['<script>alert(1)</script>', '', `${' '.repeat(2000)}%PDF-1.4`]) {
-    answer = () => new Response(wrong);
-    await assert.rejects(fetchPdf('/x'), /not a PDF/);
-  }
-  answer = () => Response.json({ message: 'File not found in storage: a.pdf' }, { status: 404 });
-  await assert.rejects(fetchPdf('/x'), (error) => error.status === 404 && /not found/.test(error.message));
+test('a preview shows only real PDF files', async () => {
+  const { isPdf } = await load('/src/utils/fileContent.js');
+  const bytes = (text) => new TextEncoder().encode(text);
+  for (const good of ['%PDF-1.4 content', `${' '.repeat(900)}%PDF-1.4`]) assert.equal(isPdf(bytes(good)), true);
+  for (const wrong of ['<script>alert(1)</script>', '', `${' '.repeat(2000)}%PDF-1.4`]) assert.equal(isPdf(bytes(wrong)), false);
 });
 
 test('the submission list and its ZIP receive the same filters', async () => {
@@ -308,4 +303,31 @@ test('a change of marks names the version it is based on and reports a conflict 
   assert.equal(sent.keepalive, true);
   assert.equal(JSON.parse(sent.body).version, 'v1');
   await assert.rejects(evaluationService.saveFeedback({ version: 'v1' }), (error) => error.status === 409);
+});
+
+test('files are read without losing a character, and code is only coloured', async () => {
+  const { FILES } = await import('./sampleFiles.mjs');
+  const { highlight, languageOf, lines } = await load('/src/utils/highlight.js');
+  const { decodeText, readNotebook, readZip } = await load('/src/utils/fileContent.js');
+  const samples = [...Object.entries(FILES).filter(([name]) => languageOf(name)).map(([name, bytes]) => [name, decodeText(bytes)]),
+    ['a.css', '@media print { .a:hover { color: #fff; margin: 0 2px } } /* open'], ['a.sql', "SELECT name FROM t WHERE x = 'it' -- end"],
+    ['a.js', 'const a = `x ${1}`; // "quote'], ['a.java', 'String s = "open\nint x = 0x1F;'], ['a.py', 'x = """open \n# not a comment'], ['a.html', '<style>a{color:red}</style><p class="x">1 < 2 & it is'], ['a.cpp', ''], ['a.xyz', 'plain']];
+  for (const [name, text] of samples) {
+    const parts = highlight(text, languageOf(name));
+    assert.equal(parts.map(([, part]) => part).join(''), text, name);
+    assert.equal(lines(parts).length, text.split('\n').length, name);
+  }
+  const kinds = (name) => Object.groupBy(highlight(decodeText(FILES[name]), languageOf(name)), ([kind]) => kind);
+  assert.deepEqual(kinds('main.c').word.map(([, part]) => part), ['int', 'return']);
+  assert.deepEqual(kinds('main.c').comment.map(([, part]) => part), ['// starts here']);
+  assert.deepEqual(kinds('Program 1 (final).py').string.map(([, part]) => part), ['"<b>area</b>"']);
+
+  assert.equal(decodeText(FILES['notes.txt']).replace('\ufeff', ''), 'Saved by an old editor: café');
+  assert.equal(decodeText(Uint8Array.of(0x63, 0x61, 0x66, 0xe9, 13, 10)), 'café\n');
+  assert.equal(decodeText(FILES['old.doc']), null);
+  const entries = readZip(new Uint8Array(FILES['project.zip']));
+  assert.deepEqual(entries.map((e) => e.name), ['src/Main.java', 'readme.md']);
+  assert.deepEqual(await Promise.all(entries.map(async (e) => decodeText(await e.read()))), ['public class Main { /* synthetic */ }', 'stored text']);
+  assert.throws(() => readZip(new Uint8Array(FILES['main.c'])), /not a ZIP/);
+  assert.deepEqual(readNotebook(decodeText(FILES['analysis.ipynb']))[1].outputs.map((o) => o.text || 'image'), ['42\n', 'image', 'Synthetic error']);
 });

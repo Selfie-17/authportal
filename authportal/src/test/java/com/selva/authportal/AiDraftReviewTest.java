@@ -287,4 +287,41 @@ class AiDraftReviewTest {
         String single = draft(82);
         assertThatThrownBy(() -> reviews.decide(teacher, week, ID, approve(single, 0, "90", false, "82"))).hasMessageContaining("must equal");
     }
+
+    @Test
+    void teachersOfTheLabSeeTheReportPagesAndTheOcrTextAsSoonAsTheEvaluationEnds() throws Exception {
+        String job = draft(82);
+        jdbc.update("INSERT INTO lab_evaluation_artifacts(job_id,work_id,student_id,transcript,report_html,student_html) VALUES(?,?,?,?,?,?)", job, week, ID,
+                "{\"sections\":[{\"pages\":[1],\"legibility\":\"high\",\"text\":\"read from page one\"}]}", "<html>faculty</html>", "<html>student</html>");
+        jdbc.update("UPDATE lab_evaluation_jobs SET evaluator='V2',evaluator_version='2.1' WHERE id=?", job);
+        for (User staff : List.of(teacher, admin)) {
+            assertThat(list(staff)).singleElement().satisfies(d -> assertThat(d).containsEntry("evaluator", "V2.1").containsEntry("pages", List.of("faculty", "student", "ocr")));
+            assertThat(reviews.page(staff, week, ID, job, "faculty")).containsEntry("html", "<html>faculty</html>").containsEntry("evaluator", "V2.1");
+            assertThat(reviews.page(staff, week, ID, job, "student")).containsEntry("html", "<html>student</html>");
+            assertThat((String) reviews.page(staff, week, ID, job, "ocr").get("text")).contains("Page 1", "read from page one");
+        }
+        assertThatThrownBy(() -> reviews.page(outsider, week, ID, job, "faculty")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> reviews.page(teacher, week, "N339999", job, "faculty")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> reviews.page(teacher, week, ID, UUID.randomUUID().toString(), "faculty")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> reviews.page(teacher, week, ID, job, "transcript")).isInstanceOf(IllegalArgumentException.class);
+        // Still there after the decision, next to the original draft.
+        reviews.decide(teacher, week, ID, approve(job, 0, "82", false, "82"));
+        assertThat(list(teacher)).singleElement().satisfies(d -> assertThat(d).containsEntry("evaluator", "V2.1").containsEntry("pages", List.of("faculty", "student", "ocr")));
+    }
+
+    @Test
+    void anEvaluationThatNeedsAPersonIsExplainedToTheTeacher() throws Exception {
+        assertThat(reviews.drafts(teacher, week, ID)).containsEntry("held", null);
+        String job = draft("NEEDS_REVIEW");
+        jdbc.update("UPDATE lab_evaluation_students SET message='Pages could not be read.' WHERE job_id=?", job);
+        assertThat(reviews.drafts(teacher, week, ID)).satisfies(result -> {
+            assertThat((List<?>) result.get("drafts")).isEmpty();
+            assertThat((Map<String, Object>) result.get("held")).containsEntry("message", "Pages could not be read.").containsEntry("jobId", job).containsEntry("pages", List.of());
+        });
+        draft(82); // a newer evaluation made a report
+        assertThat(reviews.drafts(teacher, week, ID)).containsEntry("held", null);
+        draft("NEEDS_REVIEW");
+        handin = handIn(); // belongs to older work now
+        assertThat(reviews.drafts(teacher, week, ID)).containsEntry("held", null);
+    }
 }

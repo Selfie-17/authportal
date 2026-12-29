@@ -90,7 +90,6 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [withPdfs, setWithPdfs] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -218,7 +217,7 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
     setError('');
     setNotice('');
     try {
-      await downloadEvaluations({ workIds: selectedWorkIds, studentPdfs: withPdfs });
+      await downloadEvaluations({ workIds: selectedWorkIds });
       setNotice('Evaluation ZIP downloaded.');
     } catch (e) {
       setError(e.message);
@@ -267,11 +266,7 @@ export default function AiExportPanel({ initialWorkId = null, initialScope }) {
 
           <div className="academic-instructions academic-detail">
             <strong>Evaluation ZIP</strong>
-            <span>The newest AI evaluation of each student in the selected weeks: result, OCR text, report page (HTML) and the lab manual PDF of the week.</span>
-            <label className="aie-check-line" style={{ margin: 0 }}>
-              <input type="checkbox" checked={withPdfs} onChange={(e) => setWithPdfs(e.target.checked)} />
-              <span>Add the students’ PDF records (larger file)</span>
-            </label>
+            <span>The newest AI evaluation of each student in the selected weeks: result, OCR text, report pages (HTML), all files that the student handed in, and the lab manual PDF of the week.</span>
             <div>
               <button type="button" className="btn-secondary" onClick={handleEvaluations} disabled={exporting || !selectedWorkIds.length}>
                 {exporting ? 'Preparing ZIP…' : `Download evaluation ZIP (${selectedWorkIds.length})`}
