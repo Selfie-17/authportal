@@ -761,6 +761,7 @@ test('teachers and administrators change the name of a subject', { skip }, async
   for (const [path, role, next] of [['/teacher/labs/1', 'TEACHER', 'Java Programming (26CS2181)'], ['/admin/academics?view=labs&session=2026&semester=2&branch=CSE', 'ADMIN', 'Object Oriented Java (26CS2181)']]) {
     await open(path, role, answer);
     await page.until(shows(name));
+    await page.until(shows('Edit subject name')); // the name can be on the page a moment before the button
     await page.click('Edit subject name');
     await page.until(box);
     assert.match(await page.text(), /all sections of this branch and semester[\s\S]*Keep the subject code \(26CS2181\)/);

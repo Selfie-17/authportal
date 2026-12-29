@@ -286,7 +286,7 @@ The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the ev
 | Questions with "Check with faculty" (of 90) | 42 | 7 |
 | Time for one student after the first reading | 26 to 54 minutes | 7 to 15 minutes |
 
-- Every code mistake that V2.2 shows was read by hand. For the two records with the most findings about handwriting, the pages were compared too, and all shown mistakes were real. For the other records only the text was compared.
+- Every code mistake that V2.2 shows was read by hand. For the record that is hardest to read, the pages were compared too, and all 9 shown mistakes were real. For the other records the text was compared, not each page.
 - For the student with a reference report by a teacher, V2.2 found the 12 known code mistakes in both runs and gave 68 of 100, like the teacher. This is one student only.
 - For 70 of 75 saved notebook outputs there is an input with which `trace.py` gives exactly the same text. For 4 no such input was found, and 1 program was not followed.
 - All four Web Technologies students got both reports, with the warning that the manual is about another task. V2.1 gave no report to one of them.
