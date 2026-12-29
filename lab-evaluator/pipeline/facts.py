@@ -247,6 +247,18 @@ def type_facts(text):
     return list(dict.fromkeys(found))[:12]
 
 
+def open_lines(text):
+    """Python lines such as "if k % 2 == 0" without the colon. In a record this can also be a reading error."""
+    found = []
+    for row in text.splitlines():
+        row = re.sub(r"\s#.*$", "", html.unescape(row)).strip()
+        match = re.match(r"(?:if|elif|while)\b\s*(.+)$", row)
+        if row == "else" or not row.endswith((":", "{", "\\", "and", "or", ",")) and (
+                match and condition(match[1]) or re.fullmatch(r"for \w+ in (?:range\(.*\)|\w+)", row)):
+            found.append(f"no colon at the end of this line: {row}")
+    return found
+
+
 def conversion_gaps(text, question):
     """A conversion that the question names ("a float to a string") and that no line of a Python program does.
 

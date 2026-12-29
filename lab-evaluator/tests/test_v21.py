@@ -7,7 +7,7 @@ import unittest
 
 from pipeline import feedback as F
 from pipeline.batch_eval import Batch
-from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, conversion_gaps, gaps, syntax_fact, type_facts, unused_facts
+from pipeline.facts import branch_facts, changed_branches, facts, formula_facts, conversion_gaps, gaps, open_lines, syntax_fact, type_facts, unused_facts
 from pipeline.ingest import DEFAULTS, KIT, kit_folder, options
 from pipeline.questions import questions
 from pipeline.reports import PAGE, card_height, cards, filled, paged_student_report, question_height
@@ -78,6 +78,18 @@ class Facts(unittest.TestCase):
                          ["the question wants a decimal number (float) changed into text (string), but no line does this"])
         self.assertEqual(conversion_gaps("text = str(price)", ask), [])  # the type of price is not known
         self.assertEqual(conversion_gaps(code, "Display the largest number."), [])
+
+    def test_a_missing_colon_is_found(self):
+        self.assertEqual(open_lines("if the number is even\nif k % 2 == 0:\n  x = 1\nelse:\n  x = 2\nfor i in range(3):\nfor each number"), [])
+        self.assertEqual(len(open_lines("if k % 2 == 0\n  x = 1\nelse\n  x = 2\nfor i in range(3)\n  x += 1")), 3)
+
+    def test_a_table_of_the_ocr_becomes_lines(self):
+        cell = "<td style='text-align: center; word-wrap: break-word;'>"
+        text = (f"Q 5\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr>{cell}price = 4.5</td></tr><tr>{cell}if a &lt; b:</td>"
+                f"{cell}note</td></tr></table>\nend")
+        self.assertEqual([r for r in F.table_lines(text).splitlines() if r], ["Q 5", "price = 4.5", "if a < b:  note", "end"])
+        own = "<table border='1'><tr><td>student HTML</td></tr></table>"
+        self.assertEqual(F.table_lines(own), own)
 
     def test_a_goal_names_every_number_of_the_question(self):
         text = "8. Grade A for 90 or more, B for 75 or more, Fail for less."
@@ -157,7 +169,7 @@ class Proof(unittest.TestCase):
     def test_twelve_rows_and_a_gap_that_the_model_missed_is_not_right(self):
         rows, mistakes = self.run_checks()
         self.assertEqual([r["question"] for r in rows], [f"Q{n}" for n in range(1, 13)])
-        self.assertEqual([r["question"] for r in rows if r["status"] != "Right"], ["Q5", "Q8"])  # the wrong variable and the gap at 89.5
+        self.assertEqual([r["question"] for r in rows if r["status"] != "Right"], ["Q5", "Q8", "Q9"])  # wrong variable, gap at 89.5, no colon
         self.assertEqual((rows[7]["status"], mistakes), ("Check with faculty", []))
         self.assertEqual({r["record_test_cases"] for r in rows}, {3})
 
@@ -206,7 +218,7 @@ class Proof(unittest.TestCase):
             return value
         rows, mistakes = self.run_checks(program_test=answer)
         self.assertEqual({(m["question"], m["shown_to_student"], m["reason"]) for m in mistakes}, {("Q9", False, F.REFUTED)})
-        self.assertEqual(rows[8]["status"], "Right")
+        self.assertEqual(rows[8]["status"], "Check with faculty")  # the line has no colon
 
     def test_a_wrong_result_without_a_proven_correction_goes_to_faculty(self):
         def odd(value, user):

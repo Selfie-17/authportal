@@ -223,6 +223,7 @@ Python checks that every manual question appears once and that every quoted line
 - The model returns data only. Python writes the student view and adds the marks, and Jinja2 makes the pages.
 
 - Python checks that a goal has every number of its question. It also finds decimal gaps between two limits (89.5) and a named conversion that no line does. Such a question is never "Right".
+- The OCR sometimes writes a page of lines as one HTML table (26 of 413 saved pages). V2.1 turns it back into lines. Only the OCR's own table form is changed. A Python line without its colon is never "Right".
 - When one program has several mistakes, each one is tested without the others. A correction that is not needed goes to faculty only.
 
 **Choosing the version:** `"kit"` in `settings.json` is "v2.1" or "v2". The portal's evaluator "V2" uses it for every new job. The portal has no separate entry for V2.1. No change to the JAR, the database or nginx was needed.

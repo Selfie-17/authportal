@@ -21,7 +21,7 @@ import jsonschema
 
 from .checks import FACULTY_WORDS
 from .code_reader import compact, manual_text
-from .facts import changed_branches, conversion_gaps, facts, gaps
+from .facts import changed_branches, conversion_gaps, facts, gaps, open_lines
 from .llm import NUM_PREDICT, Review, ask, gpu_guard
 
 GROUP = 5  # questions in one finder request
@@ -48,6 +48,17 @@ def squeezed(text):
     """Text for comparing quotes: spaces, OCR markup and the form of quotation marks do not count."""
     text = html.unescape(text).replace("\\_", "_").replace("$", "")
     return re.sub(r"\s+", "", text.translate(str.maketrans("“”„‘’′", "\"\"\"'''")))
+
+
+def table_lines(text):
+    """The OCR engine sometimes writes a page of lines as one HTML table. Turn each row into a line again.
+
+    Only its own table form is changed. A table that a student wrote in an HTML program stays as it is.
+    """
+    def rows(match):
+        found = (re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", row, re.S) for row in re.split(r"</tr>", match[0]))
+        return "\n" + "\n".join("  ".join(html.unescape(c).strip() for c in cells) for cells in found if cells) + "\n"
+    return re.sub(r"<table border=1 style='margin: auto;[^>]*>.*?</table>", rows, text, flags=re.S)
 
 
 def quoted(text):
@@ -93,7 +104,7 @@ class Sources:
 
     def __init__(self, submission, transcription, language=""):
         self.submission, self.language = submission, language
-        self.pages = {p: s["text"] for s in transcription["sections"] for p in s["pages"]}
+        self.pages = {p: table_lines(s["text"]) for s in transcription["sections"] for p in s["pages"]}
         self.record = "\n".join(self.pages.values())
         self.cells = {}
         for (name, index), (_, source) in submission.sources.items():
@@ -235,7 +246,7 @@ def unfit(text):
 
 
 def record_text(transcription):
-    return "\n".join(f'<page number="{s["pages"][0]}">\n{OUR_TAGS.sub("&lt;", s["text"])}\n</page>' for s in transcription["sections"])
+    return "\n".join(f'<page number="{s["pages"][0]}">\n{OUR_TAGS.sub("&lt;", table_lines(s["text"]))}\n</page>' for s in transcription["sections"])
 
 
 def message(pages, asked, record, material, schema):
@@ -610,7 +621,7 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
                                                        text, code, known, m, log, guard)
 
     def problems(code):
-        return gaps(code, question["text"]) + (conversion_gaps(code, question["text"]) if python else [])
+        return gaps(code, question["text"]) + (conversion_gaps(code, question["text"]) + open_lines(code) if python else [])
 
     def passes_without(m):
         """Whether the program is right with only the other corrections. Then this one is not needed, and it can be wrong."""
