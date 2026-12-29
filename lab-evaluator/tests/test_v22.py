@@ -384,8 +384,32 @@ class Report(unittest.TestCase):
         for a, b in (("Roll no: 5", "Roll number: 5"), ('print("yr", y)', 'print("year", y)'), ("roll-no", "roll no"), ("num: 5", "number: 5"),
                      ('perimter = 5', 'perimeter = 5')):
             self.assertTrue(F.only_form(m(a, b)), a)
+        for a, b in (("enter a yr", "enter a year"), ("name nd marks", "name and marks"), ("convert btw types", "convert between types")):
+            self.assertTrue(F.only_form(m(a, b)), a)
+        self.assertFalse(F.only_form(m("the rsult nd marks", "the result and marks")))
         for a, b in (('print("bigest")', 'print("biggest")'), ("a odd number", "an odd number"), ('print("Perimter:", p)', 'print("Perimeter:", p)')):
             self.assertFalse(F.only_form(m(a, b)), a)
+
+    def test_what_the_student_sees_of_doubtful_and_repeated_findings(self):
+        def m(kind, wrote, correct, **more):
+            return dict(dict(kind=kind, place="record", page=1, cell_index=None, file=None, wrote=wrote, correct=correct, why="x", question="Q1", ocr_doubt=False), **more)
+
+        class Work:
+            texts, sources, outputs, units = {"a.py": "area = length * breadth\nn = input()"}, {}, {}, []
+
+        class Evidence:
+            def of(self, m, pages):
+                return True
+        sources, q = F.Sources(Work, dict(sections=[dict(pages=[1], text="x")])), dict(record_pages=[1])
+        case = m("code", "area = length * breadth", "area = length * Breadth", rule="name")
+        self.assertIs(F.seen(case, q, sources, Evidence()), False)  # capitals look the same on paper, whatever the upload has
+        self.assertIs(F.seen(m("code", "n = input()", "n = int(input())", rule="text"), q, sources, None), True)  # the upload has the same line
+        self.assertIsNone(F.seen(m("code", "p = a * (l + b)", "p = 2 * (l + b)", rule="output"), q, sources, Evidence()))
+        self.assertIsNone(F.seen(m("code", "n = = 2 5", "n = 25", rule="broken"), q, sources, Evidence()))
+        words = [m("spelling", w, c, seen=True) for w, c in (("the rsult", "the result"), ("rsult nd marks", "result and marks"), ("a yr", "a year"))]
+        row = dict(question="Q1", title="t", did="d", status="Done", record_pages=[1], record_test_cases=0, cells=[], files=[], mistakes=words)
+        rows, found = F.split(dict(record=[row], upload=[], held=[], unclear=[], match=None), [dict(id="Q1", number="1")], Work, dict(sections=[]))
+        self.assertEqual([f["wrote"] for f in found], ["the rsult"])
 
     @unittest.skipUnless(F.english(), "needs the word list")
     def test_names_and_other_languages_are_no_spelling_mistakes(self):

@@ -803,10 +803,11 @@ def seen(m, q, sources, evidence):
     if m["kind"] == "spelling":
         # One more reading of the page is not worth the time for a word. Both readings must show the wrong word.
         return evidence.word(m, q["record_pages"])
-    if same_line(sources.uploaded, m["wrote"]):
-        return True
     if m["wrote"].strip().lower() == m["correct"].strip().lower():
         return False  # large and small letters look the same in handwriting
+    # The same line in the upload proves how this line is written. A name can still be misread in another line.
+    if m.get("rule") != "name" and same_line(sources.uploaded, m["wrote"]):
+        return True
     if look_alike(m["wrote"]) == look_alike(m["correct"]):
         return None  # string5 and strings: no reading can tell these apart for certain
     if m.get("rule") == "broken" or one_word_too_many(m):
@@ -826,6 +827,12 @@ def one_word_too_many(m):
     return len(correct) < len(wrote) and all(w in left for w in correct)
 
 
+def short_form(a, b):
+    """ "yr" for "year", "nd" for "and", "btw" for "between": the letters of the word in their order, but only a few."""
+    letters = iter(b)
+    return 2 <= len(a) <= 3 and len(b) > len(a) and all(c in letters for c in a) and not (len(a) == 3 and len(b) == 4 and a[0] != b[0])
+
+
 def only_form(m):
     """A "spelling mistake" that is only a short form, a capital, a hyphen or a number, or a name in the program."""
     pairs = changed_words(m["wrote"], m["correct"])
@@ -836,6 +843,8 @@ def only_form(m):
             continue
         if len(old_words) == len(new_words) == 1 and (len(old) <= 3 and len(new) > len(old) or new.lower().startswith(old.lower()) and len(new) - len(old) > 2):
             continue  # "num" for "number"
+        if len(old_words) == len(new_words) and all(a == b or short_form(a.lower(), b.lower()) for a, b in zip(old_words, new_words)):
+            continue
         if not all(re.search(rf"\b{re.escape(w)}\b", text) for w in old_words):
             continue  # a variable
         return False
@@ -945,7 +954,7 @@ def where(m):
 
 def split(checked, asked, submission, transcription):
     """Return (rows, mistakes). Python decides the status and which mistakes the student may see."""
-    sources, rows, mistakes = Sources(submission, transcription), [], []
+    sources, rows, mistakes, known_words = Sources(submission, transcription), [], [], set()
     other_task, strict = (checked.get("match") or {}).get("match") == "different", "match" in checked
     copies = {place: {q["question"]: q for q in checked[place]} for place in ("record", "upload")}
     for question in asked:
@@ -956,8 +965,13 @@ def split(checked, asked, submission, transcription):
         for q in there.values():
             for m in q["mistakes"]:
                 if "seen" in m or strict and m["kind"] == "spelling":
-                    if m["kind"] == "spelling" and (only_form(m) or not_english(m)):
-                        continue
+                    if m["kind"] == "spelling":
+                        pairs = {(a, b) for old, new in changed_words(m["wrote"].lower(), m["correct"].lower()) for a, b in zip(old.split(), new.split())
+                                 if a != b and not short_form(a, b)}
+                        if only_form(m) or not_english(m) or strict and pairs and pairs <= known_words:
+                            continue  # the same word again says nothing new
+                        if m.get("seen", True) and m.get("real") is not False:
+                            known_words |= pairs
                     doubt = "" if m.get("seen", True) else MISREAD if m["seen"] is False else UNSURE
                 else:
                     doubt = UNSURE if reading_error(m, sources) else ""
