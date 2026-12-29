@@ -15,6 +15,8 @@ import java.util.Map;
 public class AnalysisWorkerController {
     private final LabEvaluationService jobs;
 
+    public record Failure(Map<String,Object> timing) {}
+
     @PostMapping("/claim")
     public ResponseEntity<?> claim() {
         var next=jobs.claim();
@@ -43,8 +45,8 @@ public class AnalysisWorkerController {
     }
 
     @PostMapping("/{id}/fail")
-    public void fail(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease) {
-        jobs.fail(id,lease,"Worker could not process this job. Check the workstation and retry.");
+    public void fail(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease,@RequestBody(required=false) Failure failure) {
+        jobs.fail(id,lease,"Worker could not process this job. Check the workstation and retry.",failure==null ? null : failure.timing());
     }
 
     @ExceptionHandler(LabEvaluationService.LeaseExpired.class)

@@ -4,7 +4,9 @@ import ReportFilters from '../components/teacher/ReportFilters';
 import StudentScoreTable from '../components/teacher/StudentScoreTable';
 import WaitingDrafts from '../components/teacher/WaitingDrafts';
 import { evaluationService } from '../services/evaluationService';
-import { deriveEngineering, deriveSection } from '../utils/studentDataHelper';
+import { yearCode } from '../utils/studentDataHelper';
+import { formatSectionLabel } from '../components/academics/AcademicUI';
+import { useBackgroundTick } from '../utils/useBackgroundTick';
 import '../styles/portal.css';
 
 const TeacherReportView = lazy(() => import('../components/TeacherReportView'));
@@ -26,7 +28,7 @@ export default function TeacherSubmissionsPage() {
 
   const studentMetaMap = useMemo(() => Object.fromEntries((gridData.rows || []).filter((row) => row.studentId).map((row) => [
     row.studentId.toUpperCase(),
-    { name: row.studentName, profilePicture: row.profilePicture, branch: row.branch, year: row.year, section: row.section || row.sectionId },
+    { name: row.studentName, profilePicture: row.profilePicture, branch: row.branch, year: row.year, section: row.section },
   ])), [gridData.rows]);
 
   const [filterBranch, setFilterBranch] = useState('ALL');
@@ -46,11 +48,18 @@ export default function TeacherSubmissionsPage() {
 
   const loadRef = useRef(0);
 
+  // Classes, students and marks change while the page is open. The long list of an administrator is read less often.
+  const tick = useBackgroundTick(gridData.teacherScoped ? 60_000 : 300_000);
+  useEffect(() => {
+    if (tick > 0 && !selectedReport && !gridLoading) loadGrid(true, undefined, undefined, undefined, true);
+  }, [tick]);
+
   const loadGrid = async (
     forceRefresh = false,
     targetSemester = selectedSemester,
     targetSessionYear = selectedSessionYear,
     targetCourseId = selectedCourseId !== 'ALL' ? Number(selectedCourseId) : null,
+    quiet = false, // in the background: the table stays, and a fault waits for the next time
   ) => {
     const normalizedCourseId = targetCourseId != null && !Number.isNaN(targetCourseId) ? targetCourseId : null;
     const cacheKey = targetSemester != null || targetSessionYear != null || normalizedCourseId != null
@@ -66,11 +75,12 @@ export default function TeacherSubmissionsPage() {
       if (targetSessionYear == null && cached.selectedSessionYear != null) {
         setSelectedSessionYear(cached.selectedSessionYear);
       }
-    } else {
+    } else if (!quiet) {
       setGridLoading(true);
     }
     try {
-      const data = await evaluationService.getGrid(forceRefresh, targetSemester, targetSessionYear, normalizedCourseId);
+      // A remembered table is shown at once, but it is always read again: classes may have been assigned meanwhile.
+      const data = await evaluationService.getGrid(true, targetSemester, targetSessionYear, normalizedCourseId);
       if (load !== loadRef.current) return; // another selection was made meanwhile
       setGridData(data);
       if (targetSemester == null && data?.selectedSemester != null) {
@@ -83,8 +93,15 @@ export default function TeacherSubmissionsPage() {
         setSelectedCourseId(String(data.subjects[0].courseId));
       }
     } catch (err) {
-      console.error('Failed to load evaluation grid:', err);
       if (load !== loadRef.current) return;
+      if (err.status === 403 && normalizedCourseId != null) {
+        // This lab is no longer assigned to the teacher.
+        setSelectedCourseId('ALL');
+        loadGrid(true, targetSemester, targetSessionYear, null);
+        return;
+      }
+      if (quiet) return;
+      console.error('Failed to load evaluation grid:', err);
       // Rows of the previous selection must not stand under the new one.
       if (!cached && !forceRefresh) setGridData((prev) => ({ ...prev, weeks: [], rows: [], totalStudents: 0 }));
       setPageAlert({ type: 'error', message: err.message || 'Failed to load evaluation grid.' });
@@ -213,17 +230,12 @@ export default function TeacherSubmissionsPage() {
     loadGrid(true, activeSemester);
   };
 
-  const resolveRowCohort = (row) => {
-    const sId = (row.studentId || '').toUpperCase();
-    const meta = studentMetaMap[sId] || {};
-    const branch = (row.branch || meta.branch || '').trim();
-    const explicitYear = (row.year || meta.year || '').trim().toUpperCase();
-    const year = /^(E[1-4]|PG[1-2])$/.test(explicitYear)
-      ? explicitYear
-      : deriveEngineering(sId, explicitYear).code;
-    const section = deriveSection(sId, meta.section || row.section, row.sectionId);
-    return { branch, year, section };
-  };
+  // Exactly what the portal stores for this student's class.
+  const resolveRowCohort = (row) => ({
+    branch: (row.branch || '').trim(),
+    year: yearCode(row.year),
+    section: formatSectionLabel(row.section, row.branch),
+  });
 
   // Dynamic cascading filter options derived strictly from rows with students
   const { branchOptions, yearOptions, sectionOptions } = useMemo(() => {

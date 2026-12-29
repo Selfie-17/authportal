@@ -602,8 +602,7 @@ public class EvaluationService {
 
     /**
      * Builds the semester-scoped teacher evaluation grid response.
-     * Semester 1 and ADMIN requests preserve the existing institution-wide grid.
-     * Semester 2+ TEACHER requests return only students enrolled in the teacher's assigned classes.
+     * Teachers get only the students of the classes assigned to them now. Administrators get everyone.
      */
     @Transactional(readOnly = true)
     public TeacherEvaluationGridResponse getEvaluationGrid(Integer requestedSemester, User actor) {
@@ -612,9 +611,8 @@ public class EvaluationService {
 
     /**
      * Builds the session- and semester-scoped teacher evaluation grid response.
-     * Semester 1 of every academic year and ADMIN requests preserve the existing institution-wide grid.
-     * Semester 2 of the selected academic session for TEACHER requests returns only students enrolled
-     * in the teacher's assigned classes for that session and semester.
+     * Teachers get only the students of the classes assigned to them in that session and semester, read anew each time.
+     * Administrators get every enrolled student, everyone with a record, and students who are in no class yet.
      */
     @Transactional(readOnly = true)
     public TeacherEvaluationGridResponse getEvaluationGrid(Integer requestedSemester, Integer requestedSessionYear, User actor) {
@@ -648,12 +646,14 @@ public class EvaluationService {
         int selectedSem;
         if (requestedSemester != null) {
             selectedSem = resolveSemester(requestedSemester);
-        } else if (distinctSemesters.contains(currentSem) || (isTeacher && assignedSemesters.contains(currentSem))) {
+        } else if (isTeacher) {
+            // The teacher's own classes decide, not the terms that have records.
+            List<Integer> own = findAssignedSemesters(actor.getId(), selectedSessionYear);
+            selectedSem = own.isEmpty() || own.contains(currentSem) ? currentSem : own.getLast();
+        } else if (distinctSemesters.contains(currentSem) || (isAdmin && hasEnrollments(selectedSessionYear, currentSem))) {
             selectedSem = currentSem;
         } else if (!distinctSemesters.isEmpty()) {
             selectedSem = distinctSemesters.get(distinctSemesters.size() - 1);
-        } else if (!assignedSemesters.isEmpty()) {
-            selectedSem = assignedSemesters.get(assignedSemesters.size() - 1);
         } else {
             selectedSem = currentSem;
         }
@@ -672,7 +672,6 @@ public class EvaluationService {
         findSessionYears().stream().filter(Objects::nonNull).forEach(sessionYearOptions::add);
 
         boolean teacherScoped = isTeacher;
-        boolean adminAllEnrolledSem2 = isAdmin && selectedSem == 2;
         List<TeacherEvaluationGridResponse.SubjectOption> availableSubjects =
                 findAvailableSubjects(actor, selectedSessionYear, selectedSem);
         final Long selectedCourseId = requestedCourseId;
@@ -692,10 +691,10 @@ public class EvaluationService {
             allowedStudentIds = assignedStudents.stream()
                     .map(AssignedStudent::studentId)
                     .collect(Collectors.toSet());
-        } else if (adminAllEnrolledSem2) {
+        } else if (isAdmin) {
             assignedStudents = selectedCourseId != null
                     ? findEnrolledStudentsByCourse(selectedCourseId, selectedSessionYear, selectedSem)
-                    : findAllEnrolledStudents(selectedSessionYear, selectedSem);
+                    : findAllStudents(selectedSessionYear, selectedSem);
             if (selectedCourseId != null) {
                 allowedStudentIds = assignedStudents.stream()
                         .map(AssignedStudent::studentId)
@@ -703,7 +702,7 @@ public class EvaluationService {
             }
         }
 
-        boolean limited = teacherScoped || (adminAllEnrolledSem2 && selectedCourseId != null);
+        boolean limited = teacherScoped || (isAdmin && selectedCourseId != null);
         List<StudentEvaluationRepository.EvaluationSummary> allSummaries = List.of();
         List<TeacherFeedback> allFeedbacks = List.of();
         List<OfficialMarks.LabMark> labMarks = List.of();
@@ -782,9 +781,8 @@ public class EvaluationService {
                         SELECT e.student_id AS studentId, s.branch, s.year_level AS year, s.section_name AS section
                         FROM academic_enrollments e
                         JOIN academic_sections s ON s.id = e.section_id
-                        WHERE s.semester = :semester
-                        ORDER BY s.session_year ASC, e.student_id ASC
-                        """, Map.of("semester", selectedSem)).forEach(r -> mergeCohort(
+                        WHERE s.semester = :semester AND s.session_year = :sessionYear
+                        """, Map.of("semester", selectedSem, "sessionYear", selectedSessionYear)).forEach(r -> mergeCohort(
                         cohortMap,
                         strVal(r.get("studentId")),
                         strVal(r.get("branch")),
@@ -814,13 +812,14 @@ public class EvaluationService {
 
         Map<String, TeacherEvaluationRowDTO> rowMap = new LinkedHashMap<>();
 
-        if (teacherScoped || adminAllEnrolledSem2) {
+        if (teacherScoped || isAdmin) {
             for (AssignedStudent assigned : assignedStudents) {
                 String key = assigned.studentId();
                 UserRepository.StudentDirectoryProjection matchedUser = userMap.get(key);
-                String studentName = matchedUser != null && cleanOrNull(matchedUser.getName()) != null
-                        ? matchedUser.getName()
-                        : cleanOrNull(assigned.name());
+                // The roster's name, as on the other pages. Account names are typed by the students themselves.
+                String studentName = cleanOrNull(assigned.name()) != null || matchedUser == null
+                        ? cleanOrNull(assigned.name())
+                        : cleanOrNull(matchedUser.getName());
                 String profilePic = matchedUser != null ? matchedUser.getProfilePicture() : null;
                 StudentCohort cohort = cohortMap.get(key);
 
@@ -1035,6 +1034,24 @@ public class EvaluationService {
         }
     }
 
+    private List<Integer> findAssignedSemesters(Long teacherId, int sessionYear) {
+        if (jdbc == null || teacherId == null) return List.of();
+        return jdbc.queryForList("""
+                SELECT DISTINCT s.semester
+                FROM academic_lab_faculty f
+                JOIN academic_labs l ON l.id = f.lab_id
+                JOIN academic_sections s ON s.id = l.section_id
+                WHERE f.faculty_id = :teacherId AND s.session_year = :sessionYear
+                ORDER BY s.semester ASC
+                """, Map.of("teacherId", teacherId, "sessionYear", sessionYear), Integer.class);
+    }
+
+    private boolean hasEnrollments(int sessionYear, int semester) {
+        return jdbc != null && Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM academic_enrollments WHERE session_year = :sessionYear AND semester = :semester)
+                """, Map.of("sessionYear", sessionYear, "semester", semester), Boolean.class));
+    }
+
     private List<Integer> findAssignedSessionYears(Long teacherId) {
         if (jdbc == null || teacherId == null) return List.of();
         try {
@@ -1233,9 +1250,10 @@ public class EvaluationService {
         }
     }
 
-    private List<AssignedStudent> findAllEnrolledStudents(int sessionYear, int semester) {
+    /** Everyone enrolled in the term, then the students of the roster who are in no class at all. */
+    private List<AssignedStudent> findAllStudents(int sessionYear, int semester) {
         if (jdbc == null) return List.of();
-        List<Map<String, Object>> rows = jdbc.queryForList("""
+        List<Map<String, Object>> rows = new ArrayList<>(jdbc.queryForList("""
                 SELECT DISTINCT
                        UPPER(e.student_id) AS studentId,
                        r.name AS rosterName,
@@ -1248,7 +1266,13 @@ public class EvaluationService {
                 WHERE s.session_year = :sessionYear
                   AND s.semester = :semester
                 ORDER BY s.branch, s.year_level, s.section_name, studentId
-                """, Map.of("sessionYear", sessionYear, "semester", semester));
+                """, Map.of("sessionYear", sessionYear, "semester", semester)));
+        rows.addAll(jdbc.queryForList("""
+                SELECT UPPER(r.student_id) AS studentId, r.name AS rosterName, r.branch, r.academic_year AS year, r.section
+                FROM student_roster r
+                WHERE NOT EXISTS (SELECT 1 FROM academic_enrollments e WHERE e.student_id = r.student_id)
+                ORDER BY r.branch, r.academic_year, r.section, studentId
+                """, Map.of()));
         return deduplicateStudents(rows);
     }
 

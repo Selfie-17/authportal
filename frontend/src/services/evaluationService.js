@@ -82,7 +82,7 @@ export const evaluationService = {
 
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
-          throw new Error(data.message || 'Failed to load evaluation table grid.');
+          throw Object.assign(new Error(data.message || 'Failed to load evaluation table grid.'), { status: response.status });
         }
         const data = await response.json();
         gridCache.set(semKey, data);

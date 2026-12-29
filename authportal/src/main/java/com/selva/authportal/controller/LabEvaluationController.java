@@ -83,6 +83,12 @@ public class LabEvaluationController {
                 .body(archive::write);
     }
 
+    /** When this job was created, started and finished, and what happened for each submission. */
+    @GetMapping("/{id}/times")
+    public ResponseEntity<?> times(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.times(principal.getUser(), id));
+    }
+
     /** The faculty page, the student page or the OCR text of one report, as text. */
     @GetMapping("/{id}/report")
     public ResponseEntity<?> reportPage(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,

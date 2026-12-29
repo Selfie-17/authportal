@@ -96,6 +96,10 @@ V2.2 has everything of V2.1, with prompts and schemas in reference/v2.2. V2.1 is
 
 `python -m tests.planted FOLDER [NAMES]` measures the real model with planted mistakes in invented submissions.
 
+## Time report
+
+`analyser/timeline.py` notes when each part of a portal job happened: page reading, second reading, every model answer with its retries, and waiting for the GPU. Only numbers and fixed words are kept, never student text or the wording of a failed check. The worker sends them with the results, or with a failure. The administrator who started the evaluation opens them on the AI Evaluations page: menu of the job, "Time report".
+
 ## Rules built into the code
 
 - V2 only: code is judged only from uploaded files. Handwritten code is never corrected, and the evaluator is told not to judge it.

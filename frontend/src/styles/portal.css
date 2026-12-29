@@ -3446,7 +3446,7 @@
   color: #64748b;
   font-weight: 500;
   margin-top: 2px;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 /* Score Cells & Badges */

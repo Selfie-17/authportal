@@ -3,6 +3,7 @@ from datetime import date
 import json
 import os
 import re
+import time
 
 from .approval import sync
 from .checks import kit_check
@@ -58,6 +59,9 @@ class Batch:
         if self.proving:
             self.schemas.update({f"{n}_schema": load_json(read(self.kit / f"{n}_schema.json")) for n in V22})
         self.on_page = lambda page: None  # the portal shows this
+        # For the time report of the portal. They get numbers and the private log entry, and must not raise.
+        self.on_call = lambda stage, entry: None
+        self.on_reading = lambda step, page, seconds, status, attempt: None
         self.kit_check = kit_check(self.kit / "validate_output.py")
         self.manual = read(self.input / "manual.pdf")
         self.pages = manual_pages(self.manual)
@@ -98,6 +102,7 @@ class Batch:
             def add(entry):
                 with os.fdopen(os.open(out / "llm_log.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as f:
                     f.write(json.dumps(dict(stage=stage, model=self.client.model, **entry)) + "\n")
+                self.on_call(stage, entry)
             return add
         try:
             state.pop("reason", None)
@@ -185,12 +190,19 @@ class Batch:
         if digest(data) != pdf["sha256"] or ocr["pdf_sha256"] != pdf["sha256"]:
             raise Review("The OCR result belongs to a different report. Run OCR again.")
         first = {p["page"]: table_lines(p["text"]) if p["status"] == "ok" else "" for p in ocr["pages"]}
-        second = read_record(data, out, self.client, self.guard, first, progress=self.on_page)
+        second = read_record(data, out, self.client, self.guard, first, progress=self.on_page,
+                             finished=lambda *done: self.on_reading("second_reading", *done))
         best, transcription = combined(ocr, second)
         # The first reading stays next to the text that is used, so faculty can compare them.
         shown = dict(transcription, sections=[dict(s, first_reading=first[s["pages"][0]]) for s in transcription["sections"]])
         replace(out / "reading.json", dump(shown))
-        evidence = Evidence(first, lambda page: read_halves(data, page, self.client, self.guard))
+
+        def third(page):
+            start = time.monotonic()
+            text = read_halves(data, page, self.client, self.guard)
+            self.on_reading("third_reading", page, time.monotonic() - start, "ok" if text else "unread", 1)
+            return text
+        evidence = Evidence(first, third)
         return best, transcription, evidence, far_apart(ocr, second)
 
     def others(self, sid):

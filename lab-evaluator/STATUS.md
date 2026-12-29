@@ -291,3 +291,9 @@ The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the ev
 - For 70 of 75 saved notebook outputs there is an input with which `trace.py` gives exactly the same text. For 4 no such input was found, and 1 program was not followed.
 - All four Web Technologies students got both reports, with the warning that the manual is about another task. V2.1 gave no report to one of them.
 - The last small fixes (section numbers, source of the results) are covered by tests. Only the student who needed the first of them was evaluated again after it.
+
+## Portal 2.3: teacher dashboard and time report (2026-12-30)
+
+- **Teacher dashboard:** the section was worked out from the digits of the student ID whenever its name was not a plain number, so 1,194 of 1,420 students stood in a wrong section. The page now shows the stored class only. A teacher gets the students of the classes assigned at that moment. The open page asks again every minute. Administrators get every enrolled student and the students without a class, in both semesters.
+- **Time report:** see README. New columns `started_ms`, `finished_ms` and `timing_json` (migration V39). Jobs from before 2.3 have no such times, and the page says so.
+- The evaluator itself is unchanged: still V2.2, with the same prompts, checks and marks.

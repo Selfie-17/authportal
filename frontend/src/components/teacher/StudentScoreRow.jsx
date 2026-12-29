@@ -2,7 +2,8 @@ import React from 'react';
 import WeekScoreCell from './WeekScoreCell';
 import ExpandedWeekReport, { LabMarkReport } from './ExpandedWeekReport';
 import ProfileAvatar from '../ProfileAvatar';
-import { deriveEngineering, deriveSection } from '../../utils/studentDataHelper';
+import { yearCode } from '../../utils/studentDataHelper';
+import { formatSectionLabel } from '../academics/AcademicUI';
 
 // Palette of clean modern avatar background colors
 const AVATAR_COLORS = [
@@ -44,11 +45,8 @@ function StudentScoreRow({
   }
   const studentName = cleanName || rawName || (studentMeta.email ? studentMeta.email.split('@')[0] : studentId);
 
-  // 3. Tertiary: Branch, Academic Year and Section from DB (fallback to ID inference when unpopulated)
-  const engObj = deriveEngineering(studentId, studentMeta.year || row.year);
-  const secStr = deriveSection(studentId, studentMeta.section || row.section, row.sectionId);
-  const branchTag = row.branch || studentMeta.branch;
-  const academicTag = `${branchTag ? `${branchTag} • ` : ''}${engObj.label} • ${secStr}`;
+  // 3. Tertiary: Branch, Academic Year and Section exactly as stored. What is not stored is not shown.
+  const academicTag = [row.branch, yearCode(row.year), formatSectionLabel(row.section, row.branch)].filter(Boolean).join(' • ');
 
   const colorIndex = Math.abs(studentId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)) % AVATAR_COLORS.length;
   const avatarBg = AVATAR_COLORS[colorIndex];

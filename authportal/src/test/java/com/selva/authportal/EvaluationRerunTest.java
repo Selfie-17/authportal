@@ -179,6 +179,65 @@ class EvaluationRerunTest {
         verify(email, times(1)).sendEmail(anyString(), anyString(), anyString());
     }
 
+    private static Map<String, Object> event(long at, String step, double seconds, Map<String, Object> more) {
+        var event = new HashMap<String, Object>(more);
+        event.putAll(Map.of("at", at, "step", step, "seconds", seconds));
+        return event;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void timeReportShowsTheJobAndEverySubmissionToItsOwnerOnly() throws Exception {
+        String job = queue();
+        assertThat(jobs.times(admin, job)).containsEntry("status", "QUEUED").containsEntry("recorded", false).containsEntry("startedAt", null)
+                .containsEntry("finishedAt", null).containsEntry("workedSeconds", null);
+        var claim = jobs.claim();
+        assertThat((String) jobs.times(admin, job).get("startedAt")).isNotNull();
+        long t = System.currentTimeMillis();
+        var events = List.of(
+                event(t, "ocr_page", 2, Map.of("page", 1, "result", "ok")), event(t, "ocr", 3, Map.of()),
+                event(t + 9000, "evaluation", 30, Map.of()), event(t + 9000, "second_reading", 4, Map.of("page", 1)),
+                event(t + 14000, "model", 10, Map.of("stage", "evaluator", "attempt", 1, "result", "failed_checks", "problems", 2, "output", 100)),
+                event(t + 25000, "model", 12.5, Map.of("stage", "evaluator", "attempt", 2, "result", "ok", "output", 200, "errors", "private words")),
+                event(t, "Not a fixed word", 1, Map.of()));
+        var timing = Map.<String, Object>of("steps", List.of(event(t, "gpu_wait", 5, Map.of())), "extra", "private words", "students", List.of(
+                Map.of("workId", week, "studentId", IDS.get(0), "events", events), Map.of("workId", week, "studentId", "N349999", "events", events)));
+        jobs.complete(claim.id(), claim.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toList(), null, null, timing));
+
+        var report = jobs.times(admin, job);
+        assertThat(report).containsEntry("recorded", true).containsEntry("starts", 1);
+        assertThat(List.of("createdAt", "startedAt", "finishedAt", "waitedSeconds", "workedSeconds", "elapsedSeconds")).allSatisfy(k -> assertThat(report.get(k)).isNotNull());
+        var students = (List<Map<String, Object>>) report.get("students");
+        assertThat(students).singleElement().satisfies(s -> {
+            assertThat(s).containsEntry("studentId", IDS.get(0)).containsEntry("status", "EVALUATED").containsEntry("ocrSeconds", 3.0).containsEntry("ocrPages", 1)
+                    .containsEntry("secondReadingSeconds", 4.0).containsEntry("modelSeconds", 22.5).containsEntry("modelCalls", 2).containsEntry("retries", 1)
+                    .containsEntry("retrySeconds", 12.5).containsEntry("outputTokens", 300).containsEntry("totalSeconds", 33.0).containsEntry("otherSeconds", 3.5);
+            assertThat((List<?>) s.get("events")).hasSize(6);
+        });
+        assertThat(json.writeValueAsString(report)).doesNotContain("private words", "N349999");
+        assertThat(jobs.detail(admin, job).toString()).doesNotContain("gpu_wait");
+        assertThatThrownBy(() -> jobs.times(other, job)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> jobs.times(users.findByEmail("rerun.t@example.test").orElseThrow(), job)).isInstanceOf(AccessDeniedException.class);
+
+        var mvc = MockMvcBuilders.webAppContextSetup(app).apply(springSecurity()).build();
+        String url = "/api/academics/ai-evaluations/" + job + "/times";
+        mvc.perform(get(url).with(user(new CustomUserDetails(admin)))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.students[0].events[0].step").value("ocr")).andExpect(jsonPath("$.steps[0].seconds").value(5.0));
+        mvc.perform(get(url).with(user(new CustomUserDetails(other)))).andExpect(status().isNotFound());
+
+        // A failure says what happened until then, and broken times never stop a finished evaluation.
+        String again = (String) jobs.forceRerun(admin, job, null, null).get("id");
+        claim = jobs.claim();
+        mvc.perform(post("/api/analysis-worker/" + again + "/fail").header("X-Worker-Token", "test-workstation-no-real-token-only-0002")
+                .header("X-Job-Lease", claim.lease()).contentType("application/json").content(json.writeValueAsString(Map.of("timing", timing)))).andExpect(status().isOk());
+        assertThat(jobs.times(admin, again)).containsEntry("status", "FAILED").containsEntry("recorded", true);
+        assertThat(jobs.times(admin, again).get("finishedAt")).isNotNull();
+        String third = (String) jobs.forceRerun(admin, job, null, null).get("id");
+        claim = jobs.claim();
+        jobs.complete(third, claim.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toList(), null, null, Map.of("students", "wrong", "steps", 4)));
+        assertThat(jobs.times(admin, third)).containsEntry("status", "COMPLETED").containsEntry("recorded", false);
+    }
+
     @Test
     void onlyTheOwnerCanRepeatAndOnlyExistingWorkIsRepeated() {
         String job = queue();

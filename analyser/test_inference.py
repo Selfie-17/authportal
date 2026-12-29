@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import timeline
 from analyser import EvaluationError, evaluate, infer
 
 
@@ -48,6 +49,17 @@ class InferenceTests(unittest.TestCase):
                 self.assertEqual((options["num_ctx"], options["num_predict"]), (context, answer))
                 # With the densest source code seen so far (2.8 characters a token), the prompt and the answer both fit.
                 self.assertLess(size / 2.8 + answer, context)
+
+    def test_every_try_is_timed_with_a_fixed_word(self):
+        good = dict(self.post.return_value.json.return_value, eval_count=9, load_duration=2 * 10**9)
+        bad = dict(good, message={"content": "private {"})
+        times = timeline.Timeline()
+        self.post.return_value.json.side_effect = [bad, good, good]
+        with patch.object(timeline, "current", times), self.assertLogs("evaluation"):
+            infer("model", "prompt", "data", {"type": "object"}, verify=lambda obj: ["private"] * (self.post.call_count == 2), stage="evaluator")
+        self.assertEqual([(e["stage"], e["attempt"], e["result"], e.get("problems"), e["load"], e["output"]) for e in times.steps],
+                         [("evaluator", 1, "not_json", None, 2, 9), ("evaluator", 2, "failed_checks", 1, 2, 9), ("evaluator", 3, "ok", None, 2, 9)])
+        self.assertNotIn("private", json.dumps(times.steps))
 
     def test_schema_failure_is_private(self):
         self.post.return_value.json.return_value["message"]["content"] = '{"units":"private value"}'

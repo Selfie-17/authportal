@@ -18,7 +18,7 @@ $work = Join-Path $Output "build"
 
 & mvn -B -ntp -q -f (Join-Path $root "authportal\pom.xml") "-Dauthportal.build.directory=$work" "-Dmaven.test.skip=true" package
 if ($LASTEXITCODE -ne 0) { throw "The backend build failed." }
-Move-Item (Join-Path $work "authportal-2.2.jar") (Join-Path $Output "authportal.jar")
+Move-Item (Join-Path $work "authportal-2.3.jar") (Join-Path $Output "authportal.jar")
 Remove-Item $work -Recurse -Force
 
 Push-Location (Join-Path $root "frontend")

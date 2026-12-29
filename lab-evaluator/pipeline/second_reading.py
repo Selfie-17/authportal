@@ -15,6 +15,7 @@ import difflib
 import html
 import json
 import re
+import time
 
 from .ingest import digest, read, save
 from .llm import CONTEXTS, Review
@@ -112,7 +113,7 @@ def with_indents(text, first):
 
 # ---- one record ----
 
-def read_record(pdf, out, client, guard, first, renderer=render, progress=lambda page: None):
+def read_record(pdf, out, client, guard, first, renderer=render, progress=lambda page: None, finished=lambda page, seconds, status, attempt: None):
     """Read every page a second time. Return {page: dict(status, text)}. Finished pages are not read again."""
     key = fingerprint([digest(pdf), client.model, PROMPT, EDGE, FORMAT])
     path = out / "second_reading.json"
@@ -128,8 +129,9 @@ def read_record(pdf, out, client, guard, first, renderer=render, progress=lambda
             continue
         progress(page)
         guard(client)
+        start = time.monotonic()
         text = None
-        for edge in (EDGE, 1100):
+        for attempt, edge in enumerate((EDGE, 1100), 1):
             try:
                 text = look(client, [renderer(pdf, page, edge)])
             except (Review, ValueError, OSError):
@@ -139,6 +141,7 @@ def read_record(pdf, out, client, guard, first, renderer=render, progress=lambda
         done[page] = dict(page=page, status="ok" if text and text.strip() else "unread",
                           text=with_indents(text, first[page]) if text and text.strip() else "")
         save(path, dict(key=key, model=client.model, pages=[done[p] for p in sorted(done)]), False)
+        finished(page, time.monotonic() - start, done[page]["status"], attempt)
     return done
 
 

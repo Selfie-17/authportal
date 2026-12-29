@@ -32,7 +32,7 @@ public class LabEvaluationService {
     private static final Set<String> PROFILES = Set.of("data_structures_lab","oop_java_lab",
             "data_science_python_lab","web_technologies_lab","ann_lab","ads_python_lab");
     private static final String SUMMARY =
-            "id,created_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,evaluator,evaluator_version,"
+            "id,created_ms,started_ms,finished_ms,state,work_ids,reports,message,notification,students,rerun_of,run_no,silent,evaluator,evaluator_version,"
             + "(SELECT COUNT(*) FROM lab_evaluation_students s WHERE s.job_id=j.id AND s.state='FAILED') AS failed";
     /** Longer OCR text or report pages are left out instead of failing a finished evaluation. */
     private static final int MAX_ARTIFACT=8_000_000;
@@ -71,11 +71,16 @@ public class LabEvaluationService {
         }
         Result withoutArtifacts() { return new Result(workId,studentId,handinId,revision,status,message,evaluation); }
     }
-    /** evaluator: the one that really made these results, as named by the workstation. evaluatorVersion: its exact version, such as 2.1. */
+    /**
+     * evaluator: the one that really made these results, as named by the workstation. evaluatorVersion: its exact version, such as 2.1.
+     * timing: when each part happened, stored apart from the results.
+     */
     public record ResultBatch(List<Result> results,@JsonInclude(JsonInclude.Include.NON_NULL) String evaluator,
-                              @JsonInclude(JsonInclude.Include.NON_NULL) String evaluatorVersion) {
-        public ResultBatch(List<Result> results,String evaluator) { this(results,evaluator,null); }
-        public ResultBatch(List<Result> results) { this(results,null,null); }
+                              @JsonInclude(JsonInclude.Include.NON_NULL) String evaluatorVersion,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Map<String,Object> timing) {
+        public ResultBatch(List<Result> results,String evaluator,String evaluatorVersion) { this(results,evaluator,evaluatorVersion,null); }
+        public ResultBatch(List<Result> results,String evaluator) { this(results,evaluator,null,null); }
+        public ResultBatch(List<Result> results) { this(results,null,null,null); }
     }
     /** fresh: the workstation must not reuse earlier model answers. */
     public record Claim(String id,String lease,List<Assignment> assignments,boolean fresh,String evaluator) {}
@@ -424,7 +429,9 @@ public class LabEvaluationService {
         String state=(String) r.get("state");
         Map<String,Object> data=new LinkedHashMap<>();
         data.put("id",r.get("id"));
-        data.put("createdAt",Instant.ofEpochMilli(((Number) r.get("created_ms")).longValue()).toString());
+        data.put("createdAt",instant(r.get("created_ms")));
+        data.put("startedAt",instant(r.get("started_ms")));
+        data.put("finishedAt",instant(r.get("finished_ms")));
         data.put("status",state);
         data.put("workIds",workIds);
         data.put("workMeta",Arrays.stream(workIds).filter(workLookup::containsKey).map(workLookup::get).toList());
@@ -445,6 +452,10 @@ public class LabEvaluationService {
         data.put("message",r.get("message"));
         data.put("notification",r.get("notification"));
         return data;
+    }
+
+    private static String instant(Object ms) {
+        return ms==null ? null : Instant.ofEpochMilli(((Number) ms).longValue()).toString();
     }
 
     private Map<Long,Map<String,Object>> loadWorkLookup(Set<Long> workIds) {
@@ -497,6 +508,59 @@ public class LabEvaluationService {
         return data;
     }
 
+    /**
+     * The time report of the administrator's own job: created, started, finished, and what happened for each submission.
+     * A job from before the times were kept has no students here.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String,Object> times(User actor,String id) {
+        admin(actor);
+        var row=db.queryForList("SELECT "+SUMMARY+",attempts,timing_json FROM lab_evaluation_jobs j WHERE id=? AND owner_id=?",id,actor.getId())
+                .stream().findFirst().orElseThrow(()->new ResourceNotFoundException("Job not found."));
+        var data=summary(row,loadWorkLookup(new HashSet<>(List.of(decode((String) row.get("work_ids"),Long[].class)))));
+        long now=System.currentTimeMillis();
+        Number created=(Number) row.get("created_ms"),started=(Number) row.get("started_ms"),finished=(Number) row.get("finished_ms");
+        boolean active=Set.of("QUEUED","RUNNING").contains((String) row.get("state"));
+        long end=finished!=null ? finished.longValue() : now;
+        data.put("serverTime",now);
+        data.put("starts",row.get("attempts"));
+        // Unknown for older jobs, never guessed.
+        data.put("waitedSeconds",started!=null ? (started.longValue()-created.longValue())/1000 : active ? (now-created.longValue())/1000 : null);
+        data.put("workedSeconds",started!=null && (active || finished!=null) ? (end-started.longValue())/1000 : null);
+        data.put("elapsedSeconds",active || finished!=null ? (end-created.longValue())/1000 : null);
+        Map<String,String> states=new HashMap<>();
+        db.query("SELECT work_id,student_id,state FROM lab_evaluation_students WHERE job_id=?",
+                rs -> { states.put(rs.getLong(1)+"/"+rs.getString(2),rs.getString(3)); },id);
+        List<Map<String,Object>> students=new ArrayList<>();
+        String stored=(String) row.get("timing_json");
+        var timing=stored==null ? mapper.createObjectNode() : decode(stored,com.fasterxml.jackson.databind.JsonNode.class);
+        for (var student:timing.path("students")) {
+            var entry=new LinkedHashMap<String,Object>();
+            entry.put("workId",student.path("workId").asLong());
+            entry.put("studentId",student.path("studentId").asText());
+            entry.put("status",states.getOrDefault(entry.get("workId")+"/"+entry.get("studentId"),"SKIPPED"));
+            entry.putAll(EvaluationTimes.student(student.path("events")));
+            students.add(entry);
+        }
+        data.put("recorded",stored!=null);
+        data.put("steps",timing.path("steps"));
+        data.put("students",students);
+        return decode(encode(data),Map.class); // plain values only
+    }
+
+    /** Never lets a fault in the times stop a finished evaluation. */
+    private String timing(JobPayload payload,Map<String,Object> sent,String id) {
+        if (sent==null) return null;
+        try {
+            var kept=EvaluationTimes.clean(mapper.valueToTree(sent),
+                    payload.handins().stream().map(h -> h.workId()+"/"+h.studentId()).collect(Collectors.toSet()));
+            return kept==null ? null : within(encode(kept));
+        } catch (RuntimeException ex) {
+            log.warn("ai_job action=timing result=not_saved job_id={} error_type={}",id,ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     /** One stored page of the administrator's own job. */
     public Map<String,Object> reportPage(User actor,String id,long workId,String studentId,String view) {
         admin(actor);
@@ -529,9 +593,9 @@ public class LabEvaluationService {
     public Claim claim() {
         long now=System.currentTimeMillis();
         db.update("""
-                UPDATE lab_evaluation_jobs SET state='FAILED',notification='NOT_SENT',message='Worker timed out. Run again.'
+                UPDATE lab_evaluation_jobs SET state='FAILED',notification='NOT_SENT',message='Worker timed out. Run again.',finished_ms=?
                 WHERE state='RUNNING' AND lease_until<? AND attempts>=3
-                """, now);
+                """, now, now);
         db.update("""
                 UPDATE lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id
                 SET s.state='FAILED',s.message=j.message WHERE s.active=1 AND j.state='FAILED'
@@ -546,8 +610,8 @@ public class LabEvaluationService {
         Claim item=candidates.getFirst();
         db.update("""
                 UPDATE lab_evaluation_jobs SET state='RUNNING',lease_id=?,lease_until=?,attempts=attempts+1,
-                message='Processing on the evaluation workstation.' WHERE id=?
-                """,item.lease(),now+LEASE_MS,item.id());
+                started_ms=COALESCE(started_ms,?),message='Processing on the evaluation workstation.' WHERE id=?
+                """,item.lease(),now+LEASE_MS,now,item.id());
         db.update("UPDATE lab_evaluation_students SET state='RUNNING' WHERE job_id=?",item.id());
         return item;
     }
@@ -605,14 +669,21 @@ public class LabEvaluationService {
     }
 
     public void fail(String id,String lease,String message) {
-        tx.executeWithoutResult(status -> failJob(id,lease,message));
+        fail(id,lease,message,null);
     }
 
-    private void failJob(String id,String lease,String message) {
+    /** timing: what happened until the failure, when the workstation could still say it. */
+    public void fail(String id,String lease,String message,Map<String,Object> timing) {
+        String times=timing==null ? null : timing(active(id,lease).payload(),timing,id);
+        tx.executeWithoutResult(status -> failJob(id,lease,message,times));
+    }
+
+    private void failJob(String id,String lease,String message,String timing) {
+        long now=System.currentTimeMillis();
         int updated=db.update("""
-                UPDATE lab_evaluation_jobs SET state='FAILED',message=?,notification='NOT_SENT',lease_id=NULL
+                UPDATE lab_evaluation_jobs SET state='FAILED',message=?,notification='NOT_SENT',lease_id=NULL,finished_ms=?,timing_json=?
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,message,id,lease,System.currentTimeMillis());
+                """,message,now,timing,id,lease,now);
         if(updated!=1) throw new LeaseExpired();
         db.update("UPDATE lab_evaluation_students SET state='FAILED',message=? WHERE job_id=?",message,id);
         log.warn("ai_job action=failed job_id={}",id);
@@ -685,13 +756,16 @@ public class LabEvaluationService {
             state = "FAILED";
             message = "No reports generated. Review the job details.";
         }
+        String times=timing(job.payload(),batch.timing(),id);
+        long now=System.currentTimeMillis();
         // Only the winning lease may trigger a single notification, after saving the reports.
         tx.executeWithoutResult(status -> {
         int updated=db.update("""
-                UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?,evaluator_version=?
+                UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?,evaluator_version=?,
+                    finished_ms=?,timing_json=?
                 WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
                 """,state,count,skipped,encode(new ResultBatch(batch.results().stream().map(Result::withoutArtifacts).toList())),
-                message,mail?"PENDING":"NOT_SENT",batch.evaluatorVersion(),id,lease,System.currentTimeMillis());
+                message,mail?"PENDING":"NOT_SENT",batch.evaluatorVersion(),now,times,id,lease,now);
         if(updated!=1) throw new LeaseExpired();
         db.update("DELETE FROM lab_evaluation_students WHERE job_id=?",id);
         db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state,marks,message) VALUES(?,?,?,?,?,?,?)",

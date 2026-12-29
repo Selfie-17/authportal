@@ -53,7 +53,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(rows[2]["revision"],1)
         self.assertIn(worker.WARNING, rows[0]["evaluation"]["faculty_view"]["attention_flags"])
         self.assertIsNone(rows[1]["evaluation"])
-        self.assertEqual(set(p.name for p in self.job.iterdir()),{"config.json","input.zip","result.json"})
+        self.assertEqual(set(p.name for p in self.job.iterdir()),{"config.json","input.zip","result.json","timing.json"})
 
     def test_ocr_and_report_page_are_returned(self):
         from reports import publish

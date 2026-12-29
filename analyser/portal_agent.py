@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from review_cache import expire
+import timeline
 
 import requests
 
@@ -78,6 +79,7 @@ class Job:
         self.prefix = str(claim["id"]) + "/"
         self.lease = claim["lease"]
         self.progress = None
+        self.times = None  # when each part happened, for the time report
         self.config = {"assignments": claim["assignments"]}
         self.evaluator = claim.get("evaluator") or "V1"
         if self.evaluator != "V1":
@@ -142,7 +144,9 @@ class Job:
     def analyse(self, folder):
         command = self.command(folder)
         (folder / "config.json").write_text(json.dumps(self.config), encoding="utf-8")
+        started = time.monotonic()
         self.download(folder / "input.zip")
+        downloaded = dict(at=int((time.time() - (time.monotonic() - started)) * 1000), step="download", seconds=round(time.monotonic() - started, 1))
         # Keep portal credentials out of OCR, Poppler and evaluator subprocesses.
         env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
         # Off unless the workstation's own settings turn it on.
@@ -175,6 +179,9 @@ class Job:
                         except ProcessLookupError:
                             pass
                 forward_events()
+                self.times = timeline.load(folder)
+                if self.times:
+                    self.times["steps"] = [downloaded, *self.times.get("steps", [])]
             if child.returncode != 0:
                 raise ValueError("Worker failed")
         data = json.loads((folder / "result.json").read_text(encoding="utf-8"))
@@ -183,7 +190,10 @@ class Job:
         if data.get("evaluator", "V1") != self.evaluator:
             raise ValueError("Results of another evaluator")
         version = {"evaluatorVersion": data["evaluatorVersion"]} if data.get("evaluatorVersion") else {}
-        return {"evaluator": self.evaluator, **version, "results": data["results"]}
+        return {"evaluator": self.evaluator, **version, "results": data["results"], **self.timing()}
+
+    def timing(self):
+        return {"timing": self.times} if self.times else {}
 
     def run(self):
         thread = threading.Thread(target=self.heartbeat, daemon=True)
@@ -195,7 +205,7 @@ class Job:
             except Exception as exc:
                 print(f"Evaluation interrupted ({type(exc).__name__})", flush=True)
                 if self.active():
-                    with self.post("fail"):
+                    with self.post("fail", self.timing() or None):
                         pass
                 return False
             # Never send a failure after an ambiguous completion. A lost lease

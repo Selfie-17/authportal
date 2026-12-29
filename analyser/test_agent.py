@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
+import timeline
 from portal_agent import Job, Portal, Rejected
 
 TOKEN = "x" * 32
@@ -23,6 +24,33 @@ def reply(code=200, content=b"", length=None):
     response.iter_content.return_value = [content]
     response.json.return_value = CLAIM
     return response
+
+
+class TimelineTests(unittest.TestCase):
+    def test_only_fixed_words_leave_the_private_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            times = timeline.Timeline(d)
+            with self.assertRaises(ValueError), times.student(7, "S1"), times.during("evaluation"):
+                times.call("evaluator", dict(attempt=0, seconds=3.21, load_seconds=1, eval_count=50, done_reason="stop",
+                                             result="failed_checks", errors=["private words", "more"]))
+                times.call("evaluator", dict(attempt=1, seconds=2, done_reason="length", result="failed_checks", errors=["x"]))
+                times.call("evaluator", dict(attempt=2, seconds=2, done_reason="stop", result="failed_checks", errors=["The answer was not valid JSON."]))
+                raise ValueError("private")
+            times.add("gpu_wait", 2)
+            saved = timeline.load(d)
+            self.assertNotIn("private", json.dumps(saved))
+            events = saved["students"][0]["events"]
+            self.assertEqual([(e["step"], e.get("attempt"), e.get("result"), e.get("problems")) for e in events],
+                             [("model", 1, "failed_checks", 2), ("model", 2, "stopped_early", 1), ("model", 3, "not_json", 1), ("evaluation", None, None, None)])
+            self.assertEqual((events[0]["seconds"], events[0]["load"], events[0]["output"]), (3.2, 1, 50))
+            self.assertEqual([s["step"] for s in saved["steps"]], ["gpu_wait"])
+
+    def test_broken_times_are_no_fault_of_the_job(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(timeline.load(d))
+            (Path(d) / "timing.json").write_text("[1")
+            self.assertIsNone(timeline.load(d))
+        timeline.Timeline(Path(d) / "gone").add("ocr", 1)
 
 
 class AgentTests(unittest.TestCase):
@@ -73,6 +101,25 @@ print("private stderr", file=sys.stderr)
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Job-Lease"], "samplelease")
         self.assertEqual(self.post.call_args.kwargs["headers"]["X-Worker-Token"], TOKEN)
         self.assertTrue(self.post.call_args.args[0].endswith("/job-1/complete"))
+
+    def test_the_times_go_with_the_results_and_with_a_failure(self):
+        for code, action in ((0, "complete"), (1, "fail")):
+            self.post.reset_mock()
+            self.post.side_effect = [reply(content=ARCHIVE), reply(204)]
+            job = Job(self.portal, CLAIM)
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "worker.py"
+                path.write_text("""import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+(root/'timing.json').write_text('{"steps":[{"at":5,"step":"prepare"}],"students":[]}')
+(root/'result.json').write_text('{"results":[]}')
+sys.exit(%d)
+""" % code)
+                with patch("portal_agent.WORKER", path), patch("sys.stdout", new_callable=io.StringIO):
+                    self.assertEqual(job.run(), code == 0)
+            self.assertTrue(self.post.call_args.args[0].endswith(action))
+            self.assertEqual([s["step"] for s in self.post.call_args.kwargs["json"]["timing"]["steps"]], ["download", "prepare"])
 
     def test_forced_run_does_not_reuse_answers(self):
         from portal_agent import CACHE

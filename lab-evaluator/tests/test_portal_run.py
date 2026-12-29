@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -77,7 +78,8 @@ class PortalJob(unittest.TestCase):
             self.requests = fake.requests
         result = json.loads((self.job / "result.json").read_text())
         self.assertEqual((result["evaluator"], result["evaluatorVersion"]), ("V2", portal_run.options()["kit"].removeprefix("v")))
-        self.assertEqual(sorted(p.name for p in self.job.iterdir()), ["config.json", "input.zip", "result.json"])
+        self.assertEqual(sorted(p.name for p in self.job.iterdir()), ["config.json", "input.zip", "result.json", "timing.json"])
+        self.times = json.loads((self.job / "timing.json").read_text())
         return {r["studentId"]: r for r in result["results"]}
 
     def test_every_student_is_answered_with_both_reports(self):
@@ -102,6 +104,20 @@ class PortalJob(unittest.TestCase):
         self.assertIn("stage=transcription page=1", self.events)
         self.assertIn("stage=submission current=2 total=2", self.events)
         self.assertNotIn("DEMO", "".join(self.events))
+
+    def test_the_times_of_every_submission_are_kept_without_any_text(self):
+        self.run_job()
+        self.assertEqual([s["step"] for s in self.times["steps"]], ["prepare", "gpu_wait", "gpu_wait"])
+        self.assertEqual([(s["workId"], s["studentId"]) for s in self.times["students"]], [(42, "DEMO001"), (57, "DEMO002")])
+        for student in self.times["students"]:
+            events = student["events"]
+            steps = [e["step"] for e in events]
+            self.assertEqual((steps[:2], steps[-1]), (["ocr_page", "ocr"], "evaluation"))
+            calls = [e for e in events if e["step"] == "model"]
+            self.assertEqual((calls[0]["stage"], calls[-1]["stage"], calls[-1]["result"]), ("code_reader", "evaluator", "ok"))
+            self.assertTrue(all(e["at"] >= self.times["startedMs"] - 1 and e["seconds"] >= 0 for e in events))
+            # Fixed words and numbers only.
+            self.assertTrue(all(type(v) in (int, float) or re.fullmatch("[a-z_0-9]+", v) for e in events for v in e.values()))
 
     def test_unsupported_files_need_review_with_the_reason(self):
         rows = self.run_job(add_file("extra.zip", b"PK\5\6" + bytes(18)))  # the program can be inside
@@ -203,6 +219,11 @@ class PortalJobV22(PortalJobV21):
     """Every test above with V2.2, and what is different in it."""
     kit = "v2.2"
     version = "Evaluator V2.2"
+
+    def test_the_second_reading_is_timed(self):
+        self.run_job()
+        for student in self.times["students"]:
+            self.assertIn(("second_reading", 1, "ok", 1), [(e["step"], e.get("page"), e.get("result"), e.get("attempt")) for e in student["events"]])
 
     def test_the_second_reading_reaches_the_portal_next_to_the_first(self):
         row = self.run_job()["DEMO001"]

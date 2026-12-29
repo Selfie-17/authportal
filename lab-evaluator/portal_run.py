@@ -28,6 +28,7 @@ from pipeline.paddle_engine import PaddleEngine, guard as idle_guard, preflight
 # The portal's export reader is shared with V1. It only unpacks and checks files.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "analyser"))
 from portal_import import prepare_export  # noqa: E402
+import timeline  # noqa: E402
 
 KIT = kit_folder(options()["kit"])  # the version set in settings.json
 PROMPTS = KIT / "prompts"
@@ -56,7 +57,10 @@ class Pages(PageWorker):
     def recognize_until(self, image, deadline):
         self.page += 1
         log.info("stage=transcription page=%d", self.page)
-        return super().recognize_until(image, deadline)
+        with timeline.current.during("ocr_page", page=self.page, result="unread") as page:
+            text = super().recognize_until(image, deadline)
+            page["result"] = "ok"
+            return text
 
 
 class Student:
@@ -200,6 +204,9 @@ class Week:
             self.batch.started = client.placed is not None
         self.batch.known[student.sid] = student.reasons
         self.batch.on_page = lambda page: log.info("stage=second_reading page=%d", page)
+        self.batch.on_call = timeline.current.call
+        self.batch.on_reading = lambda step, page, seconds, status, attempt: timeline.current.add(
+            step, seconds, page=page, result=status, attempt=attempt)
         state = self.batch.one(student.sid)
         out = self.out / student.sid
         text = next((p for p in (out / "reading.json", out / "transcription.json") if p.is_file()), out / "transcription.json")
@@ -232,27 +239,33 @@ def settings(job):
 def run(job, engine=PaddleEngine, client=None, guard=gpu_guard, wait=wait_for_gpu):
     selected = settings(job)
     client = client or Ollama(options()["model"])
+    times = timeline.current = timeline.Timeline(job)
     with tempfile.TemporaryDirectory(dir=job) as scratch, open(os.devnull, "w") as sink, redirect_stdout(sink):
         scratch = Path(scratch)
-        batches = prepare_export(job / "input.zip", scratch / "inbox")
+        with times.during("prepare"):
+            batches = prepare_export(job / "input.zip", scratch / "inbox")
         if set(selected) != {b["work_id"] for b in batches}:
             raise ValueError("Assignment selection differs from the export")
         weeks = [Week(scratch / f"v2-{b['work_id']}", b, scratch / "inbox" / b["folder"], selected[b["work_id"]]) for b in batches]
         queue = [(week, student) for week in weeks for student in week.accepted.values()]
         try:
             if queue:
-                wait()
+                with times.during("gpu_wait"):
+                    wait()
                 # All records first, then all evaluations, so the two models are never loaded together.
                 worker = Pages(engine())
                 try:
                     for week, student in queue:
-                        week.transcribe(student, worker)
+                        with times.student(student.work, student.sid), times.during("ocr"):
+                            week.transcribe(student, worker)
                 finally:
                     worker.close(force=True)
-                wait()
+                with times.during("gpu_wait"):
+                    wait()
                 for number, (week, student) in enumerate(queue, 1):
                     log.info("stage=submission current=%d total=%d", number, len(queue))
-                    week.evaluate(student, client, guard)
+                    with times.student(student.work, student.sid), times.during("evaluation"):
+                        week.evaluate(student, client, guard)
                     log.info("row=%d status=%s", number, student.done["status"])
                 client.release()
         except Halt as exc:

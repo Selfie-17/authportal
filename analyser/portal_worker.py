@@ -22,6 +22,7 @@ from reader import MODEL
 from reports import publish
 from review_cache import cached, directory, expire
 from source_normalize import normalize_sources
+import timeline
 from transcript_store import TranscriptStore, default_root, readable
 
 PROFILES = {d.name for d in (KIT / "prompts").iterdir() if d.is_dir()}
@@ -171,22 +172,25 @@ def assess(row, item, folder, manual, store=None, extras=None):
             out = Path(scratch)
             pdf = folder / row["pdf"]
             key = store.key(row, pdf) if store else None
-            report = store.load(key) if store else None
-            if report is None:
-                report = scan([pdf], out)
-                if store:
-                    store.save(key, report)
-            else:
-                (out / "transcript.json").write_text(json.dumps(report), encoding="utf-8")
+            with timeline.current.during("ocr") as reading:
+                report = store.load(key) if store else None
+                if report is None:
+                    report = scan([pdf], out)
+                    if store:
+                        store.save(key, report)
+                else:
+                    reading["result"] = "reused"
+                    (out / "transcript.json").write_text(json.dumps(report), encoding="utf-8")
             extras["transcript"] = report
             diagnostics.info("stage=transcription pages=%d", report["page_count"])
             if not readable(report):
                 return "SKIPPED", "Record contains unreadable or uncertain text. Review the original.", None
             stage = "evaluation"
-            evaluate(SimpleNamespace(
-                manual=manual, transcript=out / "transcript.json",
-                code=[folder / path for path in row["code"]], out=out, student=row["student_id"],
-                lab=item["profile"], ids=item["experimentIds"], weekly=True, auto_calibrate=True, model=MODEL))
+            with timeline.current.during("evaluation"):
+                evaluate(SimpleNamespace(
+                    manual=manual, transcript=out / "transcript.json",
+                    code=[folder / path for path in row["code"]], out=out, student=row["student_id"],
+                    lab=item["profile"], ids=item["experimentIds"], weekly=True, auto_calibrate=True, model=MODEL))
             stage = "final validation"
             result = json.loads((out / "evaluation.json").read_text())
             flags = result["faculty_view"]["attention_flags"]
@@ -224,9 +228,11 @@ def run(job, store=None):
     expire(directory())
     selected = settings(job)
     results = []
+    times = timeline.current = timeline.Timeline(job)
     with tempfile.TemporaryDirectory(dir=job) as scratch, open(os.devnull, "w") as sink, redirect_stdout(sink):
         inbox = Path(scratch) / "inbox"
-        batches = prepare_export(job / "input.zip", inbox)
+        with times.during("prepare"):
+            batches = prepare_export(job / "input.zip", inbox)
         if set(selected) != {b["work_id"] for b in batches}:
             raise ValueError("Assignment selection differs from the export")
         for batch in batches:
@@ -236,7 +242,8 @@ def run(job, store=None):
             manual = manual_for(folder, item, batch)
             for row in json.loads((folder / "manifest.json").read_text())["students"]:
                 extras = {}
-                status, message, draft = assess(row, item, folder, manual, store, extras)
+                with times.student(work, row["student_id"]):
+                    status, message, draft = assess(row, item, folder, manual, store, extras)
                 diagnostics.info("row=%d status=%s", len(results) + 1, status)
                 meta = row["portal"]
                 results.append(dict(workId=work, studentId=row["student_id"], handinId=meta["handin_id"],

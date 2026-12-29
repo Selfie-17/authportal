@@ -957,6 +957,47 @@ class EvaluationServiceTest {
                 .extracting(TeacherEvaluationRowDTO::getStudentId)
                 .contains("T990101", "T990102", "T990999");
 
+        // 3b. The class is exactly the stored one, and the roster's name is used even when the account says something else
+        userRepository.save(User.builder().name("Typed Differently").email("t990102@rguktn.ac.in").role(Role.STUDENT)
+                .authProvider(AuthProvider.LOCAL).enabled(true).build());
+        jdbc.update("UPDATE academic_sections SET section_name='CSE-04' WHERE id=9102", Map.of());
+        jdbc.update("UPDATE student_roster SET section='3' WHERE student_id='T990102'", Map.of());
+        for (User person : List.of(teacher, admin)) {
+            assertThat(evaluationService.getEvaluationGrid(2, 2099, person).getRows())
+                    .filteredOn(r -> r.getStudentId().equals("T990102"))
+                    .singleElement().satisfies(r -> {
+                        assertThat(r.getStudentName()).isEqualTo("Bob Assigned");
+                        assertThat(r.getSection()).isEqualTo("CSE-04");
+                    });
+        }
+
+        // 3c. The next request follows a changed assignment, without a restart or a new sign-in
+        jdbc.update("DELETE FROM academic_lab_faculty WHERE lab_id=9303", Map.of());
+        assertThat(evaluationService.getEvaluationGrid(2, 2099, teacher).getRows())
+                .extracting(TeacherEvaluationRowDTO::getStudentId).containsExactly("T990101");
+        jdbc.update("INSERT INTO academic_lab_faculty(lab_id, faculty_id) VALUES (9303, :tid)", Map.of("tid", teacher.getId()));
+        assertThat(evaluationService.getEvaluationGrid(2, 2099, teacher).getRows()).hasSize(2);
+
+        // 3d. Administrators also see students who are in no class yet, and Semester 1 classes without any record. Teachers do not.
+        jdbc.update("""
+                INSERT INTO student_roster(student_id, name, email, branch, academic_year, section)
+                VALUES ('T990777', 'No Class', 't990777@rguktn.ac.in', 'MTECH', 'M.Tech', '1')
+                """, Map.of());
+        jdbc.update("INSERT INTO academic_sections(id, session_year, semester, branch, year_level, section_name) VALUES (9104, 2099, 1, 'CSE', 'E2', 'CSE-01')", Map.of());
+        jdbc.update("INSERT INTO academic_enrollments(session_year, semester, student_id, section_id) VALUES (2099, 1, 'T990101', 9104)", Map.of());
+        assertThat(evaluationService.getEvaluationGrid(2, 2099, admin).getRows()).extracting(TeacherEvaluationRowDTO::getStudentId).contains("T990777");
+        assertThat(evaluationService.getEvaluationGrid(1, 2099, admin).getRows()).extracting(TeacherEvaluationRowDTO::getStudentId).contains("T990101", "T990777");
+        assertThat(evaluationService.getEvaluationGrid(2, 2099, teacher).getRows()).extracting(TeacherEvaluationRowDTO::getStudentId).doesNotContain("T990777");
+
+        // 3e. Without a chosen semester the page opens where the teacher's own classes are
+        assertThat(evaluationService.getEvaluationGrid(null, 2099, teacher).getSelectedSemester()).isEqualTo(2);
+        jdbc.update("INSERT INTO academic_labs(id, section_id, course_id) VALUES (9304, 9104, 9201)", Map.of());
+        jdbc.update("UPDATE academic_lab_faculty SET lab_id=9304 WHERE lab_id=9301", Map.of());
+        jdbc.update("DELETE FROM academic_lab_faculty WHERE lab_id IN (9302, 9303)", Map.of());
+        assertThat(evaluationService.getEvaluationGrid(null, 2099, teacher).getSelectedSemester()).isEqualTo(1);
+        jdbc.update("INSERT INTO academic_lab_faculty(lab_id, faculty_id) VALUES (9301, :tid), (9302, :tid), (9303, :tid)", Map.of("tid", teacher.getId()));
+        jdbc.update("DELETE FROM academic_lab_faculty WHERE lab_id=9304", Map.of());
+
         // 4. Direct access to unassigned student in Semester 2 of 2099-2100 throws AccessDeniedException
         assertThatThrownBy(() -> evaluationService.getStudentReport("T990999", "Week 1", "gemini", 2, 2099, teacher))
                 .isInstanceOf(AccessDeniedException.class);

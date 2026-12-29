@@ -341,6 +341,38 @@ test('issue 145: a change of marks does not show unsaved feedback as saved in th
   assert.match(await page.run("document.querySelector('.score-chip-btn').innerText"), /8/);
 });
 
+test('teacher dashboard: the stored class is shown, and changed assignments appear without a new sign-in', { skip }, async () => {
+  let rows = [['N290001', 'CSE-05'], ['N290002', 'CSE-05']];
+  let gone = false;
+  await open('/teacher', 'TEACHER', (url) => {
+    if (!url.pathname.endsWith('/evaluations/grid')) return {};
+    if (gone && url.searchParams.get('courseId')) throw Object.assign(new Error('You are not assigned'), { status: 403 });
+    const base = grid(2, false);
+    const lab = (id) => ({ ...base.subjects[0], courseId: id, labName: `LAB ${id}` });
+    return { ...base, subjects: gone ? [lab(2), lab(3)] : [lab(1), lab(2)],
+      rows: rows.map(([studentId, section]) => ({ ...base.rows[0], studentId, studentName: `Person ${studentId}`, section, year: 'E3', evaluations: {} })) };
+  });
+  await page.until(shows('N290002'));
+  // The section was once worked out from the digits of the ID.
+  assert.deepEqual(await page.run("[...document.querySelectorAll('.student-academic-text')].map((e) => e.innerText)"), Array(2).fill('CSE • E3 • CSE-05'));
+  assert.deepEqual(await page.run("[...document.querySelectorAll('#filter-section option')].map((o) => o.value)"), ['ALL', 'CSE-05']);
+  await page.set("document.getElementById('filter-section')", 'CSE-05');
+  await page.until("document.querySelectorAll('.student-score-tr').length === 2");
+
+  // A remembered selection is read again: a class was taken away and another one assigned.
+  const course = "[...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === '1' && o.text.includes('LAB 1')))";
+  await page.set(course, '1');
+  await page.until(`${shows('N290002')} && ${course}.value === '1'`);
+  await page.set(course, 'ALL');
+  await page.until(shows('N290002'));
+  rows = [['N290003', '4']];
+  gone = true;
+  await page.set(course, '1');
+  await page.until(`${shows('N290003')} && !${shows('N290002')}`);
+  assert.equal(await page.run("document.querySelector('.student-academic-text').innerText"), 'CSE • E3 • CSE-04');
+  assert.doesNotMatch(await page.text(), /You are not assigned/);
+});
+
 test('issue 146: after saving feedback the table is loaded again instead of shown from memory', { skip }, async () => {
   await open('/teacher', 'TEACHER', teacher({ reviewed: false }));
   const semester = "[...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => /Sem/i.test(o.text)) && s.options.length === 2)";
@@ -443,7 +475,7 @@ test('AI evaluation jobs: true counts, forced re-run after a confirmation, and t
     const path = url.pathname;
     if (path.endsWith('/force-rerun')) {
       if (refuse) throw Object.assign(new Error('Evaluation already queued or running'), { status: 409 });
-      jobs.unshift(job('again', { status: 'QUEUED', canRetry: false, canRerun: false, runNo: 2, silent: true, notification: 'NOT_SENT', reportCount: 0, skipped: 0, failed: 0 }));
+      jobs.unshift(job(`again${jobs.length}`, { status: 'QUEUED', canRetry: false, canRerun: false, runNo: 2, silent: true, notification: 'NOT_SENT', reportCount: 0, skipped: 0, failed: 0 }));
       return { id: 'again', studentCount: 6, leftOut: 0, evaluator: 'V1' };
     }
     if (path.endsWith('/export') && method === 'POST') return { zip: true };
@@ -496,6 +528,8 @@ test('AI evaluation jobs: true counts, forced re-run after a confirmation, and t
   await page.click('Re-run 1 student');
   await page.until("!document.querySelector('.aie-modal')");
   assert.deepEqual(sent('/force-rerun').at(-1).body, { evaluator: 'V1', students: [{ workId: 11, studentId: 'N290001' }] });
+  // The list loads again and gets a new first row. Only then is the place of a row certain.
+  await page.until("document.querySelectorAll('.aie-jobs tbody tr').length === 4");
 
   await menu(await page.run("[...document.querySelectorAll('.aie-jobs tbody tr')].findIndex((r) => r.innerText.includes('3 skipped'))"));
   await page.run(`${item('Export evaluation ZIP')}.click()`);
@@ -504,6 +538,54 @@ test('AI evaluation jobs: true counts, forced re-run after a confirmation, and t
   await page.click('Download ZIP');
   await page.until(shows('Evaluation ZIP downloaded.'));
   assert.deepEqual(sent('/ai-evaluations/export').at(-1).body, { jobId: 'done' });
+});
+
+test('AI evaluation time report: the job, each submission, and what was tried again', { skip }, async () => {
+  const start = Date.parse('2026-01-15T10:00:10Z');
+  const job = { id: 'timed', createdAt: '2026-01-15T10:00:00Z', startedAt: '2026-01-15T10:00:10Z', finishedAt: '2026-01-15T10:05:25Z', status: 'COMPLETED', workIds: [11],
+    totalStudents: 1, reportCount: 1, skipped: 0, failed: 0, canRetry: false, canRerun: true, runNo: 1, silent: true, notification: 'NOT_SENT', message: '', evaluator: 'V2',
+    evaluatorName: 'V2.2', workMeta: [{ workId: 11, courseName: LAB.labName, weekNumber: 1, sectionName: '1', branch: 'CSE' }] };
+  const old = { ...job, id: 'old', startedAt: null, finishedAt: null };
+  const events = [
+    { at: start, step: 'ocr_page', page: 1, seconds: 2, result: 'ok' }, { at: start, step: 'ocr', seconds: 3 },
+    { at: start + 9000, step: 'evaluation', seconds: 100 },
+    { at: start + 14000, step: 'model', stage: 'evaluator', attempt: 1, seconds: 10, result: 'failed_checks', problems: 2, output: 100 },
+    { at: start + 25000, step: 'model', stage: 'evaluator', attempt: 2, seconds: 75.4, result: 'ok', output: 200 }];
+  await open('/admin/academics?tab=ai-export', 'ADMIN', (url) => {
+    if (url.pathname.endsWith('/timed/times')) return { ...job, recorded: true, starts: 1, waitedSeconds: 10, workedSeconds: 315, elapsedSeconds: 325,
+      steps: [{ at: start, step: 'gpu_wait', seconds: 4 }], students: [{ workId: 11, studentId: 'N290001', status: 'EVALUATED', startedAt: start, finishedAt: start + 109000,
+        totalSeconds: 103, ocrSeconds: 3, ocrPages: 1, ocrReused: false, secondReadingSeconds: 0, evaluationSeconds: 100, modelSeconds: 85.4, modelCalls: 2, retries: 1,
+        retrySeconds: 75.4, outputTokens: 300, otherSeconds: 14.6, stages: [{ stage: 'evaluator', calls: 2, retries: 1, seconds: 85.4 }], events }] };
+    if (url.pathname.endsWith('/old/times')) return { ...old, recorded: false, starts: 1, waitedSeconds: null, workedSeconds: null, elapsedSeconds: null, steps: [], students: [] };
+    if (url.pathname.endsWith('/ai-evaluations')) return [job, old];
+    return evaluation(url);
+  });
+  await page.until(shows('Evaluation Reports'));
+  await page.click('Evaluation Reports');
+  await page.until(shows('took 5 min 15 s'));
+  const report = async (row) => {
+    await page.run(`document.querySelectorAll('.aie-menu-trigger')[${row}].click()`);
+    await page.until("[...document.querySelectorAll('[role=menuitem]')].some((e) => e.textContent === 'Time report')");
+    await page.run("[...document.querySelectorAll('[role=menuitem]')].find((e) => e.textContent === 'Time report').click()");
+  };
+  const text = () => page.run("document.querySelector('.aie-modal').innerText");
+  await report(0);
+  await page.until(shows('Steps for the whole evaluation'));
+  assert.match(await text(), /Created[\s\S]*Started[\s\S]*Finished[\s\S]*10 s[\s\S]*5 min 15 s[\s\S]*5 min 25 s/);
+  assert.match(await text(), /N290001[\s\S]*OCR 3 s · Model 1 min 25 s · tried again 1×\s+1 min 43 s/);
+  await page.run("document.querySelector('.aie-times-body details').open = true");
+  await page.until(shows('Step by step'));
+  assert.match(await text(), /3 s · 1 page[\s\S]*1 min 25 s · 2 calls[\s\S]*1 time · 1 min 15 s/);
+  assert.match(await text(), /Marks and report · 100 tokens\s+10 s\s+Not accepted: 2 problems\s+15:30:35\s+Marks and report · tried again \(2\) · 200 tokens/);
+  await page.run("(() => { window.saved = []; URL.createObjectURL = (blob) => { blob.text().then((t) => window.saved.push(t)); return 'blob:none'; }; HTMLAnchorElement.prototype.click = () => {}; })()");
+  await page.click('Download (CSV)');
+  await page.until('window.saved.length === 1');
+  assert.match(await page.run('window.saved[0]'), /N290001,"?.*week 1"?,.*Marks and report · tried again \(2\),75\.4,,,200,Accepted/);
+  await page.run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+  await page.until("!document.querySelector('.aie-modal')");
+  await report(1);
+  await page.until(shows('were not kept for this evaluation'));
+  assert.match(await text(), /Started\s+Not recorded/);
 });
 
 test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports', { skip }, async () => {

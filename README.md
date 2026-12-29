@@ -45,7 +45,7 @@ A full-stack institutional authentication, academic lab management, submission e
 
 ### 3. Legacy Submission Engine, Evaluations & Feedback
 - **Student Submissions (`/api/submissions`)**: Direct week/section multi-file `.c` + `.pdf` uploads with optional training consent, revision tracking, magic-byte executable blocking (`MZ` / `\x7FELF`), owner-only deletion, and file downloads.
-- **Teacher Oversight (`/teacher`, `/teacher/feedback`)**: Dynamic cohort filtering (branch, year, section, semester 1/2), hierarchical ZIP batch downloads, evaluation JSON/ZIP ingestion, rubric evaluation grid, score editing, manual teacher comments, and PDF report viewing.
+- **Teacher Oversight (`/teacher`, `/teacher/feedback`)**: Teachers see only the students of the classes assigned to them now, read again every minute. Administrators see all labs and students. Dynamic cohort filtering (branch, year, section, semester 1/2), hierarchical ZIP batch downloads, evaluation JSON/ZIP ingestion, rubric evaluation grid, score editing, manual teacher comments, and PDF report viewing.
 
 ### 4. Email Reports & Bulk ZIP Distribution (`/email-reports`, `/email-tests`)
 - Connect faculty/admin Gmail via OAuth2 (`GMAIL_REFRESH_TOKEN` / Gmail REST API over HTTPS 443, with SMTP fallback).

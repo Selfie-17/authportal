@@ -3,6 +3,7 @@ import { ACADEMIC_API, academicData, downloadEvaluations, sendAcademic } from '.
 import AiExportPanel from './AiExportPanel';
 import { Draft, EVALUATORS, EvaluatorSelect } from './EvaluationJobs';
 import ReportPages from './ReportPages';
+import TimeReport, { duration } from './TimeReport';
 import SubmittedFiles from '../files/SubmittedFiles';
 import { pollJobs } from '../../utils/pollJobs';
 import Pagination from '../admin/Pagination';
@@ -179,6 +180,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const sending = useRef(false); // two quick clicks arrive before the state changes
   const [dialogError, setDialogError] = useState('');
   const [rerunWith, setRerunWith] = useState('V1');
+  const [timesOf, setTimesOf] = useState(null); // the job whose time report is open
 
   useEffect(() => pollJobs({
     load: (signal) => academicData(EVAL_API, { signal, cache: 'no-store' }),
@@ -351,7 +353,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                       )}
                     </td>
                     <td data-label="Status"><Status tone={tone}>{job.status}</Status></td>
-                    <td data-label="Created" className="aie-job-created">{istTime(new Date(job.createdAt))}</td>
+                    <td data-label="Created" className="aie-job-created">{istTime(new Date(job.createdAt))}
+                      {job.startedAt && job.finishedAt && <span className="aie-muted-sm"> · took {duration((new Date(job.finishedAt) - new Date(job.startedAt)) / 1000)}</span>}</td>
                     <td data-label="Email"><span className="aie-muted-sm">{job.silent ? 'Off' : job.notification}</span></td>
                     <td data-label="Actions" className="aie-job-actions">
                       {job.canRetry && (
@@ -379,6 +382,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                         label={`More actions for ${meta ? `${meta.courseName}, week ${meta.weekNumber}` : 'this job'}`}
                         items={[
                           { label: 'Force re-run', disabled: !job.canRerun, onSelect: () => openDialog({ kind: 'rerun', job }) },
+                          { label: 'Time report', onSelect: () => setTimesOf(job) },
                           { label: 'Export evaluation ZIP', disabled: !job.canRerun, onSelect: () => openDialog({ kind: 'export', job }) },
                         ]}
                       />
@@ -390,6 +394,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
           </table>
         </div>
       )}
+
+      {timesOf && <TimeReport job={timesOf} onClose={() => setTimesOf(null)} />}
 
       {selectedJobId && (
         <div className="aie-results-drawer">
@@ -410,6 +416,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                 value={reportFilter}
                 onChange={(e) => setReportFilter(e.target.value)}
               />
+              {jobDetail && <button type="button" className="aie-btn-ghost" onClick={() => setTimesOf(jobDetail)}>Time report</button>}
               <button type="button" className="aie-btn-ghost" onClick={() => setSelectedJobId(null)}>Close</button>
             </div>
           </div>
