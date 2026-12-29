@@ -222,7 +222,7 @@ Python checks that every manual question appears once and that every quoted line
 - A record mistake that is only punctuation can be an OCR error. It goes to faculty with its page, unless the uploaded file has the same line.
 - The model returns data only. Python writes the student view and adds the marks, and Jinja2 makes the pages.
 
-- Python checks that a goal has every number of its question. It also finds decimal gaps between two limits (89.5) and a named conversion that no line does. Such a question is never "Right".
+- Python checks that a goal has every number of its question, and the formula for an area, a volume, a temperature and the like. It also finds decimal gaps between two limits (89.5) and a named conversion that no line does. Such a question is never "Right".
 - The OCR sometimes writes a page of lines as one HTML table (26 of 413 saved pages). V2.1 turns it back into lines. Only the OCR's own table form is changed. A Python line without its colon is never "Right".
 - When one program has several mistakes, each one is tested without the others. A correction that is not needed goes to faculty only.
 

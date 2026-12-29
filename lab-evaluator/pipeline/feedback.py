@@ -467,6 +467,20 @@ def program_errors(answer, text, outputs=True):
     return found
 
 
+def only_rounds(m, question):
+    """The correction only rounds the displayed value, and the question does not ask for that."""
+    if re.search(r"\bround|decimal place|digits? after|\bprecision\b", question or "", re.I):
+        return False
+    plain = re.sub(r"\bround\(\s*([^(),]+?)\s*(?:,\s*\d+\s*)?\)", r"\1", m["correct"])
+    plain = re.sub(r"(?<=\w):\.\d+f(?=\})", "", plain)
+    return squeezed(plain) != squeezed(m["correct"]) and squeezed(plain) == squeezed(m["wrote"])
+
+
+def rounding_errors(answer, question):
+    return ["the question does not ask to round the result, so that is not a mistake. Compare the value itself with the right one. If the value is wrong, "
+            "report the line that calculates it."] if any(only_rounds(m, question) for m in answer["mistakes"]) else []
+
+
 def gap_errors(answer, holes):
     return ["Python found a problem: " + "; ".join(holes[:3]) + ". Compare it with the question and report the line that causes it."] \
         if holes and not answer["mistakes"] else []
@@ -548,13 +562,21 @@ def confirmed(m, sources):
     return None
 
 
+FORMULA = re.compile(r"\b(fahrenheit|celsius|kelvin|area|volume|perimeter|circumference|hypotenuse|(?:simple|compound) interest|bmi|body mass index"
+                     r"|kilomet(?:er|re)s?|miles?|km)\b", re.I)
+
+
 def goal_errors(answer, question):
-    """Every number of the question must be in the goal. Otherwise the model left out a group or a limit."""
+    """Every number of the question must be in the goal, and a known formula must be written out. Otherwise a wrong program can pass."""
     def numbers(text):
         return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
-    missing = numbers(re.sub(r"^\s*(?:Q\s*)?\d+\s*[.):]", "", question or "")) - numbers(answer["goal"])
-    return ["goal leaves out these numbers of the question: " + ", ".join(f"{n:g}" for n in sorted(missing)[:10])
-            + ". Name every group, limit and case of the question."] if missing else []
+    question, found = re.sub(r"^\s*(?:Q\s*)?\d+\s*[.):]", "", question or ""), []
+    if missing := numbers(question) - numbers(answer["goal"]):
+        found.append("goal leaves out these numbers of the question: " + ", ".join(f"{n:g}" for n in sorted(missing)[:10])
+                     + ". Name every group, limit and case of the question.")
+    if (word := FORMULA.search(question)) and not re.search(r"[\w)]\s*[*/^]\s*[\w(]|=.*[+-]", answer["goal"]):
+        found.append(f"goal must give the right formula for \"{word[0]}\" with the signs * / + -, for example: area = length * breadth.")
+    return found
 
 
 def goals_for(client, prompts, schemas, pages, asked, known, log, guard):
@@ -567,7 +589,7 @@ def goals_for(client, prompts, schemas, pages, asked, known, log, guard):
             known[q["id"]] = patient_ask(client, prompts["question_goal"], text + f"<output_schema>\n{compact(schema)}\n</output_schema>\n",
                                  schema, lambda a: goal_errors(a, q["text"]), log("question_goal"), guard)
             known[q["id"]]["hard_cases"] = [c for c in known[q["id"]]["hard_cases"] if not re.match(r"-0(?:\.0+)?\b(?!\.)", c)]  # there is no -0
-            if goal_errors(known[q["id"]], q["text"]):  # an incomplete goal misleads every later test
+            if any("numbers" in e for e in goal_errors(known[q["id"]], q["text"])):  # an incomplete goal misleads every later test
                 known[q["id"]] = dict(goal=q["text"], hard_cases=[])
     return known
 
@@ -659,7 +681,8 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
                         "Do not report them again. Find the real mistake, or return an empty list when there is none:\n"
                         + compact([{k: m[k] for k in ("wrote", "correct")} for m in failed]) + "\n")
         try:
-            answer = patient_ask(client, prompts["program_test"], request, schema, lambda a: program_errors(a, text, not good) + gap_errors(a, holes), log("program_test"), guard,
+            answer = patient_ask(client, prompts["program_test"], request, schema, lambda a: program_errors(a, text, not good) + gap_errors(a, holes)
+                                 + rounding_errors(a, question["text"]), log("program_test"), guard,
                                  SHORT)
         except Review:  # one program must not hold back the whole submission. Faculty checks this question
             answer, first_wrong = dict(tries=[], mistakes=[]), True
@@ -667,7 +690,7 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
         wrong_result = any(not same_result(t["student"], t["wanted"]) for t in answer["tries"])
         first_wrong = wrong_result if first_wrong is None else first_wrong
         before, fresh = [(m["wrote"], m["correct"]) for m in good], []
-        for n in [whole_line(narrow(m), text) for m in answer["mistakes"]]:
+        for n in [whole_line(narrow(m), text) for m in answer["mistakes"] if not only_rounds(m, question["text"])]:
             ours = next((m for m in good if squeezed(n["wrote"]) in map(squeezed, (m["correct"], *quoted(m["correct"])))), None)
             if ours is None:
                 fresh.append(n)

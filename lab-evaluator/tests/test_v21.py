@@ -95,6 +95,9 @@ class Facts(unittest.TestCase):
         text = "8. Grade A for 90 or more, B for 75 or more, Fail for less."
         self.assertEqual(F.goal_errors(dict(goal="A from 90, B from 75, else Fail"), text), [])
         self.assertIn("75", F.goal_errors(dict(goal="A from 90"), text)[0])
+        ask = "Read a temperature in Celsius and display it in Fahrenheit."
+        self.assertIn("formula", F.goal_errors(dict(goal="Display it in Fahrenheit."), ask)[0])
+        self.assertEqual(F.goal_errors(dict(goal="Display F = C * 9 / 5 + 32."), ask), [])
 
     def test_the_types_of_conversions_are_named(self):
         self.assertEqual(type_facts("count = 12\nprice = 4.5\ntext = str(count)  # float to string\nn = input('n')\nm = int(n)"), [
@@ -316,6 +319,13 @@ class Rules(unittest.TestCase):
         for old, new in (("Read a number.", "You read a number."), ("Displayed it.", "You displayed it."), ("You used `max()`.", "You used `max()`."),
                          ("Your program adds.", "Your program adds."), ("The program adds.", "The program adds.")):
             self.assertEqual(F.to_you(old), new)
+
+    def test_rounding_is_a_mistake_only_when_the_question_asks_for_it(self):
+        rounds = mistake(wrote='print("F:", f)', correct='print("F:", round(f, 2))')
+        self.assertTrue(F.only_rounds(rounds, "Display it in Fahrenheit."))
+        self.assertTrue(F.only_rounds(mistake(wrote='print(f"{f}")', correct='print(f"{f:.2f}")'), ""))
+        self.assertFalse(F.only_rounds(rounds, "Display it with two decimal places."))
+        self.assertFalse(F.only_rounds(mistake(wrote="f = c * 5 / 9 + 32", correct="f = round(c * 9 / 5 + 32, 2)"), ""))
 
     def test_headings_are_not_program_lines(self):
         for head in ("Program.", "Program:", "Test case 2", "Sample input and output:", "Question No: 4", "Output"):
