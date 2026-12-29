@@ -231,3 +231,19 @@ Python checks that every manual question appears once and that every quoted line
 **Stopped job:** the V2 job 445ab9cb (42 students) was stopped on 2026-12-29 at the user's request. It is marked as failed in the portal with the message "Stopped by the administrator", so the worker does not take it again. The user starts a new one. Do not start it.
 
 **Also fixed:** in a portal job with several weeks, the second week stopped with "GPU busy", because the model of the week before was still loaded. This was in V2 as well.
+
+**Live since 2026-12-29, 14:02.** Only the evaluation worker was restarted. The portal and nginx did not change.
+
+**Results with qwen3.5:9b on invented students.** The full runs came before the last small fixes. Afterwards only the questions that these fixes affect were tested again.
+
+| Test | Planted | Found and shown | Faculty only | Missed | False, shown to the student |
+|---|---|---|---|---|---|
+| The 7 mistakes in the notebook | 7 | 7 | 0 | 0 | 0 |
+| The 7 mistakes in the record, typed text | 7 | 5 | 2 | 0 | 0 |
+| The same record through the real OCR | 7 | 5 | 2 | 0 | 0 |
+| Other mistakes | 7 | 6 | 1 | 0 | 0 |
+| Second week | 8 | 7 | 1 | 0 | 0 |
+| Java week | 2 | 0 | 1 | 1 | 0 |
+| Correct programs (24 Python, 2 Java) | 0 | 0 | 0 | 0 | 0 |
+
+Known limits: Java is weaker than Python, because most facts of `pipeline/facts.py` are for Python. In the Java week `balance = amount;` was missed in the upload, although an earlier version found it. Faculty sometimes gets a wrong claim about a correct line, with the reason. A student with 10 to 12 questions takes about 6 to 12 minutes.
