@@ -93,6 +93,8 @@ def samples(branches, text):
         if mods:
             top = max(mods)
             picked = sorted({top, *(m * k for m in mods for k in (1, 3) if m), *(m + 1 for m in mods)})[:8]
+            if top >= 100 and all(m and top % m == 0 for m in mods):  # 2004 and 2100 are clearer than the years 4 and 100
+                picked = [v + 5 * top for v in picked]
         else:
             whole = re.search(rf"\b{re.escape(name)}\s*=\s*(?:int\s*\(|\w+\.nextInt|parseInt|len\s*\()|\bint\b[^;=()\n]*\b{re.escape(name)}\b", text)
             between = [] if whole else [(a + b) / 2 for a, b in zip(numbers, numbers[1:]) if b - a <= 1]

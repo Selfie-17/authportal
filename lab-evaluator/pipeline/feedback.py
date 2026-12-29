@@ -363,7 +363,8 @@ def is_literal(text):
 
 
 HEADING = re.compile(r"(?:the\s+)?(?:program|source\s+code|code|aim|algorithm|procedure|description|result|conclusion|(?:sample|expected)?\s*(?:inputs?|outputs?)"
-                     r"(?:\s+and\s+outputs?)?|test\s+cases?|question(?:\s+no)?|q\s*no|experiment(?:\s+no)?|date|page(?:\s+no)?)\s*\d*\s*[.:;,-]*\s*\d*", re.I)
+                     r"(?:\s+and\s+outputs?)?)\s*\d*\s*[.:;,-]*"  # not "Output: 5", which can be wrong
+                     r"|(?:test\s+cases?|question(?:\s+no)?|q\s*no|experiment(?:\s+no)?|date|page(?:\s+no)?)\s*[.:;,-]*\s*\d*\s*[.:;,-]*", re.I)
 
 
 def preference(m):
@@ -373,8 +374,8 @@ def preference(m):
     a, b = squeeze_quotes(m["wrote"]).strip(), squeeze_quotes(m["correct"]).strip()
     if b.startswith(("#", "//")) or not b:
         return True  # "remove this line"
-    if HEADING.fullmatch(a):
-        return True  # a heading of the record is not a line of the program
+    if all(HEADING.fullmatch(r.strip()) or re.match(r"\s*(?:sample\s+)?inputs?\s*\d*\s*[:-]", r, re.I) for r in a.splitlines()):
+        return True  # a heading or a sample input is not a line of the program, and the student chooses the inputs
     if re.fullmatch(r"(\w+)\s*=\s*\1\s*;?", b):
         return True  # "x = x" corrects nothing
     if STRINGS.findall(a) != STRINGS.findall(b) and squeezed(STRINGS.sub("", a)) == squeezed(STRINGS.sub("", b)) and re.search(r"\binput\b", a):

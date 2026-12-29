@@ -331,6 +331,8 @@ class Rules(unittest.TestCase):
         for head in ("Program.", "Program:", "Test case 2", "Sample input and output:", "Question No: 4", "Output"):
             self.assertTrue(F.preference(mistake(wrote=head, correct='l = float(input("Length: "))')), head)
         self.assertTrue(F.preference(mistake(wrote="l = 5", correct="l = l")))
+        self.assertTrue(F.preference(mistake(wrote="Test case 1\nInput: 2024", correct="Test case 1\nInput: 2024\nOutput: Leap year")))
+        self.assertFalse(F.preference(mistake(kind="output", wrote="Output: 5", correct="Output: 6")))
         for line in ("q = x // y", "output = a + b", "if k % 2 == 0", "code(5)", "else"):
             self.assertFalse(F.preference(mistake(wrote=line, correct="q = x / y")), line)
 
