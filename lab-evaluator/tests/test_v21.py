@@ -317,6 +317,13 @@ class Rules(unittest.TestCase):
                          ("Your program adds.", "Your program adds."), ("The program adds.", "The program adds.")):
             self.assertEqual(F.to_you(old), new)
 
+    def test_headings_are_not_program_lines(self):
+        for head in ("Program.", "Program:", "Test case 2", "Sample input and output:", "Question No: 4", "Output"):
+            self.assertTrue(F.preference(mistake(wrote=head, correct='l = float(input("Length: "))')), head)
+        self.assertTrue(F.preference(mistake(wrote="l = 5", correct="l = l")))
+        for line in ("q = x // y", "output = a + b", "if k % 2 == 0", "code(5)", "else"):
+            self.assertFalse(F.preference(mistake(wrote=line, correct="q = x / y")), line)
+
     def test_a_part_of_a_line_becomes_the_full_line(self):
         text = "a = 1\ntext = str(count)  # float to string\nprint(text)"
         m = F.whole_line(mistake(wrote="text = str(count)", correct="text = str(price)"), text)

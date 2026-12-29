@@ -362,6 +362,10 @@ def is_literal(text):
         return False
 
 
+HEADING = re.compile(r"(?:the\s+)?(?:program|source\s+code|code|aim|algorithm|procedure|description|result|conclusion|(?:sample|expected)?\s*(?:inputs?|outputs?)"
+                     r"(?:\s+and\s+outputs?)?|test\s+cases?|question(?:\s+no)?|q\s*no|experiment(?:\s+no)?|date|page(?:\s+no)?)\s*\d*\s*[.:;,-]*\s*\d*", re.I)
+
+
 def preference(m):
     """The change is only another wording or style. The manual does not fix these, and small models still report them."""
     if m["kind"] == "spelling":
@@ -369,6 +373,10 @@ def preference(m):
     a, b = squeeze_quotes(m["wrote"]).strip(), squeeze_quotes(m["correct"]).strip()
     if b.startswith(("#", "//")) or not b:
         return True  # "remove this line"
+    if HEADING.fullmatch(a):
+        return True  # a heading of the record is not a line of the program
+    if re.fullmatch(r"(\w+)\s*=\s*\1\s*;?", b):
+        return True  # "x = x" corrects nothing
     if STRINGS.findall(a) != STRINGS.findall(b) and squeezed(STRINGS.sub("", a)) == squeezed(STRINGS.sub("", b)) and re.search(r"\binput\b", a):
         return True  # another text in the question to the user
     fixed = re.match(r"(\w+)\s*=(?!=)\s*(.+)", a)
