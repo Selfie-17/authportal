@@ -1,4 +1,4 @@
-# Status: 2026-12-29
+# Status: 2026-12-30
 
 V2 is part of the portal, next to V1. The last section describes how. The sections before it are the history of the stand-alone tool.
 
@@ -297,3 +297,9 @@ The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the ev
 - **Teacher dashboard:** the section was worked out from the digits of the student ID whenever its name was not a plain number, so 1,194 of 1,420 students stood in a wrong section. The page now shows the stored class only. A teacher gets the students of the classes assigned at that moment. The open page asks again every minute. Administrators get every enrolled student and the students without a class, in both semesters.
 - **Time report:** see README. New columns `started_ms`, `finished_ms` and `timing_json` (migration V39). Jobs from before 2.3 have no such times, and the page says so.
 - The evaluator itself is unchanged: still V2.2, with the same prompts, checks and marks.
+
+## V3 (2026-12-30)
+
+- `portal_run_v3.py` evaluates one student with text that Gemini read in the portal. It has no record PDF, starts no OCR engine and refuses pictures. See `docs/EVALUATOR_V3.md`.
+- It uses the V2.2 kit without a change. Only the proof of a mistake is different: with one reading, doubtful signs go to faculty.
+- Tested with invented submissions only.

@@ -24,6 +24,7 @@ CACHE = Path.home() / ".cache/rgukt-evaluator"
 WORKER = Path(__file__).resolve().with_name("portal_worker.py")
 # V2 needs PaddleOCR, which lives in its own Python environment.
 WORKER_V2 = Path(__file__).resolve().parents[1] / "lab-evaluator/portal_run.py"
+WORKER_V3 = WORKER_V2.with_name("portal_run_v3.py")  # Gemini has read the record already. The same Python, without OCR.
 PYTHON_V2 = Path(os.getenv("RGUKT_V2_PYTHON") or Path.home() / "Report-Analyser/.venv-paddle18/bin/python")
 MAX_BYTES = 2 * 1024**3
 HEARTBEAT = 15
@@ -84,6 +85,8 @@ class Job:
         self.evaluator = claim.get("evaluator") or "V1"
         if self.evaluator != "V1":
             self.config["evaluator"] = self.evaluator
+        if self.evaluator == "V3":
+            self.config["extraction"] = claim["extraction"]
         self.fresh = claim.get("fresh") is True
         self.stop = threading.Event()
         self.last_ack = time.monotonic()
@@ -128,8 +131,8 @@ class Job:
             self.progress = dict(stage=match[1], current=int(match[2]), total=int(match[3]))
         elif page:
             self.progress = dict(stage="transcription", current=int(page[1]), total=0)
-        elif line == "stage=scoring":
-            self.progress = dict(stage="scoring", current=0, total=0)
+        elif line in ("stage=scoring", "stage=code_analysis", "stage=question_checks"):
+            self.progress = dict(stage=line[6:], current=0, total=0)
         elif line.startswith("row=") or line == "stage=whole_submission":
             self.progress = dict(stage="processing", current=0, total=0)
 
@@ -137,9 +140,10 @@ class Job:
         """The program of the job's own evaluator. A version that cannot run fails the job. It never falls back."""
         if self.evaluator == "V1":
             return [sys.executable, str(WORKER), str(folder)]
-        if self.evaluator != "V2" or not WORKER_V2.is_file() or not os.access(PYTHON_V2, os.X_OK):
+        worker = dict(V2=WORKER_V2, V3=WORKER_V3).get(self.evaluator)
+        if not worker or not worker.is_file() or not os.access(PYTHON_V2, os.X_OK):
             raise ValueError("Evaluator not available")
-        return [str(PYTHON_V2), str(WORKER_V2), str(folder)]
+        return [str(PYTHON_V2), str(worker), str(folder)]
 
     def analyse(self, folder):
         command = self.command(folder)

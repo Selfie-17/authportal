@@ -68,6 +68,14 @@ class AgentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Portal("http://localhost:8080", "x")
 
+    def test_the_stages_of_v3_are_passed_on_and_other_lines_are_not(self):
+        job = Job.__new__(Job)
+        job.progress = None
+        for stage in ("code_analysis", "question_checks", "scoring"):
+            job.track(f"stage={stage}")
+            job.track("stage=private words")
+            self.assertEqual(job.progress, dict(stage=stage, current=0, total=0))
+
     def test_no_redirect_or_empty_claim(self):
         self.post.side_effect = [reply(302), reply(204)]
         with self.assertRaises(Rejected):
@@ -159,9 +167,14 @@ sys.exit(%d)
         process, result, config = attempt(dict(CLAIM, evaluator="V1"), dict(results=[]))
         self.assertEqual(Path(process.call_args.args[0][1]).name, "portal_worker.py")
         self.assertEqual((result["evaluator"], "evaluator" in config), ("V1", False))
+        read = dict(model="m", pages=[dict(page=1, status="ok", text="a")])
+        process, result, config = attempt(dict(CLAIM, evaluator="V3", extraction=read), dict(evaluator="V3", evaluatorVersion="3", results=[]))
+        self.assertEqual(Path(process.call_args.args[0][1]).name, "portal_run_v3.py")
+        self.assertEqual((config["extraction"], result["evaluatorVersion"]), (read, "3"))
+        self.assertIsNone(attempt(dict(CLAIM, evaluator="V3", extraction=read), dict(evaluator="V2", results=[]))[1])
         # A V1 answer never counts as V2. A missing or unknown version starts nothing.
         self.assertIsNone(attempt(v2, dict(results=[]))[1])
-        for claim, python in ((v2, Path("/nonexistent/python")), (dict(CLAIM, evaluator="V3"), Path("/bin/true"))):
+        for claim, python in ((v2, Path("/nonexistent/python")), (dict(CLAIM, evaluator="V4"), Path("/bin/true"))):
             process, result, _ = attempt(claim, dict(results=[]), python)
             self.assertIsNone(result)
             process.assert_not_called()
