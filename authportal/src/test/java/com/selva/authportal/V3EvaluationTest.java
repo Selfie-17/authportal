@@ -463,9 +463,12 @@ class V3EvaluationTest {
         // Held submissions are repeated only when somebody asks for that student. Then only the unread page goes out again.
         assertThatThrownBy(() -> v3.retry(admin, job, null)).hasMessageContaining("Nothing");
         ASKED.clear();
+        jdbc.update("UPDATE lab_evaluation_tasks SET ocr_work_ms=50000 WHERE student_id=?", IDS.get(0));
         v3.retry(admin, job, new V3Evaluations.Selection(List.of(new StudentSelection(week, IDS.get(0))), "OCR"));
         readAll();
         assertThat(ASKED).containsExactly("a0");
+        // The pages of the first try are kept, so its time is kept as well.
+        assertThat(jdbc.queryForObject("SELECT ocr_work_ms FROM lab_evaluation_tasks WHERE student_id=?", Long.class, IDS.get(0))).isGreaterThan(50000);
     }
 
     @Test

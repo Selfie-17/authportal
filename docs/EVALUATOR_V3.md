@@ -65,7 +65,7 @@ The older endpoints (list, detail, times, report, export, retry-failed, force-re
 - `lab_evaluation_jobs.config_json`: the models and settings of the job.
 - Google's whole answers are in the file storage under `evaluations/extractions/`.
 
-All times are stored in UTC milliseconds. Durations come from a clock that never jumps, except the whole evaluation stage, which is the difference between two stored times. A time that was not measured is empty.
+All times are stored in UTC milliseconds. Durations come from a clock that never jumps, except the whole evaluation stage, which is the difference between two stored times. A time that was not measured is empty. The reading time is that of every try, also after **Read again**.
 
 ## Limits
 

@@ -502,8 +502,9 @@ public class V3Evaluations {
                     if ("OCR".equals(stage) && !unread || "EVALUATION".equals(stage) && noText) continue;
                     if (unread) {
                         if (t.get("extraction_id")!=null) reader.readAgain((String) t.get("extraction_id"));
+                        // The time already spent is kept with the pages already read: the reading time is that of every try.
                         db.update("""
-                                UPDATE lab_evaluation_tasks SET ocr_state='QUEUED',ocr_attempts=0,ocr_reused=FALSE,ocr_queued_ms=?,ocr_started_ms=NULL,ocr_finished_ms=NULL,ocr_work_ms=0,pdf_work_ms=0,
+                                UPDATE lab_evaluation_tasks SET ocr_state='QUEUED',ocr_attempts=0,ocr_reused=FALSE,ocr_queued_ms=?,ocr_started_ms=NULL,ocr_finished_ms=NULL,
                                     eval_state='WAITING_FOR_OCR',eval_queued_ms=NULL,message='Waiting for Gemini.' WHERE id=?
                                 """,now,t.get("id"));
                     } else {
