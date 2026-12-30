@@ -1,5 +1,7 @@
 # Private lab evaluations
 
+This page is about V1. For V2 see `lab-evaluator/README.md`, for V3 (Gemini reads, Qwen evaluates) see [EVALUATOR_V3.md](EVALUATOR_V3.md).
+
 ## Enable the service
 
 1. Generate a new secret with `openssl rand -hex 32`. Set it as `RGUKT_WORKER_TOKEN` in the Spring backend environment and on the trusted workstation. Keep it out of Git, frontend settings and logs. Anyone holding it can claim jobs and retrieve submissions. A missing or short key disables new jobs.
