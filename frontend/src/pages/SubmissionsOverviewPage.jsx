@@ -322,6 +322,7 @@ export default function SubmissionsOverviewPage() {
               week={`Week ${openReport.weekNumber}`}
               subject={openReport.labName}
               section={formatSectionLabel(openReport.section, openReport.branch)}
+              admin={isAdmin}
               onBack={() => setOpenReport(null)}
               onDecided={() => setRefreshTick((v) => v + 1)}
             />

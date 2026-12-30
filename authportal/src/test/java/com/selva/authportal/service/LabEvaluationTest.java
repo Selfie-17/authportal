@@ -58,7 +58,7 @@ class LabEvaluationTest {
         when(exports.prepareDownload(any(),any())).thenReturn(new AiExportService.ExportDescriptor("test.zip",snapshot));
         String config="""
             {"filters":{},"selectedWorkIds":[42],"expectedSnapshotHash":"snapshot",
-             "assignments":[{"workId":42,"profile":"data_structures_lab","manual":"Arrays","experimentIds":["E1"]}]}
+             "evaluator":"V1","assignments":[{"workId":42,"profile":"data_structures_lab","manual":"Arrays","experimentIds":["E1"]}]}
             """;
         var response=mvc.perform(post(url).with(user(principal)).contentType("application/json").content(config))
                 .andExpect(status().isAccepted()).andReturn().getResponse();
@@ -136,7 +136,7 @@ class LabEvaluationTest {
         // Empty selectedStudents must be rejected (never interpreted as all students)
         String emptyReq = """
             {"filters":{},"selectedWorkIds":[42],"selectedStudents":[],
-             "assignments":[{"workId":42,"profile":"data_structures_lab","manual":"Arrays","experimentIds":["E1"]}]}
+             "evaluator":"V1","assignments":[{"workId":42,"profile":"data_structures_lab","manual":"Arrays","experimentIds":["E1"]}]}
             """;
         mvc.perform(post("/api/academics/ai-evaluations").with(user(principal))
                 .contentType("application/json").content(emptyReq))
@@ -145,7 +145,7 @@ class LabEvaluationTest {
         // Select ONLY S001 (S002 must NOT be sent to worker archive)
         String oneReq = """
             {"filters":{},"selectedWorkIds":[42],"selectedStudents":[{"workId":42,"studentId":"S001"}],
-             "assignments":[{"workId":42,"profile":"data_structures_lab","manual":"Arrays","experimentIds":["E1"]}]}
+             "evaluator":"V1","assignments":[{"workId":42,"profile":"data_structures_lab","manual":"Arrays","experimentIds":["E1"]}]}
             """;
         var resp = mvc.perform(post("/api/academics/ai-evaluations").with(user(principal))
                 .contentType("application/json").content(oneReq))
@@ -211,7 +211,7 @@ class LabEvaluationTest {
         when(exports.prepareDownload(any(), any())).thenReturn(new AiExportService.ExportDescriptor("rev.zip", snapshot));
         String req = """
             {"filters":{},"selectedWorkIds":[42],"expectedSnapshotHash":"snap-rev",
-             "assignments":[{"workId":42,"profile":"data_science_python_lab","manual":"Manual","experimentIds":["Week 1"]}]}
+             "evaluator":"V1","assignments":[{"workId":42,"profile":"data_science_python_lab","manual":"Manual","experimentIds":["Week 1"]}]}
             """;
 
         // Case 1: drafts=0, skipped=2, failed=0 -> NEEDS_REVIEW (not FAILED)

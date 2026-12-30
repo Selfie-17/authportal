@@ -96,6 +96,10 @@ V2.2 has everything of V2.1, with prompts and schemas in reference/v2.2. V2.1 is
 
 `python -m tests.planted FOLDER [NAMES]` measures the real model with planted mistakes in invented submissions.
 
+## v0
+
+The default evaluator of the portal (`portal_run_v0.py`). It reads each page once with PaddleOCR, asks the portal for course knowledge and relationships, and marks with the V2.2 kit. It sends no picture to Qwen and does not use the `kit` in settings.json. It only runs as a portal job. See `docs/EVALUATOR_V0.md`.
+
 ## Time report
 
 `analyser/timeline.py` notes when each part of a portal job happened: page reading, second reading, every model answer with its retries, and waiting for the GPU. Only numbers and fixed words are kept, never student text or the wording of a failed check. The worker sends them with the results, or with a failure. The administrator who started the evaluation opens them on the AI Evaluations page: menu of the job, "Time report".

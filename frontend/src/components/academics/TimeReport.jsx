@@ -7,6 +7,7 @@ const STEPS = {
   ocr: 'Page reading (OCR), all pages', ocr_page: 'Page read (OCR)', second_reading: 'Page read a second time', third_reading: 'Page read a third time as proof',
   evaluation: 'Evaluation, from the first model call to the report',
   ocr_queue: 'Waited for Gemini', pdf_pages: 'PDF pages separated', model_queue: 'Waited for the workstation', report: 'Checks, marks added up, report built',
+  knowledge: 'Course material prepared', context: 'Course knowledge looked up',
   paddle_ocr: 'PaddleOCR', model_page_reading: 'Page reading by the local model',
 };
 const STAGES = {

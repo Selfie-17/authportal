@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ACADEMIC_API, academicData, sendAcademic } from '../../services/academicsService';
 import { pollJobs } from '../../utils/pollJobs';
-import { AcademicTable, Field, Notice, Panel, Status, istTime } from './AcademicUI';
+import { AcademicTable, Field, Notice, Panel, Status, istTime, useAcademicResource } from './AcademicUI';
 
 const endpoint = `${ACADEMIC_API}/ai-evaluations`;
 const profiles = [
@@ -14,19 +14,32 @@ const profiles = [
 ];
 
 /** What people read. V2.2 is the present version behind the choice V2 ("kit" in lab-evaluator/settings.json). */
-export const EVALUATORS = { V1: 'V1', V2: 'V2.2', V3: 'V3' };
+export const EVALUATORS = { V0: 'v0', V1: 'V1', V2: 'V2.2', V3: 'V3' };
 
 export const V3_NOTICE = 'V3 sends the pages of each record to Google (Gemini API) to read them. Qwen on the college computer evaluates. No email is sent.';
 
-/** Which evaluator runs. Always starts at V1. Without a V2 profile for the subject, V2 and V3 cannot be chosen. v3Off: why V3 cannot be used now. */
-export function EvaluatorSelect({ value, onChange, v2, v3Off, disabled }) {
+/** The evaluators and the default one, as the portal has them set. */
+export function useEvaluators() {
+  const { data, error } = useAcademicResource(`${endpoint}/versions`);
+  return { list: data?.versions || [], standard: data?.defaultVersion || '', error };
+}
+
+/** What runs: the choice of the person, or the default. Empty when the default cannot run for this subject: then a person has to choose. */
+export const evaluatorFor = (chosen, { standard }, v2) => chosen || (v2 || standard === 'V1' ? standard : '');
+
+const note = (id, v2, v3Off) => (id !== 'V1' && !v2 ? ' (no profile for this subject)' : id === 'V2' ? ` (${EVALUATORS.V2})`
+  : id === 'V3' ? (v3Off ? ' (not switched on)' : ' (Gemini + Qwen)') : '');
+
+/** Which evaluator runs. Only V1 works without a profile for the subject. v3Off: why V3 cannot be used now. */
+export function EvaluatorSelect({ evaluators, value, onChange, v2, v3Off, disabled }) {
   return <label className="aie-filter-field aie-evaluator">
     <span>Evaluator</span>
     <select className="aie-select" value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
-      <option value="V1">V1</option>
-      <option value="V2" disabled={!v2}>{v2 ? EVALUATORS.V2 : `${EVALUATORS.V2} (no profile for this subject)`}</option>
-      <option value="V3" disabled={!v2 || Boolean(v3Off)} title={v3Off || undefined}>{!v2 ? 'V3 (no profile for this subject)' : v3Off ? 'V3 (not switched on)' : 'V3 (Gemini + Qwen)'}</option>
+      {!value && <option value="" disabled>{evaluators.error ? 'Not loaded' : evaluators.list.length ? 'Choose an evaluator' : 'Loading…'}</option>}
+      {evaluators.list.map(({ id, label }) => <option key={id} value={id} disabled={id !== 'V1' && (!v2 || (id === 'V3' && Boolean(v3Off)))}
+        title={(id === 'V3' && v3Off) || undefined}>{label}{note(id, v2, v3Off)}</option>)}
     </select>
+    {evaluators.error && <small className="aie-muted-sm" role="alert">The evaluators could not be loaded. Open this page again.</small>}
     {v2 && v3Off && <small className="aie-muted-sm aie-v3-off">{v3Off}</small>}
   </label>;
 }
@@ -35,7 +48,9 @@ export function EvaluationForm({ rows, request, onQueued }) {
   const [configs, setConfigs] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [evaluator, setEvaluator] = useState('V1');
+  const evaluators = useEvaluators();
+  const [chosen, setEvaluator] = useState('');
+  const evaluator = evaluatorFor(chosen, evaluators, true);
   const [v3Off, setV3Off] = useState('Checking if V3 can be used…');
   const firstWork = rows[0]?.workId;
   useEffect(() => {
@@ -56,7 +71,7 @@ export function EvaluationForm({ rows, request, onQueued }) {
 
   const submit = async event => {
     event.preventDefault();
-    if (busy || !request || !rows.length) return;
+    if (busy || !request || !rows.length || !evaluator) return;
     const assignments = options.map(r => ({
       ...r, manual: r.manual.trim(), experimentIds: [...new Set(r.experimentIds.split(',').map(id => id.trim()).filter(Boolean))],
     }));
@@ -103,11 +118,11 @@ export function EvaluationForm({ rows, request, onQueued }) {
       ))}
       <Notice error>{error}</Notice>
       <div className="academic-row">
-        <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={busy} v2 v3Off={v3Off} />
-        <button type="submit" className="btn-admin-add-user" disabled={busy || !request || !rows.length}>
+        <EvaluatorSelect evaluators={evaluators} value={evaluator} onChange={setEvaluator} disabled={busy} v2 v3Off={v3Off} />
+        <button type="submit" className="btn-admin-add-user" disabled={busy || !request || !rows.length || !evaluator}>
           {busy ? 'Queuing…' : `Start evaluation (${rows.length})`}
         </button>
-        <span className="academic-muted">{evaluator === 'V3' ? V3_NOTICE : evaluator === 'V2' ? 'V2.2 uses the profile set for each subject and the manual PDF. No email is sent.'
+        <span className="academic-muted">{evaluator === 'V3' ? V3_NOTICE : evaluator !== 'V1' ? 'This evaluator uses the profile set for each subject and the manual PDF. No email is sent.'
           : 'Only your admin account receives a completion email.'} Students receive nothing.</span>
       </div>
     </form>

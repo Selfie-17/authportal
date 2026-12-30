@@ -1,6 +1,6 @@
 # Evaluator V3: Gemini reads, Qwen evaluates
 
-V3 is a third choice next to V1 and V2.2. V1 stays the default. V1 and V2.2 work as before.
+V3 is a choice next to V1 and V2.2. The default evaluator is [v0](EVALUATOR_V0.md).
 
 ```
 Portal page → job with one task per student (MySQL)

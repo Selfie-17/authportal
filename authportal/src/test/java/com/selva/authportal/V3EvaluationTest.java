@@ -159,6 +159,7 @@ class V3EvaluationTest {
         clean();
         SCRIPT.clear();
         ASKED.clear();
+        until(() -> NOW.get() == 0); // a slow answer of the test before this one
         MOST.set(0);
         var fixture = new LabFixture(works, academicAdmin, users, named);
         teacher = fixture.user("Three Teacher", "three.t@example.test", Role.TEACHER);

@@ -45,6 +45,7 @@ class Batch:
         self.client = client or Ollama((settings or options())["model"])
         self.raw_guard, self.started = guard, False
         self.known = {}  # student -> reasons for a check that were found before this batch
+        self.contexts = {}  # student -> course knowledge for the evaluator (context.py), only in v0
         self.today = today or date.today().isoformat()
         self.schemas = {n: load_json(read(self.kit / f"{n}.json")) for n in
                         ("code_reader_schema", "report_transcription_schema", "output_schema")}
@@ -153,7 +154,8 @@ class Batch:
                     checked += (notes + found.get("notes", []), found["match"])
                 checked_sha = state["question_checks.json"]["sha256"]
             key = fingerprint(["evaluation", common, *([checked_sha] if self.detailed else []), state["code_analysis.json"]["sha256"], reading_sha,
-                               blank, unread_reason(ocr), self.known.get(sid, []), record["code_uploaded"], record["requested_profile"]])
+                               blank, unread_reason(ocr), self.known.get(sid, []), record["code_uploaded"], record["requested_profile"],
+                               *([self.contexts[sid].key] if sid in self.contexts else [])])
             profile_text = read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode()
             # A substitute profile's course name and code would be wrong on the report.
             lab = "Basic Python Lab" if record["requested_profile"] == "basic_python" else lab_name(profile_text)
@@ -162,7 +164,8 @@ class Batch:
                 prompt = read(self.prompts / record["lab_profile"] / "evaluator.md").decode()
                 evaluation, reasons, notes = evaluate(
                     self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
-                    analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text, checked)
+                    analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text, checked,
+                    self.contexts.get(sid))
                 reasons = self.known.get(sid, []) + unread_reason(ocr) + reasons
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]

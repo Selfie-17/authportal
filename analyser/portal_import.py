@@ -10,6 +10,8 @@ import tempfile
 import zipfile
 import weekly
 
+MATERIAL={'.txt','.md','.c','.h','.cpp','.java','.py','.html','.css','.js','.sql','.csv','.ipynb'}
+
 def require(test, message):
     if not test:
         raise ValueError(message)
@@ -121,6 +123,12 @@ def load_work(archive,root,manifest,ref,file_ids):
                     notes.append('Scanned manual needs transcription')
             except (OSError,subprocess.SubprocessError):
                 notes.append('Manual needs manual text extraction')
+        elif Path(m['path']).suffix.lower() in MATERIAL and m['size_bytes']<=200_000:
+            # Evaluator v0 reads the teacher's other texts for the week as well. The other evaluators leave them out.
+            material=folder/'materials'
+            material.mkdir(mode=0o700,exist_ok=True)
+            with (material/f"{m['order']:03}-{Path(m['path']).name}").open('xb') as dst:
+                archive.file(base,'manual',m,dst)
         else:
             archive.file(base,'manual',m)
     if not (folder/'manual.pdf').exists():

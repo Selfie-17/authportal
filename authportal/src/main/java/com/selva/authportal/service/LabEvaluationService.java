@@ -37,6 +37,7 @@ public class LabEvaluationService {
     /** Longer OCR text or report pages are left out instead of failing a finished evaluation. */
     private static final int MAX_ARTIFACT=8_000_000;
     public static final String V1="V1",V2="V2",V3="V3";
+    private static final String V0=EvaluationVersions.V0;
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
     private final AiExportService exports;
@@ -46,6 +47,11 @@ public class LabEvaluationService {
     private final TransactionTemplate tx;
     private final GeminiReader gemini;
     private final V3Tasks v3;
+    private final EvaluationVersions versions;
+    private final EvaluationContexts contexts;
+    /** What v0 is set to now. It is kept with every job, so that a later change does not change the history. */
+    @org.springframework.beans.factory.annotation.Value("${app.knowledge.embedding-model:}")
+    private String embeddingModel="";
 
     public record Assignment(long workId,String profile,String manual,List<String> experimentIds) {}
     public record StudentSelection(long workId,String studentId) {}
@@ -62,7 +68,12 @@ public class LabEvaluationService {
                          String status,String message,Map<String,Object> evaluation,
                          @JsonInclude(JsonInclude.Include.NON_NULL) Map<String,Object> transcript,
                          @JsonInclude(JsonInclude.Include.NON_NULL) String reportHtml,
-                         @JsonInclude(JsonInclude.Include.NON_NULL) String studentHtml) {
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String studentHtml,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Map<String,Object> context) {
+        public Result(long workId,String studentId,Long handinId,Integer revision,String status,String message,
+                      Map<String,Object> evaluation,Map<String,Object> transcript,String reportHtml,String studentHtml) {
+            this(workId,studentId,handinId,revision,status,message,evaluation,transcript,reportHtml,studentHtml,null);
+        }
         public Result(long workId,String studentId,Long handinId,Integer revision,String status,String message,
                       Map<String,Object> evaluation,Map<String,Object> transcript,String reportHtml) {
             this(workId,studentId,handinId,revision,status,message,evaluation,transcript,reportHtml,null);
@@ -183,17 +194,13 @@ public class LabEvaluationService {
         return enqueue(actor,req,Origin.NEW);
     }
 
-    /** What people read: V1, V2, V2.1, V2.2 or V3. */
+    /** What people read: v0, V1, V2, V2.1, V2.2 or V3. */
     static String evaluatorName(Object evaluator,Object version) {
+        if (V0.equals(evaluator)) return "v0";
         return version==null ? (String) evaluator : "V"+version;
     }
 
-    private static String version(String evaluator) {
-        require(evaluator==null || V1.equals(evaluator) || V2.equals(evaluator) || V3.equals(evaluator),"Choose evaluator V1, V2 or V3.");
-        return evaluator==null ? V1 : evaluator;
-    }
-
-    /** Refuses V2 and V3 where they cannot work, with the reason. They never fall back to V1. */
+    /** Refuses v0, V2 and V3 where they cannot work, with the reason. They never fall back to V1. */
     private static Map<Long,String> v2Profiles(Request req,AiExportService.ExportSnapshot snapshot,String evaluator) {
         var works=snapshot.works().stream().collect(Collectors.toMap(AiExportService.WorkRow::workId,Function.identity()));
         Map<Long,String> profiles=new LinkedHashMap<>();
@@ -201,13 +208,13 @@ public class LabEvaluationService {
             var work=works.get(a.workId());
             require(work!=null,"Refresh the page and choose the lab week again.");
             var profile=EvaluatorV2Profiles.of(work.evaluatorProfile(),work.courseName());
-            require(profile!=null,"Evaluator "+evaluator+" has no profile for "+work.courseName()+" yet. Choose V1.");
+            require(profile!=null,"Evaluator "+evaluatorName(evaluator,null)+" has no profile for "+work.courseName()+" yet. Choose V1.");
             require(a.manual()==null || a.manual().isBlank(),
-                    "Evaluator "+evaluator+" reads the lab manual PDF of the week. Remove the pasted manual text or choose V1.");
+                    "Evaluator "+evaluatorName(evaluator,null)+" reads the lab manual PDF of the week. Remove the pasted manual text or choose V1.");
             long manuals=snapshot.materialsByWork().getOrDefault(a.workId(),List.of()).stream()
                     .filter(m -> "LAB_MANUAL".equalsIgnoreCase(m.role()) && m.originalFilename()!=null
                             && m.originalFilename().toLowerCase(Locale.ROOT).endsWith(".pdf")).count();
-            require(manuals==1,"Evaluator "+evaluator+" needs exactly one lab manual PDF for "+work.courseName()+" week "+work.weekNumber()+". Found "+manuals+".");
+            require(manuals==1,"Evaluator "+evaluatorName(evaluator,null)+" needs exactly one lab manual PDF for "+work.courseName()+" week "+work.weekNumber()+". Found "+manuals+".");
             profiles.put(a.workId(),profile.key());
         }
         return profiles;
@@ -218,7 +225,7 @@ public class LabEvaluationService {
         require(worker.configured(),"Configure RGUKT_WORKER_TOKEN on the portal and workstation first.");
         require(req!=null && req.selectedWorkIds()!=null && !req.selectedWorkIds().isEmpty()
                 && req.assignments()!=null,"Select at least one lab week to evaluate.");
-        String evaluator=version(req.evaluator());
+        String evaluator=versions.choose(req.evaluator());
         boolean third=V3.equals(evaluator);
         if (third) require(gemini.unavailable()==null,gemini.unavailable());
         if (req.selectedStudents()==null) {
@@ -274,7 +281,7 @@ public class LabEvaluationService {
         require(!expected.isEmpty() && expected.stream().anyMatch(Handin::submitted),
                 "No complete submissions in this selection.");
         var profiles=V1.equals(evaluator) ? null : v2Profiles(req,rawSnap,evaluator);
-        // V2 and V3 never send an email. Their reports are looked at on the page.
+        // v0, V2 and V3 never send an email. Their reports are looked at on the page.
         boolean silent=origin.silent() || profiles!=null;
 
         String id=UUID.randomUUID().toString();
@@ -288,7 +295,7 @@ public class LabEvaluationService {
                         """,id,actor.getId(),now,encode(req.selectedWorkIds()),
                         encode(new JobPayload(effectiveReq,expected,profiles)),expected.size(),
                         origin.rerunOf(),origin.runNo(),silent,silent?"NOT_SENT":"PENDING",evaluator,
-                        third ? "Waiting for Gemini." : "Waiting for the evaluation workstation.",third ? encode(gemini.config()) : null);
+                        third ? "Waiting for Gemini." : "Waiting for the evaluation workstation.",third ? encode(gemini.config()) : V0.equals(evaluator) ? encode(v0Config()) : null);
                 // The table allows one waiting or running row per student and week, so simultaneous requests cannot both pass.
                 db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state) VALUES(?,?,?,?,'QUEUED')",
                         expected.stream().filter(Handin::submitted)
@@ -301,6 +308,10 @@ public class LabEvaluationService {
         }
         log.info("ai_job action=queued job_id={} actor_id={} students={} run={} evaluator={}",id,actor.getId(),expected.size(),origin.runNo(),evaluator);
         return Map.of("id",id,"status","QUEUED","studentCount",expected.size(),"evaluator",evaluator);
+    }
+
+    private Map<String,Object> v0Config() {
+        return Map.of("ocr",ContextEvaluations.PROVIDER,"embeddingModel",embeddingModel);
     }
 
     private String duplicateMessage(List<Handin> expected) {
@@ -423,7 +434,7 @@ public class LabEvaluationService {
     /**
      * Evaluates every student of a finished job again, or only the chosen ones, whatever the earlier result was.
      * The result is a new job, so earlier reports stay. No email is sent, and earlier model answers are not reused.
-     * The evaluator is chosen anew each time. Without a choice it is V1.
+     * The evaluator is chosen anew each time. Without a choice it is the default one.
      */
     public Map<String,Object> forceRerun(User actor, String jobId, List<StudentSelection> only, String evaluator) {
         Source source = finished(actor, jobId);
@@ -439,7 +450,7 @@ public class LabEvaluationService {
         require(!kept.isEmpty(), "These submissions no longer exist.");
         String first = source.rerunOf() == null ? jobId : source.rerunOf();
         Integer last = db.queryForObject("SELECT MAX(run_no) FROM lab_evaluation_jobs WHERE id=? OR rerun_of=?", Integer.class, first, first);
-        var queued = new LinkedHashMap<>(enqueue(actor, again(source.payload(), kept, version(evaluator)), new Origin(first, (last == null ? 1 : last) + 1, true)));
+        var queued = new LinkedHashMap<>(enqueue(actor, again(source.payload(), kept, versions.choose(evaluator)), new Origin(first, (last == null ? 1 : last) + 1, true)));
         queued.put("leftOut", targets.size() - kept.size());
         return queued;
     }
@@ -669,6 +680,13 @@ public class LabEvaluationService {
                 id,lease,System.currentTimeMillis()).stream().findFirst().orElseThrow(LeaseExpired::new);
     }
 
+    /** The job that a workstation holds now, for the questions that only one evaluator may ask. */
+    JobPayload running(String id,String lease,String evaluator) {
+        var job=active(id,lease);
+        require(evaluator.equals(job.evaluator()),"This question belongs to another evaluator.");
+        return job.payload();
+    }
+
     public record Progress(String stage, int current, int total) {
         String description() {
             if (stage == null || current < 0 || total < 0 || current > 10000 || total > 10000) return null;
@@ -681,6 +699,7 @@ public class LabEvaluationService {
                 case "scoring" -> "Checking marks";
                 case "code_analysis" -> "Code analysis";
                 case "question_checks" -> "Questions and marks";
+                case "context" -> current > 0 && current <= total ? "Looking up course knowledge " + current + " of " + total : null;
                 case "processing" -> "Processing submission";
                 default -> null;
             };
@@ -740,8 +759,8 @@ public class LabEvaluationService {
         require(batch!=null && batch.results()!=null && batch.results().size()==payload.handins().size(),
                 "The worker must account for every assignment and student.");
         // A workstation that does not know V2 would answer without a version. Its V1 result must not pass as V2.
-        require(evaluator.equals(version(batch.evaluator())),"The results come from a different evaluator.");
-        boolean v2=!V1.equals(evaluator); // V3 marks like V2.2
+        require(evaluator.equals(batch.evaluator()==null ? V1 : batch.evaluator()),"The results come from a different evaluator.");
+        boolean v2=!V1.equals(evaluator); // v0 and V3 mark like V2.2
         require(batch.evaluatorVersion()==null || v2 && batch.evaluatorVersion().matches(evaluator.substring(1)+"(\\.\\d{1,3})?"),"The results come from an unknown version.");
         var settings=payload.settings().stream().collect(Collectors.toMap(Assignment::workId, Function.identity()));
         var byStudent=payload.handins().stream().collect(Collectors.toMap(h->h.workId()+"/"+h.studentId(), Function.identity()));
@@ -756,6 +775,7 @@ public class LabEvaluationService {
                         "Unexpected result status.");
                 continue;
             }
+            require(!V0.equals(evaluator) || row.context()!=null,"The context of this evaluation is missing.");
             var data=mapper.valueToTree(row.evaluation());
             var config=settings.get(row.workId());
             String profile=v2 ? EvaluatorV2Profiles.byKey(config.profile()).reportProfile() : config.profile();
@@ -818,6 +838,7 @@ public class LabEvaluationService {
                 batch.results().stream().filter(row -> !"SKIPPED".equals(row.status())).map(row -> new Object[]{id,row.workId(),row.studentId(),
                         row.revision(),"DRAFT".equals(row.status()) ? "EVALUATED" : row.status(),totals(row),shorten(row.message())}).toList());
         for (var row:batch.results()) saveArtifacts(id,row);
+        if (V0.equals(job.evaluator())) for (var row:batch.results()) contexts.finished(id,row.workId(),row.studentId(),row.status(),row.context());
         });
         log.info("ai_job action=finished job_id={} state={} reports={} skipped={} failed={}",id,state,count,skipped,failed);
         if(mail) db.update("UPDATE lab_evaluation_jobs SET notification=? WHERE id=?",notifyOwner(job.owner(),count),id);

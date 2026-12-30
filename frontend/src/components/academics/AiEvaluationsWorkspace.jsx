@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ACADEMIC_API, academicData, downloadEvaluations, sendAcademic } from '../../services/academicsService';
 import AiExportPanel from './AiExportPanel';
-import { Draft, EVALUATORS, EvaluatorSelect, V3_NOTICE } from './EvaluationJobs';
+import { Draft, EVALUATORS, EvaluatorSelect, V3_NOTICE, evaluatorFor, useEvaluators } from './EvaluationJobs';
 import ReportPages from './ReportPages';
 import TimeReport, { duration } from './TimeReport';
 import V3Progress, { VersionComparison } from './V3Progress';
@@ -135,7 +135,7 @@ function JobMenu({ label, items }) {
   );
 }
 
-function JobDialog({ title, busy, error, confirmLabel, onConfirm, onClose, children }) {
+function JobDialog({ title, busy, ready = true, error, confirmLabel, onConfirm, onClose, children }) {
   const cancel = useRef(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -157,7 +157,7 @@ function JobDialog({ title, busy, error, confirmLabel, onConfirm, onClose, child
         </div>
         <div className="aie-modal-foot">
           <button type="button" ref={cancel} className="aie-btn-outline" disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="button" className="aie-send-btn" disabled={busy} onClick={onConfirm}>{busy ? 'Please wait…' : confirmLabel}</button>
+          <button type="button" className="aie-send-btn" disabled={busy || !ready} onClick={onConfirm}>{busy ? 'Please wait…' : confirmLabel}</button>
         </div>
       </div>
     </div>
@@ -180,7 +180,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [dialogBusy, setDialogBusy] = useState(false);
   const sending = useRef(false); // two quick clicks arrive before the state changes
   const [dialogError, setDialogError] = useState('');
-  const [rerunWith, setRerunWith] = useState('V1');
+  const evaluators = useEvaluators();
+  const [chosenRerun, setRerunWith] = useState('');
   const [timesOf, setTimesOf] = useState(null); // the job whose time report is open
   const [progressOf, setProgressOf] = useState(null); // the ID of the V3 job whose stages are open
   const [comparing, setComparing] = useState(false);
@@ -234,9 +235,12 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
 
   const openDialog = (next) => {
     setDialogError('');
-    setRerunWith('V1');
+    setRerunWith('');
     setDialog(next);
   };
+
+  const profiled = dialog?.job.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile);
+  const rerunWith = evaluatorFor(chosenRerun, evaluators, profiled);
 
   const confirmDialog = async () => {
     if (sending.current) return;
@@ -496,15 +500,14 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       )}
 
       {dialog?.kind === 'rerun' && (
-        <JobDialog title="Force re-run?" busy={dialogBusy} error={dialogError} onConfirm={confirmDialog} onClose={() => setDialog(null)}
+        <JobDialog title="Force re-run?" busy={dialogBusy} ready={Boolean(rerunWith)} error={dialogError} onConfirm={confirmDialog} onClose={() => setDialog(null)}
           confirmLabel={dialog.student ? 'Re-run 1 student' : 'Re-run all students'}>
           <p style={{ marginTop: 0 }}>
             {dialog.student
               ? <><strong>{dialog.student.studentId}</strong> will be evaluated again.</>
               : <>All <strong>{dialog.job.totalStudents}</strong> students in this job will be evaluated again, including those who already have a report.</>}
           </p>
-          <EvaluatorSelect value={rerunWith} onChange={setRerunWith} disabled={dialogBusy}
-            v2={dialog.job.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile)}
+          <EvaluatorSelect evaluators={evaluators} value={rerunWith} onChange={setRerunWith} disabled={dialogBusy} v2={profiled}
             v3Off={dialog.job.workMeta?.find((w) => w.v3Unavailable)?.v3Unavailable} />
           {rerunWith === 'V3' && <p className="aie-muted-sm">{V3_NOTICE}</p>}
           <ul className="aie-dialog-list">
@@ -558,7 +561,8 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [previewFile, setPreviewFile] = useState(null);
 
-  const [evaluator, setEvaluator] = useState('V1');
+  const evaluators = useEvaluators();
+  const [chosenEvaluator, setEvaluator] = useState(''); // empty: the default of the portal
   const [profileOverride, setProfileOverride] = useState('');
   const [experimentIdsText, setExperimentIdsText] = useState('');
   const [manualText, setManualText] = useState('');
@@ -719,7 +723,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     setSearchQuery('');
     setNotice('');
     autoSelectedWorkRef.current = null;
-    setEvaluator('V1');
+    setEvaluator('');
     setProfileOverride('');
     setExperimentIdsText('');
     setManualText('');
@@ -851,13 +855,14 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     return parsed.length > 0 ? Array.from(new Set(parsed)) : [defaultExpId];
   }, [experimentIdsText, defaultExpId]);
 
-  const v2 = evaluator !== 'V1'; // V3 marks like V2.2: the same profiles, and the manual PDF
+  const evaluator = evaluatorFor(chosenEvaluator, evaluators, Boolean(weekMeta?.v2Profile));
+  const v2 = evaluator !== 'V1'; // v0 and V3 mark like V2.2: the same profiles, and the manual PDF
   const chosenProfile = v2 ? weekMeta?.v2Profile : activeProfile && profileLabel(activeProfile);
 
-  const canOpenConfirm = Boolean(selectedWorkId && selectedCount > 0 && chosenProfile && !submitting);
+  const canOpenConfirm = Boolean(selectedWorkId && selectedCount > 0 && evaluator && chosenProfile && !submitting);
 
   const handleConfirmSend = async () => {
-    if (submitting || !selectedWorkId || selectedCount === 0 || !chosenProfile) return;
+    if (!canOpenConfirm) return;
     if (v2 && !weekMeta?.manualAvailable) {
       setError(`Evaluator ${EVALUATORS[evaluator]} needs the lab manual PDF of this week. Attach it or choose V1.`);
       return;
@@ -1262,10 +1267,10 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
               <div className="aie-sticky-left">
                 <span className="aie-profile-kicker">Evaluation profile</span>
                 <strong className="aie-profile-name">
-                  {chosenProfile || 'Choose a profile in Advanced settings'}
+                  {chosenProfile || (evaluator ? 'Choose a profile in Advanced settings' : weekMeta && evaluators.list.length ? 'Choose an evaluator' : '…')}
                 </strong>
                 <div className="aie-profile-sub">
-                  <span>{v2 ? 'Set for this subject' : profileOverride ? 'Custom override' : autoMatchedProfile ? 'Automatically matched' : 'No auto-match'}</span>
+                  <span>{!evaluator ? weekMeta && evaluators.standard && `${EVALUATORS[evaluators.standard]} has no profile for this subject` : v2 ? 'Set for this subject' : profileOverride ? 'Custom override' : autoMatchedProfile ? 'Automatically matched' : 'No auto-match'}</span>
                   <button
                     type="button"
                     className="aie-adv-toggle"
@@ -1276,7 +1281,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                 </div>
               </div>
 
-              <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={submitting} v2={Boolean(weekMeta?.v2Profile)} v3Off={weekMeta?.v3Unavailable} />
+              <EvaluatorSelect evaluators={evaluators} value={evaluator} onChange={setEvaluator} disabled={submitting} v2={Boolean(weekMeta?.v2Profile)} v3Off={weekMeta?.v3Unavailable} />
               <button
                 type="button"
                 className="aie-send-btn"

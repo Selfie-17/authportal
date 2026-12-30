@@ -247,8 +247,12 @@ test('issue 148: a slow answer to earlier filters never replaces the newer one',
   assert.doesNotMatch(await page.text(), /Slow page/);
 });
 
+/** The same list as EvaluationVersions.java. */
+const VERSIONS = { defaultVersion: 'V0', legacyVersion: 'V2', versions: [['V0', 'v0 – Context-Aware Evaluation'], ['V2', 'Legacy – Existing Evaluation'],
+  ['V1', 'Legacy – V1'], ['V3', 'Legacy – V3']].map(([id, label]) => ({ id, label, legacy: id !== 'V0' })) };
 const evaluation = (url, broken = () => false) => {
   if (url.pathname.endsWith('/submissions/filters')) return CHOICES;
+  if (url.pathname.endsWith('/ai-evaluations/versions')) return VERSIONS;
   const workId = Number(url.searchParams.get('workId'));
   if (broken(workId)) fail();
   if (url.pathname.endsWith('/submissions/students')) return { rows: [work(`N29000${workId - 10}`, workId)], totalRows: 1, page: 0, size: 100, totalPages: 1 };
@@ -733,6 +737,13 @@ test('AI evaluation jobs: true counts, forced re-run after a confirmation, and t
 
   await menu(0);
   await page.run(`${item('Force re-run')}.click()`);
+  // The default evaluator has no profile for this subject. Nothing else is taken instead: a person has to choose.
+  const rerunButton = "[...document.querySelectorAll('.aie-modal-foot button')].at(-1)";
+  const rerunSelect = "document.querySelector('.aie-modal .aie-evaluator select')";
+  await page.until(`${rerunSelect}?.options.length === 5`);
+  assert.deepEqual(await page.run(`[${rerunSelect}.value, ${rerunSelect}.selectedOptions[0].text, ${rerunButton}.disabled]`), ['', 'Choose an evaluator', true]);
+  await page.set(rerunSelect, 'V1');
+  await page.until(`!${rerunButton}.disabled`);
   // Two quick clicks send one request, and a refusal stays visible in the box.
   await page.run("(() => { const b = [...document.querySelectorAll('.aie-modal-foot button')].at(-1); b.click(); b.click(); })()");
   await page.until("document.querySelector('.aie-modal')?.innerText.includes('already queued')");
@@ -744,6 +755,7 @@ test('AI evaluation jobs: true counts, forced re-run after a confirmation, and t
 
   await page.run("[...document.querySelectorAll('.aie-report-item button')].find((b) => b.textContent === 'Re-run').click()");
   await page.until(shows('N290001 will be evaluated again'));
+  await page.set(rerunSelect, 'V1');
   await page.click('Re-run 1 student');
   await page.until("!document.querySelector('.aie-modal')");
   assert.deepEqual(sent('/force-rerun').at(-1).body, { evaluator: 'V1', students: [{ workId: 11, studentId: 'N290001' }] });
@@ -807,7 +819,7 @@ test('AI evaluation time report: the job, each submission, and what was tried ag
   assert.match(await text(), /Started\s+Not recorded/);
 });
 
-test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports', { skip }, async () => {
+test('evaluator V2: chosen on purpose, v0 by default, shown on jobs and reports', { skip }, async () => {
   let v2Profile = null;
   const job = { id: 'two', createdAt: '2026-01-15T10:00:00Z', status: 'PARTIAL', workIds: [11], totalStudents: 2, reportCount: 1, skipped: 1, failed: 0,
     canRetry: false, canRerun: true, runNo: 1, silent: true, notification: 'NOT_SENT', message: '', evaluator: 'V2', evaluatorName: 'V2.1',
@@ -825,16 +837,19 @@ test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports'
     return value;
   };
   const select = "document.querySelector('.aie-evaluator select')";
-  // A subject without a V2 profile cannot choose it.
+  const option = (id) => `[...${select}.options].find((o) => o.value === '${id}')`;
+  // Without a profile neither v0 nor V2 can be chosen, and nothing is chosen for the person.
   await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
   await page.until(shows('N290001'));
-  await page.until(select);
-  assert.deepEqual(await page.run(`[${select}.value, ${select}.options[1].disabled]`), ['V1', true]);
+  await page.until(`${select}?.options.length === 5`);
+  assert.deepEqual(await page.run(`[${select}.value, ${option('V0')}.disabled, ${option('V2')}.disabled, ${option('V1')}.disabled]`), ['', true, true, false]);
+  await page.until(shows('v0 has no profile for this subject'));
+  assert.equal(await page.run("document.querySelector('.aie-sticky-bar .aie-send-btn').disabled"), true);
 
   v2Profile = 'Web Technologies';
   await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
-  await page.until(`${select} && !${select}.options[1].disabled`);
-  assert.equal(await page.run(`${select}.value`), 'V1');
+  await page.until(`${select}?.value === 'V0'`);
+  assert.deepEqual(await page.run(`[...${select}.options].map((o) => o.text)`), ['v0 – Context-Aware Evaluation', 'Legacy – Existing Evaluation (V2.2)', 'Legacy – V1', 'Legacy – V3 (Gemini + Qwen)']);
   await page.set(select, 'V2');
   await page.until(shows('Set for this subject'));
   await page.run("document.querySelector('.aie-sticky-bar .aie-send-btn').click()");
@@ -870,11 +885,102 @@ test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports'
   await page.run("[...document.querySelectorAll('[role=menuitem]')][0].click()");
   await page.until(shows('Force re-run?'));
   const again = "document.querySelector('.aie-modal .aie-evaluator select')";
-  assert.equal(await page.run(`${again}.value`), 'V1');
+  assert.equal(await page.run(`${again}.value`), 'V0');
   await page.set(again, 'V2');
   await page.click('Re-run all students');
   await page.until(shows('Re-run with V2.2 queued for 2 students.'));
   assert.deepEqual(sent('/force-rerun'), { evaluator: 'V2' });
+});
+
+test('evaluator v0: sent when nobody chose, and the default comes from the portal', { skip }, async () => {
+  let versions = VERSIONS;
+  const answer = (url, method) => {
+    if (url.pathname.endsWith('/ai-evaluations/versions')) return versions || fail();
+    if (url.pathname.endsWith('/ai-evaluations')) return method === 'POST' ? { id: 'zero', status: 'QUEUED', studentCount: 1, evaluator: 'V0' } : [];
+    const value = evaluation(url);
+    if (url.pathname.endsWith('/student-statuses')) value.weekMeta.v2Profile = 'Web Technologies';
+    return value;
+  };
+  const select = "document.querySelector('.aie-evaluator select')";
+  const button = "document.querySelector('.aie-sticky-bar .aie-send-btn')";
+  await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
+  await page.until(`${select}?.value === 'V0' && !${button}.disabled`);
+  await page.run(`${button}.click()`);
+  await page.until("document.querySelector('.aie-confirm-grid')?.innerText.includes('v0')");
+  await page.run("[...document.querySelectorAll('.aie-modal-foot button')].at(-1).click()");
+  await page.until(shows('for AI evaluation with v0. No email will be sent.'));
+  const sent = page.requests.filter((r) => r.method === 'POST' && r.url.pathname.endsWith('/ai-evaluations')).at(-1).body;
+  assert.deepEqual([sent.evaluator, sent.assignments[0].manual], ['V0', '']);
+
+  versions = { ...VERSIONS, defaultVersion: 'V2' }; // EVALUATION_DEFAULT_VERSION=legacy
+  await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
+  await page.until(`${select}?.value === 'V2'`);
+  versions = null;
+  await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
+  await page.until(shows('The evaluators could not be loaded'));
+  assert.equal(await page.run(`${button}.disabled`), true);
+});
+
+test('report viewer: what v0 knew is shown to faculty, and only an administrator can judge a relationship', { skip }, async () => {
+  const draft = (jobId, evaluator, createdMs) => ({ jobId, createdMs, revision: 1, evaluator, state: 'WAITING', pages: ['faculty', 'student'],
+    evaluation: { faculty_view: { attention_flags: [], evidence: [], viva_questions: [], experiments: [{ experiment_id: 'E1', title: 'Part', feedback: 'Fine', marks: { total: 80, dimensions: [] } }] },
+      student_view: { overall_summary: 'Good', did_well: [], improve: [], next_steps: [] } } });
+  const relation = (ref, text, status, linkId) => ({ ref, kind: 'RELATION', text, label: 'Academic relationship', source: 'Course profile', status, score: 0.8, thisWeek: true, linkId });
+  const context = { state: 'DRAFT', ocrState: 'OK', ocrReused: true, codeFiles: 2, vectorState: 'OK', vectorCount: 1, graphState: 'OK', graphCount: 2, model: 'qwen3.5:9b', configVersion: 'v0 0.1, kit v2.2', finishedMs: 1768400000000,
+    retrieval: { items: [{ ref: 'K1', kind: 'KNOWLEDGE', text: 'Write a <b>class</b>.', label: 'Lab manual, page 1', source: 's', status: 'VERIFIED', score: 0.83, thisWeek: true, linkId: null },
+      relation('G1', 'Week 1 → covers → Loops', 'INFERRED', 7), relation('G2', 'Week 1 → covers → Classes', 'VERIFIED', null)], earlier: [{ week: 0, feedback: 'Explain your loops.', practice: ['Loops'] }] },
+    trace: { ocr: { pages: 3 }, code: [{ name: 'Main.java', language: 'Java', lines: 1 }, { name: 'a.ipynb', language: 'Jupyter notebook', cells: 4 }], use: { uses: { K1: ['E1 D2'] } },
+      evidence: [{ experiment: 'E1', dimension: 'D1', name: 'Completion', evidence: [{ id: 'E1', place: 'Main.java, line 1', finding: 'Prints the sum' }] }, { experiment: 'E1', dimension: 'D2', name: 'Method', evidence: [] }] } };
+  let known = context;
+  const answer = (url) => {
+    const path = url.pathname;
+    if (path.endsWith('/submissions/filters')) return CHOICES;
+    if (path.endsWith('/submissions/students')) return { rows: [{ ...work('N290001', 11), aiDraft: true }], totalRows: 1, page: 0, size: 25, totalPages: 1 };
+    if (path.endsWith('/ai-drafts/context')) return known || fail();
+    if (path.endsWith('/ai-drafts/page')) return { html: '<p>page</p>' };
+    if (path.endsWith('/ai-drafts')) return { drafts: [draft('zero', 'v0', 2), draft('old', 'V2.2', 1)], held: null, canDecide: false, handin: { version: 0, revision: 1, files: [] }, evaluationReport: null };
+    return {};
+  };
+  const panel = "document.querySelector('.context-panel')";
+  const start = async (role) => {
+    await open('/submissions', role, answer);
+    await page.until(shows('N290001'));
+    await page.run("document.querySelector('.sub-st-expand-btn').click()");
+    await page.until("document.querySelector('.expanded-week-card')");
+    await page.click('View Report');
+    await page.until(panel);
+  };
+  const asked = () => page.requests.filter((r) => r.url.pathname.endsWith('/ai-drafts/context')).length;
+  await start('ADMIN');
+  assert.match(await page.run("document.querySelector('.report-badge-group').innerText"), /Evaluator v0/);
+  assert.equal(asked(), 0); // only when somebody opens it
+  await page.run(`${panel}.querySelector('summary').click()`);
+  await page.until(`${panel}.querySelector('.context-body')`);
+  const text = await page.run(`${panel}.innerText`);
+  for (const part of [/All pages were read, 3 pages\. The stored text was used again\./, /Main\.java · Java · 1 line/, /a\.ipynb · Jupyter notebook · 4 cells/, /Course knowledge \(pgvector\)\s+Found 1/, /83% similar/,
+    /Found by a program, 80%/, /Verified/, /Main\.java, line 1: Prints the sum/, /None\. Check this mark yourself\./, /Week 0: Explain your loops\. To practise: Loops\./]) assert.match(text, part);
+  await page.run(`${panel}.querySelector('.context-item summary').click()`);
+  await page.until(`${panel}.innerText.includes('Write a <b>class</b>.') && ${panel}.innerText.includes('E1 D2')`);
+  assert.equal(await page.run(`${panel}.querySelectorAll('.context-decide').length`), 1);
+  await page.click('Confirm');
+  await page.until(shows('This counts from the next evaluation.'));
+  const decided = page.requests.filter((r) => r.method === 'POST').at(-1);
+  assert.deepEqual([decided.url.pathname, decided.body], ['/api/academics/ai-evaluations/relationships/7', { status: 'VERIFIED' }]);
+  // An evaluation of another version has no such panel.
+  await page.set("document.querySelector('.lab-selectors select')", 'old');
+  await page.until(`!${panel}`);
+
+  // Teachers read. A search that is not set up is said so, and is no empty result.
+  known = { ...context, vectorState: 'NOT_CONFIGURED', vectorCount: 0, retrieval: { ...context.retrieval, vectorReason: 'No embedding model is set, so semantic search is off.', items: context.retrieval.items.slice(1) } };
+  await start('TEACHER');
+  await page.run(`${panel}.querySelector('summary').click()`);
+  await page.until(`${panel}.querySelector('.context-body')`);
+  assert.match(await page.run(`${panel}.innerText`), /Not set up No embedding model is set/);
+  assert.equal(await page.run(`${panel}.querySelectorAll('.context-decide').length`), 0);
+  known = null;
+  await start('TEACHER');
+  await page.run(`${panel}.querySelector('summary').click()`);
+  await page.until(`${panel}.querySelector('[role=alert] button')`);
 });
 
 test('evaluator V3: off with its reason, then stages, saved text, retry of one stage and the comparison', { skip }, async () => {
@@ -906,8 +1012,9 @@ test('evaluator V3: off with its reason, then stages, saved text, retry of one s
   };
   const select = "document.querySelector('.aie-evaluator select')";
   await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
-  await page.until(`${select} && !${select}.options[1].disabled`);
-  assert.deepEqual(await page.run(`[${select}.value, ${select}.options[2].disabled]`), ['V1', true]);
+  const third = `[...(${select}?.options || [])].find((o) => o.value === 'V3')`;
+  await page.until(`${select}?.value === 'V0'`);
+  assert.equal(await page.run(`${third}.disabled`), true);
   assert.match(await page.text(), new RegExp(reason));
 
   // The setup under Export ZIP asks as well, and does not offer V3 before the answer.
@@ -915,11 +1022,11 @@ test('evaluator V3: off with its reason, then stages, saved text, retry of one s
   await page.until(shows('Evaluate selected (1)'));
   await page.click('Evaluate selected (1)');
   await page.until(`document.querySelector('.aie-v3-off')?.textContent === ${JSON.stringify(reason)}`);
-  assert.equal(await page.run(`${select}.options[2].disabled`), true);
+  assert.equal(await page.run(`${third}.disabled`), true);
 
   off = null;
   await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
-  await page.until(`${select} && !${select}.options[2].disabled`);
+  await page.until(`${third}?.disabled === false`);
   await page.set(select, 'V3');
   await page.run("document.querySelector('.aie-sticky-bar .aie-send-btn').click()");
   await page.until(shows('sends the pages of each record to Google'));

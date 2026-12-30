@@ -1,0 +1,712 @@
+{
+ "context": {
+  "workId": 42,
+  "studentId": "DEMO001",
+  "profile": "oop_java_lab",
+  "concepts": [
+   {
+    "name": "Arrays",
+    "confidence": 0.6,
+    "place": "record page 1"
+   }
+  ],
+  "vectors": [
+   [
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    1.01,
+    0.01,
+    1.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    1.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    1.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01
+   ],
+   [
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    1.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    1.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01
+   ]
+  ]
+ },
+ "save-record": {
+  "workId": 42,
+  "studentId": "DEMO001",
+  "contentSha": "abdffecb1319c85fedab8f9d3c451e439f25b7abb94d6d165d76a77e6a43d27a",
+  "configSha": "70aa6417064d049426bae2ab1ecb42197ce527e8a0a5335d6400f02f73add6d0",
+  "settings": "{\"edge\": 1800, \"engine\": {\"model\": \"fake-ocr\"}, \"format\": 1, \"poppler\": \"43a3c46cc7c98ab3741050d805dc35153f9b5d2bbe045fd3cc2701d9bc79387d\", \"renderer\": \"crop:b593e43bfbad6405\"}",
+  "model": "fake-ocr",
+  "pages": [
+   {
+    "page": 1,
+    "state": "OK",
+    "text": "Aim: To add the values of an array.\nSum = 6",
+    "meta": "{\"checksum\": \"cd58a220a0b2a386a8e3d6ae88e37241068f9490a2f2ba0e4e9c0bca7dbf1c2e\", \"crop\": {\"cut_sides\": [\"top\"], \"dark_background\": true, \"kept_percent\": 86.0, \"output\": [1553, 1800], \"photo\": [1653, 2222], \"reason\": \"cropped\", \"slope\": \"level\", \"status\": \"cropped\", \"text_scale_gain\": 1.22, \"tiles_outside\": 8, \"turned_degrees\": 0.0, \"weakest_edge\": 1.0}, \"gpu_mib\": {}, \"page\": 1, \"peak_gpu_mib\": null, \"seconds\": 1.254386, \"status\": \"ok\"}"
+   }
+  ]
+ },
+ "find-record": {
+  "workId": 42,
+  "studentId": "DEMO001",
+  "contentSha": "abdffecb1319c85fedab8f9d3c451e439f25b7abb94d6d165d76a77e6a43d27a",
+  "configSha": "70aa6417064d049426bae2ab1ecb42197ce527e8a0a5335d6400f02f73add6d0"
+ },
+ "prepare": {
+  "workId": 42,
+  "profile": "oop_java_lab",
+  "concepts": [
+   {
+    "name": "Arrays",
+    "confidence": 0.8,
+    "place": "Title and instructions of the week, Lab manual, page 1"
+   }
+  ],
+  "chunks": [
+   {
+    "sourceType": "LAB_MANUAL",
+    "sourceId": "page-1",
+    "part": 0,
+    "label": "Lab manual, page 1",
+    "content": "RGUKT / DATA STRUCTURES LAB                     +   WEEK 01\n\n\n\nLab manual / Array traversal\n\n\nExperiment 1\n\nVisit each element of an integer array in order.\n\n\n\n\nProcedure\n\nWrite a C program to print the elements and compute their sum.\n\n\n\n\nRecord\n\nInclude the input, output and a short observation.\n\n\n\n\nSynthetic example for ZIP layout review only.",
+    "subject": false
+   },
+   {
+    "sourceType": "INSTRUCTIONS",
+    "sourceId": "week",
+    "part": 0,
+    "label": "Instructions of the week",
+    "content": "Print all array elements and calculate the sum.",
+    "subject": false
+   },
+   {
+    "sourceType": "RUBRIC",
+    "sourceId": "D5",
+    "part": 0,
+    "label": "Rubric D5: Organization, documentation and demonstration readiness",
+    "content": "D5 Organization, documentation and demonstration readiness: This experiment's code and write-up are organised and easy to follow; key steps documented; results presented clearly; ready to demonstrate.",
+    "subject": true
+   }
+  ],
+  "facts": {
+   "source": "Course profile oop_java_lab (v2.2)",
+   "outcomes": [
+    {
+     "code": "CO1",
+     "text": "Basic programs in Java"
+    },
+    {
+     "code": "CO2",
+     "text": "Arrays and Strings"
+    },
+    {
+     "code": "CO3",
+     "text": "Classes, Objects and Encapsulation"
+    },
+    {
+     "code": "CO4",
+     "text": "Inheritance and Array Objects"
+    },
+    {
+     "code": "CO5",
+     "text": "Abstract classes, Interfaces and Polymorphism"
+    },
+    {
+     "code": "CO6",
+     "text": "File Handling"
+    },
+    {
+     "code": "CO7",
+     "text": "Exception Handling"
+    },
+    {
+     "code": "CO8",
+     "text": "List Operations"
+    },
+    {
+     "code": "CO9",
+     "text": "Multi-Threading"
+    },
+    {
+     "code": "CO10",
+     "text": "Event Handling"
+    }
+   ],
+   "concepts": [
+    {
+     "name": "Variables and operators",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO1"
+     ]
+    },
+    {
+     "name": "Conditionals",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO1"
+     ]
+    },
+    {
+     "name": "Loops",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO1"
+     ]
+    },
+    {
+     "name": "Arrays",
+     "dimensions": [],
+     "related": [
+      "Array of objects"
+     ],
+     "outcomes": [
+      "CO2"
+     ]
+    },
+    {
+     "name": "Strings",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO2"
+     ]
+    },
+    {
+     "name": "Classes and objects",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [
+      "Constructors",
+      "Encapsulation"
+     ],
+     "outcomes": [
+      "CO3"
+     ]
+    },
+    {
+     "name": "Encapsulation",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [],
+     "outcomes": [
+      "CO3"
+     ]
+    },
+    {
+     "name": "Constructors",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO3"
+     ]
+    },
+    {
+     "name": "Inheritance",
+     "dimensions": [],
+     "related": [
+      "Method overriding",
+      "Dynamic method dispatch"
+     ],
+     "outcomes": [
+      "CO4"
+     ]
+    },
+    {
+     "name": "Array of objects",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO4"
+     ]
+    },
+    {
+     "name": "Abstract classes",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [
+      "Interfaces"
+     ],
+     "outcomes": [
+      "CO5"
+     ]
+    },
+    {
+     "name": "Interfaces",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [],
+     "outcomes": [
+      "CO5"
+     ]
+    },
+    {
+     "name": "Polymorphism",
+     "dimensions": [],
+     "related": [
+      "Method overriding",
+      "Method overloading"
+     ],
+     "outcomes": [
+      "CO5"
+     ]
+    },
+    {
+     "name": "Dynamic method dispatch",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [],
+     "outcomes": [
+      "CO5"
+     ]
+    },
+    {
+     "name": "Method overloading",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [],
+     "outcomes": [
+      "CO5"
+     ]
+    },
+    {
+     "name": "Method overriding",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [],
+     "outcomes": [
+      "CO5"
+     ]
+    },
+    {
+     "name": "File handling",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO6"
+     ]
+    },
+    {
+     "name": "Exception handling",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [
+      "Custom exceptions"
+     ],
+     "outcomes": [
+      "CO7"
+     ]
+    },
+    {
+     "name": "Custom exceptions",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO7"
+     ]
+    },
+    {
+     "name": "ArrayList",
+     "dimensions": [],
+     "related": [
+      "Linked list"
+     ],
+     "outcomes": [
+      "CO8"
+     ]
+    },
+    {
+     "name": "Linked list",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO8"
+     ]
+    },
+    {
+     "name": "Multithreading",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [
+      "Thread synchronization"
+     ],
+     "outcomes": [
+      "CO9"
+     ]
+    },
+    {
+     "name": "Thread synchronization",
+     "dimensions": [],
+     "related": [],
+     "outcomes": [
+      "CO9"
+     ]
+    },
+    {
+     "name": "Event handling",
+     "dimensions": [
+      "D4"
+     ],
+     "related": [],
+     "outcomes": [
+      "CO10"
+     ]
+    }
+   ]
+  }
+ },
+ "vectors": {
+  "workId": 42,
+  "chunks": [
+   {
+    "sourceType": "LAB_MANUAL",
+    "sourceId": "page-1",
+    "part": 0,
+    "label": "Lab manual, page 1",
+    "content": "RGUKT / DATA STRUCTURES LAB                     +   WEEK 01\n\n\n\nLab manual / Array traversal\n\n\nExperiment 1\n\nVisit each element of an integer array in order.\n\n\n\n\nProcedure\n\nWrite a C program to print the elements and compute their sum.\n\n\n\n\nRecord\n\nInclude the input, output and a short observation.\n\n\n\n\nSynthetic example for ZIP layout review only.",
+    "subject": false,
+    "vector": [
+     0.01,
+     1.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     1.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     1.01,
+     2.01,
+     2.01,
+     1.01,
+     2.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     2.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     1.01,
+     3.01,
+     2.01,
+     1.01,
+     1.01,
+     2.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     2.01,
+     1.01
+    ]
+   },
+   {
+    "sourceType": "INSTRUCTIONS",
+    "sourceId": "week",
+    "part": 0,
+    "label": "Instructions of the week",
+    "content": "Print all array elements and calculate the sum.",
+    "subject": false,
+    "vector": [
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     1.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01
+    ]
+   },
+   {
+    "sourceType": "RUBRIC",
+    "sourceId": "D5",
+    "part": 0,
+    "label": "Rubric D5: Organization, documentation and demonstration readiness",
+    "content": "D5 Organization, documentation and demonstration readiness: This experiment's code and write-up are organised and easy to follow; key steps documented; results presented clearly; ready to demonstrate.",
+    "subject": true,
+    "vector": [
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     3.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     1.01,
+     0.01,
+     3.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     1.01,
+     1.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     0.01,
+     1.01,
+     0.01,
+     2.01,
+     0.01,
+     1.01,
+     0.01,
+     2.01,
+     0.01
+    ]
+   }
+  ]
+ }
+}

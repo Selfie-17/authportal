@@ -43,6 +43,7 @@ public class AiDraftReviewService {
     private final LabEvaluationService jobs;
     private final V3Tasks v3;
     private final AuditService audit;
+    private final EvaluationContexts contexts;
 
     public record ExperimentReview(String id, BigDecimal mark, String feedback) {}
 
@@ -135,6 +136,13 @@ public class AiDraftReviewService {
     public Map<String, Object> page(User actor, long workId, String studentId, String jobId, String view) {
         works.history(actor, workId, studentId); // refuses staff of other labs
         return jobs.storedPage(jobId, workId, AcademicScope.required(studentId, 32), view);
+    }
+
+    /** What evaluator v0 looked up and used for this student's work. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> context(User actor, long workId, String studentId, String jobId) {
+        works.history(actor, workId, studentId); // refuses staff of other labs
+        return contexts.of(jobId, workId, AcademicScope.required(studentId, 32));
     }
 
     @Transactional

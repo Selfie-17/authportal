@@ -11041,6 +11041,28 @@
 .lab-report .marks-stepper-btn { flex-shrink: 0; }
 .lab-report .marks-stepper-widget { gap: 0.35rem; }
 .lab-report .assessment-text { white-space: pre-line; }
+.context-panel > summary { cursor: pointer; }
+.context-panel > summary .section-title { display: inline; margin: 0; }
+.context-body { display: grid; gap: 1.1rem; margin-top: 1rem; font-size: 0.92rem; }
+.context-body > section { min-width: 0; }
+.context-body h4 { margin: 0 0 0.45rem; }
+.context-facts { display: grid; grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr); gap: 0.45rem 1rem; margin: 0; }
+.context-facts dt { color: #475569; font-weight: 600; }
+.context-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.context-hint, .context-body small { color: #475569; }
+.context-hint { margin: 0 0 0.5rem; }
+.context-item { padding: 0.5rem 0.75rem; border: 1px solid #e2e8f0; border-radius: 8px; }
+.context-item + .context-item { margin-top: 0.4rem; }
+.context-item summary { cursor: pointer; }
+.context-text { white-space: pre-line; max-height: 18rem; overflow: auto; }
+.context-body ul { padding-left: 1.2rem; margin: 0; }
+.context-body .context-relations { display: grid; gap: 0.65rem; padding: 0; margin: 0; list-style: none; }
+.context-relations li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; padding-bottom: 0.65rem; border-bottom: 1px solid #e2e8f0; }
+.context-relations li > span:first-child { flex: 1 1 20rem; min-width: 0; }
+.context-relations li > small, .context-relations li > p { flex-basis: 100%; margin: 0; }
+.context-decide { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.context-decide .btn-secondary { padding: 0.3rem 0.7rem; }
+@media (max-width: 40rem) { .context-facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; } .context-facts dd { margin-bottom: 0.5rem; } }
 .lab-report-frame { display: block; width: 100%; height: min(85vh, 62rem); border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
 .lab-experiment + .lab-experiment { margin-top: 1rem; }
 .lab-file-name { overflow-wrap: anywhere; white-space: normal; }

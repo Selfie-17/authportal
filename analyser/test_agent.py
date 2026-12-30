@@ -172,12 +172,44 @@ sys.exit(%d)
         self.assertEqual(Path(process.call_args.args[0][1]).name, "portal_run_v3.py")
         self.assertEqual((config["extraction"], result["evaluatorVersion"]), (read, "3"))
         self.assertIsNone(attempt(dict(CLAIM, evaluator="V3", extraction=read), dict(evaluator="V2", results=[]))[1])
+        process, result, config = attempt(dict(CLAIM, evaluator="V0"), dict(evaluator="V0", evaluatorVersion="0.1", results=[]))
+        self.assertEqual(Path(process.call_args.args[0][1]).name, "portal_run_v0.py")
+        self.assertEqual((config["evaluator"], result["evaluatorVersion"]), ("V0", "0.1"))
+        self.assertIsNone(attempt(dict(CLAIM, evaluator="V0"), dict(evaluator="V2", results=[]))[1])
         # A V1 answer never counts as V2. A missing or unknown version starts nothing.
         self.assertIsNone(attempt(v2, dict(results=[]))[1])
         for claim, python in ((v2, Path("/nonexistent/python")), (dict(CLAIM, evaluator="V4"), Path("/bin/true"))):
             process, result, _ = attempt(claim, dict(results=[]), python)
             self.assertIsNone(result)
             process.assert_not_called()
+
+    def test_only_the_known_questions_of_v0_reach_the_portal(self):
+        job = Job(self.portal, dict(CLAIM, evaluator="V0"))
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+
+            def ask(number, content, job=job):
+                (folder / f"ask-{number}.json").write_text(content if isinstance(content, str) else json.dumps(content))
+                job.answer(folder)
+                answer = folder / f"answer-{number}.json"
+                return json.loads(answer.read_text()) if answer.exists() else None
+
+            self.post.side_effect = lambda *a, **k: reply()
+            self.assertEqual(ask(1, dict(action="context", payload=dict(workId=7))), dict(ok=True, value=CLAIM))
+            sent = self.post.call_args
+            self.assertTrue(sent.args[0].endswith("/api/analysis-worker/job-1/v0/context"))
+            self.assertIn("samplelease", json.dumps(sent.kwargs["headers"]))
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["answer-1.json"])
+            count = self.post.call_count
+            for n, wrong in enumerate((dict(action="../complete", payload={}), dict(action="claim", payload={}), dict(payload={}), "no JSON"), 2):
+                self.assertFalse(ask(n, wrong)["ok"])
+            self.assertEqual(self.post.call_count, count)  # nothing was sent
+            self.post.side_effect = lambda *a, **k: reply(409)
+            self.assertEqual(ask(9, dict(action="context", payload={})), dict(ok=False, reason="HTTP 409"))
+            # The other evaluators have no questions.
+            self.assertIsNone(ask(10, dict(action="context", payload={}), Job(self.portal, dict(CLAIM, evaluator="V2"))))
+            job.track("stage=context current=3 total=9")
+            self.assertEqual(job.progress, dict(stage="context", current=3, total=9))
 
     def test_truncated_archive(self):
         self.post.side_effect = [reply(content=ARCHIVE, length=len(ARCHIVE)+1), reply(204)]

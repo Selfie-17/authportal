@@ -151,6 +151,7 @@ class FakeOllama:
         self.ratio = ratio  # real tokens for each estimated token
         self.model, self.script, self.vram, self.shrink = model, script or {}, vram, shrink
         self.requests, self.active = [], None
+        self.embedded, self.no_vectors = [], False  # requests to the embedding model of v0
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -172,6 +173,9 @@ class FakeOllama:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/embed":
+                    outer.embedded.append(body)
+                    return self.send(dict(embeddings=[outer.vector(t) for t in body["input"]]), 500 if outer.no_vectors else 200)
                 outer.requests.append(body)
                 outer.active = body["options"]["num_ctx"] if body["keep_alive"] else None
                 size = int(outer.ratio * sum(estimate(m["content"]) for m in body["messages"]))
@@ -194,6 +198,14 @@ class FakeOllama:
     def __exit__(self, *_):
         self.server.shutdown()
         self.server.server_close()
+
+    @staticmethod
+    def vector(text):
+        """Texts with the same words are near each other. This is no language model: a synonym is not found."""
+        found = [0.01] * 64
+        for word in re.findall(r"[a-z]{4,}", text.lower()):
+            found[sum(word.encode()) % 64] += 1
+        return found
 
     def chats(self):
         return [r for r in self.requests if r["messages"] and r["options"]["num_predict"] > 1]

@@ -248,6 +248,15 @@ public class AcademicWorkController {
                 .body(draftReviews.page(actor(principal, auth), id, studentId, jobId, view));
     }
 
+    /** What evaluator v0 looked up and used for one draft, for the lab's teachers and administrators. */
+    @GetMapping("/weeks/{id}/ai-drafts/context")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+    public ResponseEntity<Map<String, Object>> draftContext(@AuthenticationPrincipal CustomUserDetails principal, @RequestHeader("Authorization") String auth,
+            @PathVariable long id, @RequestParam String studentId, @RequestParam String jobId) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(draftReviews.context(actor(principal, auth), id, studentId, jobId));
+    }
+
     @PostMapping("/faculty/weeks/{id}/ai-drafts/{studentId}")
     @PreAuthorize("hasRole('TEACHER')")
     @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)

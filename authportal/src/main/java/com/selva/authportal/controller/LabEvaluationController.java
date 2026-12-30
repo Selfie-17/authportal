@@ -24,6 +24,8 @@ public class LabEvaluationController {
     private final LabEvaluationService jobs;
     private final V3Evaluations v3;
     private final EvaluationExportService evaluations;
+    private final com.selva.authportal.service.EvaluationVersions versions;
+    private final com.selva.authportal.service.ContextGraphService graph;
 
     public record Rerun(List<LabEvaluationService.StudentSelection> students, String evaluator) {}
 
@@ -43,6 +45,19 @@ public class LabEvaluationController {
     @GetMapping
     public ResponseEntity<?> list(@AuthenticationPrincipal CustomUserDetails principal) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.list(principal.getUser()));
+    }
+
+    /** The evaluators and the one that is chosen by default. */
+    @GetMapping("/versions")
+    public Map<String,Object> versions() { return versions.list(); }
+
+    public record LinkDecision(String status) {}
+
+    /** Confirms or refuses a relationship that v0 found between a week and a concept. */
+    @PostMapping("/relationships/{linkId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void relationship(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable long linkId, @RequestBody LinkDecision decision) {
+        graph.decide(principal.getUser(), linkId, decision.status());
     }
 
     @GetMapping("/student-statuses")
@@ -91,7 +106,7 @@ public class LabEvaluationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(v3.comparison(principal.getUser()));
     }
 
-    /** Without students everyone in the job is evaluated again. Without an evaluator V1 is used. */
+    /** Without students everyone in the job is evaluated again. Without an evaluator the default one is used. */
     @PostMapping("/{id}/force-rerun")
     public ResponseEntity<?> forceRerun(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
                                         @RequestBody(required = false) Rerun rerun) {

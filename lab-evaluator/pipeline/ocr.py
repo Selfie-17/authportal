@@ -92,12 +92,17 @@ def extract(pdf, out, engine, *, edge=1800, force=False, renderer=render, page_t
         worker.close()
 
 
+def reading_settings(engine, edge=1800, source="pdftoppm-png-v1"):
+    """Everything that can change the text of a page. A text is used again only when all of it is the same."""
+    return dict(engine=engine.settings, renderer=source, edge=edge,
+                poppler=digest(read(Path("/usr/bin/pdftoppm"))), format=1)
+
+
 def _extract(pdf, out, engine, edge, force, renderer, page_timeout, source):
     if not 512 <= edge <= 4096:
         raise ValueError("invalid image scale")
     count = pdf_pages(pdf)
-    settings = dict(engine=engine.settings, renderer=source, edge=edge,
-                    poppler=digest(read(Path("/usr/bin/pdftoppm"))), format=1)
+    settings = reading_settings(engine, edge, source)
     key = fingerprint([digest(pdf), settings])
     cache = out / "ocr.json"
     target = out / "transcription.json"

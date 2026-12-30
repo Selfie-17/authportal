@@ -24,6 +24,9 @@ CACHE = Path.home() / ".cache/rgukt-evaluator"
 WORKER = Path(__file__).resolve().with_name("portal_worker.py")
 # V2 needs PaddleOCR, which lives in its own Python environment.
 WORKER_V2 = Path(__file__).resolve().parents[1] / "lab-evaluator/portal_run.py"
+WORKER_V0 = WORKER_V2.with_name("portal_run_v0.py")  # PaddleOCR reads, Qwen evaluates with course knowledge. The same Python.
+# What the evaluator of v0 may ask the portal. It has no key and no address: it writes a file, and this program asks for it.
+QUESTIONS = {"find-record", "save-record", "prepare", "vectors", "context"}
 WORKER_V3 = WORKER_V2.with_name("portal_run_v3.py")  # Gemini has read the record already. The same Python, without OCR.
 PYTHON_V2 = Path(os.getenv("RGUKT_V2_PYTHON") or Path.home() / "Report-Analyser/.venv-paddle18/bin/python")
 MAX_BYTES = 2 * 1024**3
@@ -125,7 +128,7 @@ class Job:
     def track(self, line):
         # Only send recognized counters across the portal boundary.
         match = (re.fullmatch(r"stage=(question|verification) question=(\d+) total=(\d+)", line)
-                 or re.fullmatch(r"stage=(submission) current=(\d+) total=(\d+)", line))
+                 or re.fullmatch(r"stage=(submission|context) current=(\d+) total=(\d+)", line))
         page = re.fullmatch(r"stage=transcription page=(\d+)", line)
         if match:
             self.progress = dict(stage=match[1], current=int(match[2]), total=int(match[3]))
@@ -140,10 +143,30 @@ class Job:
         """The program of the job's own evaluator. A version that cannot run fails the job. It never falls back."""
         if self.evaluator == "V1":
             return [sys.executable, str(WORKER), str(folder)]
-        worker = dict(V2=WORKER_V2, V3=WORKER_V3).get(self.evaluator)
+        worker = dict(V0=WORKER_V0, V2=WORKER_V2, V3=WORKER_V3).get(self.evaluator)
         if not worker or not worker.is_file() or not os.access(PYTHON_V2, os.X_OK):
             raise ValueError("Evaluator not available")
         return [str(PYTHON_V2), str(worker), str(folder)]
+
+    def answer(self, folder):
+        """Pass the questions of v0 on to the portal, one by one, and write each answer next to its question."""
+        for path in sorted(folder.glob("ask-*.json")):
+            if self.evaluator != "V0" or path.is_symlink() or not re.fullmatch(r"ask-\d{1,9}\.json", path.name):
+                continue
+            try:
+                asked = json.loads(path.read_text(encoding="utf-8"))
+                if asked["action"] not in QUESTIONS:
+                    raise ValueError("Unknown question")
+                with self.post("v0/" + asked["action"], asked["payload"]) as response:
+                    result = {"ok": True, "value": response.json()}
+            except Exception as exc:
+                reason = f"HTTP {exc.status}" if isinstance(exc, Rejected) else type(exc).__name__
+                print(f"Portal question failed ({reason})", flush=True)
+                result = {"ok": False, "reason": reason}
+            path.unlink()
+            pending = folder / "answer.tmp"
+            pending.write_text(json.dumps(result), encoding="utf-8")
+            pending.replace(folder / path.name.replace("ask-", "answer-"))
 
     def analyse(self, folder):
         command = self.command(folder)
@@ -171,7 +194,8 @@ class Job:
             try:
                 while child.poll() is None and self.active():
                     forward_events()
-                    self.stop.wait(2)
+                    self.answer(folder)
+                    self.stop.wait(.3 if self.evaluator == "V0" else 2)
             finally:
                 if child.poll() is None:
                     child.terminate()

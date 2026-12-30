@@ -81,10 +81,11 @@ def model_schema(schema):
                 properties={k: faculty if k == "faculty_view" else v for k, v in schema["properties"].items() if k != "student_view"})
 
 
-def message(pages, record, submission, code_analysis, transcription, schema, lab, checked=None):
+def message(pages, record, submission, code_analysis, transcription, schema, lab, checked=None, context=None):
     code = submission.text or "[No code files were uploaded.]"
     match = (checked[6] or {}) if checked and len(checked) > 6 else {}
-    manual = OTHER_TASK.format(task=match["work_task"].strip()) if match.get("match") == "different" else manual_text(pages)
+    other = match.get("match") == "different"
+    manual = OTHER_TASK.format(task=match["work_task"].strip()) if other else manual_text(pages)
     return (f"The experiments this week are: {', '.join(record['experiment_ids'])}. Use these exact ids. "
             "Treat the numbered questions of an experiment as its mandatory requirements.\n"
             + HANDWRITING[checked is not None] + (SUBSTITUTE if record["requested_profile"] == "basic_python" else "") +
@@ -93,6 +94,7 @@ def message(pages, record, submission, code_analysis, transcription, schema, lab
             "evidence_refs may contain only E ids from faculty_view.evidence, never R, I or C ids.\n\n"
             f"<lab_manual pages=\"{len(pages)}\">\n{manual}\n</lab_manual>\n\n"
             f"<experiments_this_week>\n{compact(record['experiment_ids'])}\n</experiments_this_week>\n\n"
+            + (context.text(other) if context else "") +
             f"<code_analysis>\n{compact(code_analysis)}\n</code_analysis>\n\n"
             f'<submission type="{submission.type}" units="{len(submission.units)}">\n{code}\n</submission>\n\n'
             f"<report_transcription>\n{compact(transcription)}\n</report_transcription>\n\n"
@@ -113,11 +115,12 @@ def add_checks(answer, rows, mistakes, task, match=None):
 
 
 def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_analysis, transcription,
-             blank_pages, lab, other_ids, log, guard=gpu_guard, profile_text="", checked=None):
+             blank_pages, lab, other_ids, log, guard=gpu_guard, profile_text="", checked=None, context=None):
     """Return (evaluation, reasons that block approval, notes for faculty).
 
     checked is None for V2. For V2.1 it is (question rows, mistakes, viva task, manual has a question list, unclear questions).
     V2.2 adds notes for faculty and whether the work belongs to the manual.
+    context is only for v0 (context.py): course knowledge around the submission.
     """
     low = [s["section_id"] for s in transcription["sections"] if s["legibility"] == "low"]
     facts = dict(student_id=record["student_id"], lab=lab, inputs=dict(
@@ -127,6 +130,8 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
     names = {n for f in (*submission.files, *submission.cells) for n in (f, f.split("/")[-1])}
 
     def check(answer):
+        if context:
+            context.take(answer)
         finish(answer, facts)
         if checked and isinstance(answer, dict):
             add_checks(answer, *checked[:3], match=checked[6] if len(checked) > 6 else None)
@@ -146,7 +151,7 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
         found = drop_references(answer)
         removed[:] = [answer, found]
         return found
-    answer = ask(client, prompt, message(pages, record, submission, code_analysis, transcription, asked_for, lab, checked),
+    answer = ask(client, prompt, message(pages, record, submission, code_analysis, transcription, asked_for, lab, checked, context),
                  asked_for, check, log, guard, repair)
     code_pages = handwritten_code_pages(transcription)
     flagged = addressed_to_grader(submission.text, *(s["text"] for s in transcription["sections"]))

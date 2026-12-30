@@ -36,7 +36,7 @@ class TextOnly(Ollama):
 
     def request(self, path, body=None):
         if any(m.get("images") for m in (body or {}).get("messages", ())):
-            raise RuntimeError("V3 never sends a picture to the local model")
+            raise RuntimeError("This evaluator never sends a picture to the local model")
         return super().request(path, body)
 
 

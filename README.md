@@ -148,7 +148,7 @@ Schema versioning lives in `authportal/src/main/resources/db/migration/`:
 - **`V15`**: `student_roster`
 - **`V16`–`V18`**: `academic_sections`, `academic_enrollments`, `academic_lab_courses`, `academic_labs`, `academic_lab_faculty`, `academic_faculty`, `academic_lab_allocations`, `academic_work`, `academic_work_audience`, `academic_handins`, `academic_handin_files`, `academic_email_challenges`
 - **`V20`**: `academic_work_resources`
-- **`V24`, `V31`, `V34`, `V36`–`V40`**: AI evaluation jobs, students, reviews, reports and times. `V40` adds evaluator V3 ([docs/EVALUATOR_V3.md](docs/EVALUATOR_V3.md))
+- **`V24`, `V31`, `V34`, `V36`–`V41`**: AI evaluation jobs, students, reviews, reports and times. `V40` adds evaluator V3 ([docs/EVALUATOR_V3.md](docs/EVALUATOR_V3.md)), `V41` the context graph of evaluator v0 ([docs/EVALUATOR_V0.md](docs/EVALUATOR_V0.md))
 
 ---
 
@@ -174,6 +174,8 @@ Configure these in `.env` at the project root (or in `authportal/.env`) / your c
 | `STORAGE_PATH` | No | `storage` | Local root path when `STORAGE_TYPE=local` |
 | `CODING_ANALYTICS_PATH` | No | `coding-analytics` | Folder for coding activity records |
 | `COMPILER_SANDBOX` | No | `auto` | `required` (recommended in production), `auto` or `off` |
+| `EVALUATION_DEFAULT_VERSION` | No | `v0` | The evaluator that runs when nobody chose: `v0`, `legacy`, `V1`, `V2` or `V3` |
+| `KNOWLEDGE_DB_URL`, `KNOWLEDGE_DB_USERNAME`, `KNOWLEDGE_DB_PASSWORD`, `EMBEDDING_MODEL` | No | *(empty)* | Semantic search of evaluator v0 (PostgreSQL with pgvector). Off without them |
 | `GEMINI_API_KEY`, `GEMINI_BILLING_CONFIRMED`, `GEMINI_OCR_MODEL` | No | *(empty)*, `false`, `gemini-3.5-flash-lite` | Evaluator V3. Student records are sent only after billing is confirmed |
 | `FLYWAY_BASELINE_ON_MIGRATE` | No | `false` | Set to `true` once, after a backup, only to adopt a database without migration history |
 | `B2_ENDPOINT`, `B2_BUCKET_NAME`, `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_REGION` | When `backblaze` | `https://s3.us-east-005.backblazeb2.com` | Backblaze B2 S3-compatible credentials |

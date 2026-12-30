@@ -1,6 +1,6 @@
 # Private lab evaluations
 
-This page is about V1. For V2 see `lab-evaluator/README.md`, for V3 (Gemini reads, Qwen evaluates) see [EVALUATOR_V3.md](EVALUATOR_V3.md).
+This page is about V1. The default evaluator is v0, see [EVALUATOR_V0.md](EVALUATOR_V0.md). For V2 see `lab-evaluator/README.md`, for V3 (Gemini reads, Qwen evaluates) see [EVALUATOR_V3.md](EVALUATOR_V3.md).
 
 ## Enable the service
 

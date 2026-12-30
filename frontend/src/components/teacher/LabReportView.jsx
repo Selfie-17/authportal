@@ -10,6 +10,7 @@ import MathText from '../../utils/mathRenderer';
 import { istTime, useAcademicResource } from '../academics/AcademicUI';
 import { Draft } from '../academics/EvaluationJobs';
 import { useFileBytes } from '../files/useFileBytes';
+import ContextPanel from './ContextPanel';
 import ExtractedTextViewer from './ExtractedTextViewer';
 import { Decided, DecisionForm } from './LabDecision';
 import { PaneHeader, ReportHeader, ReportInsights, ReportSelector, ReportTabs } from './ReportViewer';
@@ -132,7 +133,7 @@ function ScoreBreakdown({ experiments }) {
 }
 
 /** One evaluation of the submission. Its key is the job, so what was typed always belongs to this draft. */
-function Run({ run, runs, data, files, workId, studentId, week, tab, setTab, view, setView, panes, setPanes, onRun, onDecided }) {
+function Run({ run, runs, data, files, workId, studentId, week, tab, setTab, view, setView, panes, setPanes, admin, onRun, onDecided }) {
   const { evaluation } = run;
   const draftKey = `ai:${run.jobId}:${workId}:${studentId}`;
   const { value: form, change: setForm } = useDraft(draftKey, () => (evaluation ? draftForm(evaluation) : null));
@@ -188,6 +189,7 @@ function Run({ run, runs, data, files, workId, studentId, week, tab, setTab, vie
         {!has(name) ? missing(name) : name === 'ai' ? <Draft data={evaluation} />
           : <ReportPage path={pagePath(name)} title={`${REPORTS[name].label} · ${studentId} · ${week}`} />}
       </div>
+      {name !== 'student' && run.evaluator === 'v0' && <ContextPanel workId={workId} studentId={studentId} jobId={run.jobId} admin={admin} />}
       {name !== 'student' && review}
     </>;
   };
@@ -240,7 +242,7 @@ function Run({ run, runs, data, files, workId, studentId, week, tab, setTab, vie
  * The report viewer for the evaluations of a lab submission. It opens with the faculty report, and every report, the OCR
  * text and every uploaded file can stand beside another one. Administrators read; only the lab's teachers decide.
  */
-export default function LabReportView({ workId, studentId, week, subject, section, onBack, onDecided }) {
+export default function LabReportView({ workId, studentId, week, subject, section, admin = false, onBack, onDecided }) {
   const [reload, setReload] = useState(0);
   const [jobId, setJobId] = useState(null);
   const [tab, setTab] = useState('evaluation');
@@ -276,7 +278,7 @@ export default function LabReportView({ workId, studentId, week, subject, sectio
       <span className={`approval-status-badge ${run.tone}`}>{run.label}</span>
       <span className={`review-badge-header ${run.review ? 'reviewed' : 'not-reviewed'}`}>{run.review ? 'Reviewed ✓' : 'Not Reviewed'}</span>
     </ReportHeader>
-    <Run key={run.jobId} {...{ run, runs, data, files, workId, studentId, week, tab, setTab, view, setView, panes, setPanes }} onRun={setJobId}
+    <Run key={run.jobId} {...{ run, runs, data, files, workId, studentId, week, tab, setTab, view, setView, panes, setPanes, admin }} onRun={setJobId}
       onDecided={() => { setReload((now) => now + 1); onDecided?.(); }} />
   </div>;
 }

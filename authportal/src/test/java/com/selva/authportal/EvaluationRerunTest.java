@@ -105,7 +105,7 @@ class EvaluationRerunTest {
         var students = IDS.stream().map(id -> new StudentSelection(week, id)).toList();
         var filters = new AiExportService.FilterRequest(null, null, null, null, null, null, List.of(week), null, null);
         return (String) jobs.enqueue(admin, new Request(filters, List.of(week), null,
-                List.of(new Assignment(week, "data_structures_lab", "Arrays", List.of("E1"))), students)).get("id");
+                List.of(new Assignment(week, "data_structures_lab", "Arrays", List.of("E1"))), students, "V1")).get("id");
     }
 
     private Result row(String id, String status, int score, Map<String, Object> transcript, String html) {
@@ -156,21 +156,21 @@ class EvaluationRerunTest {
         jdbc.update("UPDATE lab_evaluation_jobs SET skipped=2 WHERE id=?", first);
         assertThat(jobs.detail(admin, first)).containsEntry("skipped", 1).containsEntry("failed", 1);
 
-        var queued = jobs.forceRerun(admin, first, null, null);
+        var queued = jobs.forceRerun(admin, first, null, "V1");
         assertThat(queued).containsEntry("studentCount", 3).containsEntry("leftOut", 0);
         String second = (String) queued.get("id");
         assertThat(jobs.detail(admin, second)).containsEntry("runNo", 2).containsEntry("rerunOf", first)
                 .containsEntry("silent", true).containsEntry("notification", "NOT_SENT").containsEntry("skipped", 0);
         // While it waits or runs, nothing can be queued twice and it cannot be repeated itself.
-        assertThatThrownBy(() -> jobs.forceRerun(admin, first, null, null)).isInstanceOf(DuplicateEvaluationException.class);
-        assertThatThrownBy(() -> jobs.forceRerun(admin, second, null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(admin, first, null, "V1")).isInstanceOf(DuplicateEvaluationException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(admin, second, null, "V1")).isInstanceOf(IllegalArgumentException.class);
 
         assertThat(finish(IDS.stream().map(id -> row(id, "DRAFT", 16, null, null)).toArray(Result[]::new)).fresh()).isTrue();
         verify(email, times(1)).sendEmail(anyString(), anyString(), anyString());
         assertThat(jobs.detail(admin, second)).containsEntry("status", "COMPLETED").containsEntry("notification", "NOT_SENT");
         assertThat(jobs.detail(admin, first).get("results")).isEqualTo(before.get("results"));
         // A run of a run still belongs to the first job.
-        String third = (String) jobs.forceRerun(admin, second, List.of(new StudentSelection(week, IDS.get(1))), null).get("id");
+        String third = (String) jobs.forceRerun(admin, second, List.of(new StudentSelection(week, IDS.get(1))), "V1").get("id");
         assertThat(jobs.detail(admin, third)).containsEntry("runNo", 3).containsEntry("rerunOf", first).containsEntry("totalStudents", 1);
         // Retrying the failed part of a silent run is silent too.
         finish(row(IDS.get(1), "FAILED", 0, null, null));
@@ -226,13 +226,13 @@ class EvaluationRerunTest {
         mvc.perform(get(url).with(user(new CustomUserDetails(other)))).andExpect(status().isNotFound());
 
         // A failure says what happened until then, and broken times never stop a finished evaluation.
-        String again = (String) jobs.forceRerun(admin, job, null, null).get("id");
+        String again = (String) jobs.forceRerun(admin, job, null, "V1").get("id");
         claim = jobs.claim();
         mvc.perform(post("/api/analysis-worker/" + again + "/fail").header("X-Worker-Token", "test-workstation-no-real-token-only-0002")
                 .header("X-Job-Lease", claim.lease()).contentType("application/json").content(json.writeValueAsString(Map.of("timing", timing)))).andExpect(status().isOk());
         assertThat(jobs.times(admin, again)).containsEntry("status", "FAILED").containsEntry("recorded", true);
         assertThat(jobs.times(admin, again).get("finishedAt")).isNotNull();
-        String third = (String) jobs.forceRerun(admin, job, null, null).get("id");
+        String third = (String) jobs.forceRerun(admin, job, null, "V1").get("id");
         claim = jobs.claim();
         jobs.complete(third, claim.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toList(), null, null, Map.of("students", "wrong", "steps", 4)));
         assertThat(jobs.times(admin, third)).containsEntry("status", "COMPLETED").containsEntry("recorded", false);
@@ -242,14 +242,14 @@ class EvaluationRerunTest {
     void onlyTheOwnerCanRepeatAndOnlyExistingWorkIsRepeated() {
         String job = queue();
         finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));
-        assertThatThrownBy(() -> jobs.forceRerun(other, job, null, null)).isInstanceOf(ResourceNotFoundException.class);
-        assertThatThrownBy(() -> jobs.forceRerun(users.findByEmail("rerun.t@example.test").orElseThrow(), job, null, null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(other, job, null, "V1")).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(users.findByEmail("rerun.t@example.test").orElseThrow(), job, null, "V1")).isInstanceOf(AccessDeniedException.class);
         for (var wrong : List.of(List.<StudentSelection>of(), List.of(new StudentSelection(week, "N349999")))) {
-            assertThatThrownBy(() -> jobs.forceRerun(admin, job, wrong, null)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> jobs.forceRerun(admin, job, wrong, "V1")).isInstanceOf(IllegalArgumentException.class);
         }
         jdbc.update("DELETE x FROM academic_handin_files x JOIN academic_handins h ON h.id=x.handin_id WHERE h.student_id=?", IDS.get(0));
         jdbc.update("DELETE FROM academic_handins WHERE student_id=?", IDS.get(0));
-        assertThat(jobs.forceRerun(admin, job, null, null)).containsEntry("studentCount", 2).containsEntry("leftOut", 1);
+        assertThat(jobs.forceRerun(admin, job, null, "V1")).containsEntry("studentCount", 2).containsEntry("leftOut", 1);
     }
 
     @Test
@@ -258,7 +258,7 @@ class EvaluationRerunTest {
         finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));
         Callable<Boolean> click = () -> {
             try {
-                jobs.forceRerun(admin, job, null, null);
+                jobs.forceRerun(admin, job, null, "V1");
                 return true;
             } catch (RuntimeException refused) {
                 return false;
@@ -317,7 +317,7 @@ class EvaluationRerunTest {
         assertThat(json.readTree(partial.get("manifest.json")).at("/weeks/0/students/1/missing").toString()).contains("original_files/r.pdf");
 
         // For a week, the newest report counts. A later failed run does not hide an earlier report.
-        jobs.forceRerun(admin, first, null, null);
+        jobs.forceRerun(admin, first, null, "V1");
         finish(row(IDS.get(0), "DRAFT", 18, ocr("second reading"), "<html>second</html>"),
                 row(IDS.get(1), "DRAFT", 15, null, "<html>new</html>"), row(IDS.get(2), "FAILED", 0, null, null));
         var newest = unzip(new EvaluationExportService.ExportRequest(null, List.of(week)));
@@ -396,8 +396,8 @@ class EvaluationRerunTest {
         String retry = (String) jobs.retryFailed(admin, job).get("id");
         assertThat(jobs.detail(admin, retry)).containsEntry("evaluator", "V2").containsEntry("totalStudents", 1);
         finishV2("V2", row(IDS.get(2), "FAILED", 0, null, null));
-        // A forced run uses the chosen version, V1 without a choice, and keeps the earlier reports.
-        String forced = (String) jobs.forceRerun(admin, job, null, null).get("id");
+        // A forced run uses the chosen version and keeps the earlier reports.
+        String forced = (String) jobs.forceRerun(admin, job, null, "V1").get("id");
         assertThat(jobs.detail(admin, forced)).containsEntry("evaluator", "V1").containsEntry("evaluatorName", "V1").containsEntry("runNo", 2);
         var v1 = jobs.claim();
         assertThat(v1.assignments().getFirst().profile()).isEqualTo("data_structures_lab");
@@ -477,9 +477,9 @@ class EvaluationRerunTest {
         mvc.perform(post(url + "/export").with(me).contentType("application/json").content(zip)).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/zip")).andExpect(header().string("Cache-Control", "private, no-store"));
         mvc.perform(post(url + "/" + job + "/force-rerun").with(me).contentType("application/json")
-                .content("{\"students\":[{\"workId\":" + week + ",\"studentId\":\"" + IDS.get(0) + "\"}]}"))
+                .content("{\"students\":[{\"workId\":" + week + ",\"studentId\":\"" + IDS.get(0) + "\"}],\"evaluator\":\"V1\"}"))
                 .andExpect(status().isAccepted()).andExpect(jsonPath("$.studentCount").value(1));
-        mvc.perform(post(url + "/" + job + "/force-rerun").with(me)).andExpect(status().isConflict())
+        mvc.perform(post(url + "/" + job + "/force-rerun").with(me).contentType("application/json").content("{\"evaluator\":\"V1\"}")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE_ACTIVE_EVALUATION"));
     }
 }
