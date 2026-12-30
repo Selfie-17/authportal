@@ -1,7 +1,7 @@
 import React from 'react';
 import WeekScoreCell from './WeekScoreCell';
 import ExpandedWeekReport, { LabMarkReport } from './ExpandedWeekReport';
-import AiDraftReview from '../academics/AiDraftReview';
+import LabWeekCard from './LabWeekCard';
 import ProfileAvatar from '../ProfileAvatar';
 import { yearCode } from '../../utils/studentDataHelper';
 import { formatSectionLabel } from '../academics/AcademicUI';
@@ -30,7 +30,6 @@ function StudentScoreRow({
   onToggleWeek,
   onViewReport,
   onDeleteReport,
-  onAiDecided,
   providerFilter = 'all',
 }) {
   const studentId = (row.studentId || '').toUpperCase();
@@ -82,6 +81,7 @@ function StudentScoreRow({
   const activeEvaluations = expandedWeek ? [evaluations[expandedWeek], ...(moreEvaluations[expandedWeek] || [])].filter(Boolean) : [];
   const activeLabs = (expandedWeek && labMarks[expandedWeek]) || [];
   const activeAi = (expandedWeek && aiReports[expandedWeek]) || [];
+  const viewLab = ({ workId, week, subject }) => onViewReport({ studentId, week, lab: { workId, subject, section: formatSectionLabel(row.section, row.branch) } });
 
   return (
     <>
@@ -168,11 +168,10 @@ function StudentScoreRow({
                 onDeleteReport={onDeleteReport}
               />
             ))}
-            {activeLabs.map((mark) => <LabMarkReport key={mark.handinId} mark={mark} />)}
-            {activeAi.map((item) => <div key={item.workId} className="ai-report-inline">
-              <p className="academic-muted">{item.subject} · {item.week}</p>
-              <AiDraftReview workId={item.workId} studentId={studentId} onDecided={onAiDecided} />
-            </div>)}
+            {activeLabs.map((mark) => <LabMarkReport key={mark.handinId} mark={{ ...mark, studentId }} onView={() => viewLab(mark)} />)}
+            {activeAi.map((item) => (
+              <LabWeekCard key={item.workId} workId={item.workId} studentId={studentId} week={item.week} subject={item.subject} onView={() => viewLab(item)} />
+            ))}
           </td>
         </tr>
       )}

@@ -11,6 +11,7 @@ import { useBackgroundTick } from '../utils/useBackgroundTick';
 import '../styles/portal.css';
 
 const TeacherReportView = lazy(() => import('../components/TeacherReportView'));
+const LabReportView = lazy(() => import('../components/teacher/LabReportView'));
 
 export default function TeacherSubmissionsPage() {
   // Selected report for single-student full report viewer (TeacherReportView)
@@ -345,7 +346,13 @@ export default function TeacherSubmissionsPage() {
         <Navbar />
         <main className="portal-container">
           <Suspense fallback={<p role="status">Loading student report…</p>}>
-            <TeacherReportView
+            {selectedReport.lab ? <LabReportView
+              {...selectedReport.lab}
+              studentId={selectedReport.studentId}
+              week={selectedReport.week}
+              onBack={() => setSelectedReport(null)}
+              onDecided={() => loadGrid(true, undefined, undefined, undefined, true)}
+            /> : <TeacherReportView
               studentId={selectedReport.studentId}
               week={selectedReport.week}
               semester={activeSemester}
@@ -356,7 +363,7 @@ export default function TeacherSubmissionsPage() {
               onBack={() => setSelectedReport(null)}
               onFeedbackUpdated={(...change) => handleFeedbackUpdated(selectedReport.courseId, ...change)}
               onReportDeleted={handleReportDeletedFromView}
-            />
+            />}
           </Suspense>
         </main>
       </div>
@@ -492,7 +499,6 @@ export default function TeacherSubmissionsPage() {
             studentMetaMap={studentMetaMap}
             onViewReport={setSelectedReport}
             onDeleteReport={handleDeleteReport}
-            onAiDecided={() => loadGrid(true, undefined, undefined, undefined, true)}
             providerFilter={providerFilter}
           />
         )}

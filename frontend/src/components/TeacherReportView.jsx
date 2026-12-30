@@ -4,6 +4,7 @@ import ExtractedTextViewer from './teacher/ExtractedTextViewer';
 import MarkdownReportRenderer from './teacher/MarkdownReportRenderer';
 import MathText from '../utils/mathRenderer';
 import EmailReportModal from './teacher/EmailReportModal';
+import { PaneHeader, ReportHeader, ReportInsights, ReportSelector, ReportTabs } from './teacher/ReportViewer';
 import { unsaved } from '../utils/unsaved';
 import { calculateTotals, isComplete, markProblem, parseFinalMark, parseSectionMark, spreadFinalMark } from '../utils/marks';
 
@@ -1121,31 +1122,7 @@ export default function TeacherReportView({
         </div>
 
         {/* Schema 2.0 Strengths & Recommendations Card */}
-        {((report.strengths && report.strengths.length > 0) || (report.recommendations && report.recommendations.length > 0)) && (
-          <div className="report-insights-grid">
-            {report.strengths && report.strengths.length > 0 && (
-              <div className="insight-card strengths-card">
-                <h4>💪 Key Strengths</h4>
-                <ul>
-                  {report.strengths.map((str, idx) => (
-                    <li key={idx}><MathText text={str} /></li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {report.recommendations && report.recommendations.length > 0 && (
-              <div className="insight-card recommendations-card">
-                <h4>🎯 Recommendations & Improvements</h4>
-                <ul>
-                  {report.recommendations.map((rec, idx) => (
-                    <li key={idx}><MathText text={rec} /></li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
+        <ReportInsights strengths={report.strengths} recommendations={report.recommendations} />
 
         {/* Schema 2.0 Criteria Scores Justification Section */}
         {report.criteriaScores && Object.keys(report.criteriaScores).length > 0 && (
@@ -1348,16 +1325,7 @@ export default function TeacherReportView({
   return (
     <div className="teacher-report-container">
       {/* Top Navigation Bar */}
-      <div className="report-header-bar">
-        <button type="button" className="btn-secondary" onClick={handleBack}>
-          ← Back to Evaluation Table
-        </button>
-
-        <div className="report-badge-group">
-          <span className="student-badge">Student ID: <strong>{report.studentId}</strong></span>
-          <span className="week-badge">{report.week}</span>
-          {report.sectionId && <span className="section-badge">{report.sectionId}</span>}
-
+      <ReportHeader onBack={handleBack} studentId={report.studentId} week={report.week} section={report.sectionId}>
           {/* Model Tag Badge */}
           {report.provider && (
             <span className={`provider-model-badge ${report.provider}`}>
@@ -1402,109 +1370,54 @@ export default function TeacherReportView({
           >
             <span>🗑️</span> {deleting ? 'Deleting...' : 'Delete'}
           </button>
-        </div>
-      </div>
+      </ReportHeader>
 
       {/* Top Bar with Navigation Tabs and Select Report switcher */}
-      <div className="report-tabs-and-switcher-bar">
-        <div className="report-nav-tabs" role="tablist">
-          <button
-            type="button"
-            className={`report-nav-tab ${activeTab === 'evaluation' ? 'active' : ''}`}
-            onClick={() => setActiveTab('evaluation')}
-          >
-            <span>📊 Evaluation Report</span>
-          </button>
-          <button
-            type="button"
-            className={`report-nav-tab ${activeTab === 'side-by-side' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('side-by-side');
-              if (report.pdfAvailable !== false) {
-                // Let the file download run while the dynamically imported viewer loads.
-                void evaluationService.getStudentPdfData(report.studentId, report.week, false, {
-                  semester: semester ?? report.semester,
-                  sessionYear: report.sessionYear,
-                  courseId: report.courseId,
-                }).catch(() => {});
-              }
-            }}
-            title="Compare OCR extracted text and original PDF side by side"
-          >
-            <span>◫ Side-by-Side</span>
-          </button>
-        </div>
-
+      <ReportTabs
+        active={activeTab}
+        sideBySideTitle="Compare OCR extracted text and original PDF side by side"
+        onSelect={(tab) => {
+          setActiveTab(tab);
+          if (tab === 'side-by-side' && report.pdfAvailable !== false) {
+            // Let the file download run while the dynamically imported viewer loads.
+            void evaluationService.getStudentPdfData(report.studentId, report.week, false, {
+              semester: semester ?? report.semester,
+              sessionYear: report.sessionYear,
+              courseId: report.courseId,
+            }).catch(() => {});
+          }
+        }}
+      >
         {/* Report Selector: Select report to view when multiple exist (only on Evaluation tab) */}
         {activeTab === 'evaluation' && report.availableProviders && report.availableProviders.length > 1 && (
-          <div className="report-select-model-group">
-            <span className="report-select-model-label">Select Report:</span>
-            <div className="report-select-model-pills">
-              {report.availableProviders.map((prov) => {
-                const isGemini = prov.toLowerCase() === 'gemini';
-                const isOllama = prov.toLowerCase() === 'ollama';
-                const isCurrent = (selectedProvider || report.provider || 'gemini').toLowerCase() === prov.toLowerCase();
-                return (
-                  <button
-                    key={prov}
-                    type="button"
-                    className={`model-select-pill-btn ${isCurrent ? 'active' : ''}`}
-                    onClick={() => handleSwitchProvider(prov)}
-                    disabled={loading || switchingProvider}
-                    title={`View ${isGemini ? 'Gemini' : isOllama ? 'Ollama' : prov} evaluation report`}
-                  >
-                    <span>{isGemini ? '🤖 Gemini' : isOllama ? '🦙 Ollama' : prov}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <ReportSelector
+            current={report.availableProviders.find((prov) => prov.toLowerCase() === (selectedProvider || report.provider || 'gemini').toLowerCase())}
+            onSelect={handleSwitchProvider}
+            disabled={loading || switchingProvider}
+            items={report.availableProviders.map((prov) => {
+              const name = { gemini: 'Gemini', ollama: 'Ollama' }[prov.toLowerCase()];
+              return { key: prov, title: `View ${name || prov} evaluation report`, label: { Gemini: '🤖 Gemini', Ollama: '🦙 Ollama' }[name] || prov };
+            })}
+          />
         )}
-      </div>
+      </ReportTabs>
 
       {/* Side-by-Side View (OCR Extracted Text OR Ollama Report OR Gemini Report + Student Uploaded PDF) */}
       {activeTab === 'side-by-side' && (
         <div className="report-side-by-side-layout">
           <div className="side-by-side-column ocr-column">
             {/* Left Column Header with 3-way toggle */}
-            <div className="side-by-side-pane-header">
-              <div className="side-by-side-pane-title">
-                {sideBySideMode === 'ocr' && <><span>📄</span> OCR Extracted Text</>}
-                {sideBySideMode === 'gemini' && <><span>🤖</span> Gemini Evaluation Report</>}
-                {sideBySideMode === 'ollama' && <><span>🦙</span> Ollama Evaluation Report</>}
-                {sideBySideMode !== 'ocr' && sideBySideMode !== 'gemini' && sideBySideMode !== 'ollama' && (
-                  <><span>📊</span> {sideBySideMode.toUpperCase()} Report</>
-                )}
-              </div>
-              <div className="side-by-side-pane-toggle-pills" role="tablist">
-                <button
-                  type="button"
-                  className={`pane-toggle-pill ${sideBySideMode === 'ocr' ? 'active' : ''}`}
-                  onClick={() => setSideBySideMode('ocr')}
-                  title="View OCR extracted text alongside PDF"
-                >
-                  <span>📄 OCR Text</span>
-                </button>
-                <button
-                  type="button"
-                  className={`pane-toggle-pill ${sideBySideMode === 'gemini' ? 'active' : ''}`}
-                  onClick={() => handleSideBySideSelect('gemini')}
-                  disabled={loading || switchingProvider}
-                  title="View Gemini evaluation report alongside PDF"
-                >
-                  <span>🤖 Gemini Report</span>
-                </button>
-                <button
-                  type="button"
-                  className={`pane-toggle-pill ${sideBySideMode === 'ollama' ? 'active' : ''}`}
-                  onClick={() => handleSideBySideSelect('ollama')}
-                  disabled={loading || switchingProvider}
-                  title="View Ollama evaluation report alongside PDF"
-                >
-                  <span>🦙 Ollama Report</span>
-                </button>
-              </div>
-            </div>
+            <PaneHeader
+              icon={{ ocr: '📄', gemini: '🤖', ollama: '🦙' }[sideBySideMode] || '📊'}
+              title={{ ocr: 'OCR Extracted Text', gemini: 'Gemini Evaluation Report', ollama: 'Ollama Evaluation Report' }[sideBySideMode] || `${sideBySideMode.toUpperCase()} Report`}
+              current={sideBySideMode}
+              onSelect={handleSideBySideSelect}
+              items={[
+                { key: 'ocr', label: '📄 OCR Text', title: 'View OCR extracted text alongside PDF' },
+                { key: 'gemini', label: '🤖 Gemini Report', title: 'View Gemini evaluation report alongside PDF', disabled: loading || switchingProvider },
+                { key: 'ollama', label: '🦙 Ollama Report', title: 'View Ollama evaluation report alongside PDF', disabled: loading || switchingProvider },
+              ]}
+            />
 
             {/* Pane Content based on selection */}
             {sideBySideMode === 'ocr' ? (

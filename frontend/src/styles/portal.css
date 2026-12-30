@@ -3553,7 +3553,6 @@
   border-color: #fdba74;
 }
 
-.ai-report-inline { padding: 0.75rem 1rem; }
 .evaluation-empty { padding: 2.5rem 1rem; text-align: center; }
 
 .marks-conflict-note {
@@ -11032,3 +11031,29 @@
 .assigned-subject a span { color: #64748b; font-size: 0.8rem; }
 .assigned-other { margin-top: 0.9rem; }
 .assigned-other summary { padding: 0.4rem 0; color: #334155; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+
+/* Report viewer: the parts that only lab submissions need */
+.lab-report { overflow-wrap: anywhere; }
+.lab-report .report-assessment-box { min-width: 0; }
+.lab-report .marks-stepper-input[readonly] { cursor: default; }
+.lab-report .report-score-box .marks-stepper-input { width: 3rem; }
+.lab-report .sec-step-input { width: auto; }
+.lab-report .marks-stepper-btn { flex-shrink: 0; }
+.lab-report .marks-stepper-widget { gap: 0.35rem; }
+.lab-report .assessment-text { white-space: pre-line; }
+.lab-report-frame { display: block; width: 100%; height: min(85vh, 62rem); border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.lab-experiment + .lab-experiment { margin-top: 1rem; }
+.lab-file-name { overflow-wrap: anywhere; white-space: normal; }
+.lab-file-scroll { max-height: 850px; overflow: auto; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; }
+.lab-week-message { flex: 1; min-width: min(100%, 16rem); color: #475569; font-size: 0.9rem; }
+.pane-file-select { max-width: min(100%, 17rem); min-width: 0; padding: 0.28rem 0.5rem; font: 600 0.78rem inherit; font-family: inherit; color: #475569; background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; text-overflow: ellipsis; }
+.pane-file-select.active, label .pane-file-select { background: #ffffff; border-color: #93c5fd; color: #2563eb; }
+label .pane-file-select { max-width: min(100%, 26rem); }
+.lab-selectors { display: flex; flex-wrap: wrap; gap: 0.6rem; min-width: 0; }
+.lab-selectors .report-select-model-group, .lab-selectors .report-select-model-pills { flex-wrap: wrap; min-width: 0; }
+.lab-report .side-by-side-pane-toggle-pills { flex-wrap: wrap; max-width: 100%; }
+.pdf-light-canvas-scroll-view.fitted { padding: 0.75rem; align-items: safe center; gap: 1rem; overflow: auto; }
+.pdf-light-canvas-scroll-view.fitted > div { flex-shrink: 0; }
+.pdf-light-canvas-scroll-view.fitted .pdf-page-sheet-container,
+.pdf-light-canvas-scroll-view.fitted .pdf-canvas-shadow-wrap,
+.pdf-light-canvas-scroll-view.fitted .pdf-page-canvas { max-width: none; }

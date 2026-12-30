@@ -11,6 +11,13 @@ function renderHighlightedText(text, query) {
   return renderMathNodes(text, query);
 }
 
+/** The text itself, with only the search matches marked. */
+function highlightPlain(text, query) {
+  if (!query.trim()) return text;
+  return text.split(new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
+    .map((part, i) => (i % 2 ? <mark key={i} className="ocr-search-highlight">{part}</mark> : part));
+}
+
 /**
  * Detects whether a string contains HTML markup (e.g. <table>, <p>, <div>, <h1-6>, <br>, etc.).
  */
@@ -70,11 +77,13 @@ function sanitizeAndHighlightHtml(dirtyHtml, query) {
  * Component to display OCR-extracted text from the student's lab PDF in a clean,
  * light document-reading interface. Automatically detects and renders HTML markup
  * with interactive toggle between Formatted HTML and Raw Text.
+ * With `plain` every character stays as it was read: handwritten code holds tags and $ signs that are neither HTML nor formulas.
  */
 export default function ExtractedTextViewer({
   studentId,
   week,
   report,
+  plain = false,
 }) {
   const ocr = report?.ocr || {};
   const source = report?.source || {};
@@ -105,8 +114,8 @@ export default function ExtractedTextViewer({
 
   // Determine whether any displayed page contains HTML code
   const hasHtmlContent = useMemo(() => {
-    return pagesToDisplay.some((p) => containsHtml(p.text));
-  }, [pagesToDisplay]);
+    return !plain && pagesToDisplay.some((p) => containsHtml(p.text));
+  }, [pagesToDisplay, plain]);
 
   // Full text for copying
   const activeCopyText = useMemo(() => {
@@ -267,7 +276,7 @@ export default function ExtractedTextViewer({
 
         <div className="ocr-document-body">
           {pagesToDisplay.map((p) => {
-            const pageHasHtml = containsHtml(p.text);
+            const pageHasHtml = !plain && containsHtml(p.text);
             return (
               <div key={p.page} className="ocr-page-section">
                 {/* Soft Blue Page Badge Marker */}
@@ -275,6 +284,7 @@ export default function ExtractedTextViewer({
                   <span className="ocr-page-chip">
                     📄 Page {p.page}
                   </span>
+                  {p.note && <span className="col-header-badge">{p.note}</span>}
                   {pageHasHtml && renderHtmlMode && (
                     <span
                       style={{
@@ -301,7 +311,7 @@ export default function ExtractedTextViewer({
                   />
                 ) : (
                   <div className="ocr-page-text-flow">
-                    {renderHighlightedText(p.text, searchQuery)}
+                    {plain ? highlightPlain(p.text, searchQuery) : renderHighlightedText(p.text, searchQuery)}
                   </div>
                 )}
               </div>

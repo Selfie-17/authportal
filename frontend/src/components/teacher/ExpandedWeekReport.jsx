@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { shortMark } from '../../utils/marks';
+import { useLabRuns } from './LabWeekCard';
 
 const reviewDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 
@@ -8,7 +9,9 @@ const conflictText = 'This week has marks in an evaluation report and in a lab s
   + ' Delete the evaluation report if it does not apply.';
 
 /** Marks of a lab submission, always out of 100. They are changed where the submission is reviewed. */
-export function LabMarkReport({ mark }) {
+export function LabMarkReport({ mark, onView }) {
+  // Marks entered by hand have no report.
+  const { runs, error } = useLabRuns(mark.workId, mark.studentId);
   return (
     <div className="expanded-week-card">
       <div className="expanded-week-header">
@@ -36,7 +39,8 @@ export function LabMarkReport({ mark }) {
           {mark.feedback && <p className="lab-mark-feedback">{mark.feedback}</p>}
         </div>
         <div className="expanded-actions-col">
-          <Link className="btn-view-report-primary" to="/submissions">Open Submissions</Link>
+          {(runs?.length > 0 || error) && <button type="button" className="btn-view-report-primary" onClick={onView}><span>📄</span> View Report</button>}
+          <Link className={runs?.length ? 'btn-secondary' : 'btn-view-report-primary'} to="/submissions">Open Submissions</Link>
         </div>
       </div>
     </div>

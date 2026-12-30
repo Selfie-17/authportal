@@ -1,0 +1,88 @@
+import React, { useState } from 'react';
+import { ACADEMIC_API, sendAcademic } from '../../services/academicsService';
+import { markProblem } from '../../utils/marks';
+import { draftRequest } from '../../utils/aiDraft';
+import { Field, Notice, istTime } from '../academics/AcademicUI';
+
+/** What a teacher decided about a draft. */
+export function Decided({ review }) {
+  return <div className="academic-detail">
+    <p>By {review.reviewer || 'a former teacher'} on {istTime(review.reviewedMs)} IST</p>
+    {review.note && <p>Reason: {review.note}</p>}
+    {review.marks != null && <p>Saved marks: <strong>{review.marks} / 100</strong>
+      {review.previousMarks != null && ` (before: ${review.previousMarks} / 100)`}</p>}
+    {review.experiments?.length > 1 && <ul>{review.experiments.map((item) => <li key={item.id}>{item.id}: {item.mark} / 100</li>)}</ul>}
+    {review.feedback && <p className="academic-instructions">{review.feedback}</p>}
+  </div>;
+}
+
+/** Where a teacher of the lab approves or rejects a draft. The values live in the viewer, whose final score shows the same mark. */
+export function DecisionForm({ workId, studentId, draft, handin, evaluationReport, form, setForm, onDecided }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const { experiments } = draft.evaluation.faculty_view;
+  const single = experiments.length === 1;
+  const official = handin.marks != null || evaluationReport != null;
+
+  const change = (id, field, value) => setForm({
+    items: { ...form.items, [id]: { ...form.items[id], [field]: value } },
+    ...(single && field === 'mark' && { marks: value }),
+  });
+
+  async function decide(decision) {
+    if (busy) return;
+    const request = draftRequest(draft, handin, form, decision, confirmed);
+    if (request.error) { setError(request.error); return; }
+    setBusy(decision);
+    setError('');
+    try {
+      await sendAcademic(`${ACADEMIC_API}/faculty/weeks/${workId}/ai-drafts/${encodeURIComponent(studentId)}`, request, 'POST');
+      onDecided();
+    } catch (failure) {
+      setError(failure.message);
+      setBusy('');
+    }
+  }
+
+  return <form className="academic-form" onSubmit={(event) => { event.preventDefault(); decide('APPROVED'); }}>
+    {experiments.map((item) => <div key={item.experiment_id} className="academic-detail">
+      <strong>{item.experiment_id} · {item.title}</strong>
+      <span className="academic-muted">AI draft: {item.marks.total} / 100</span>
+      <div className="academic-row">
+        <Field label={single ? 'Marks out of 100' : `Marks for ${item.experiment_id} out of 100`}>
+          <input className="form-input" inputMode="decimal" value={form.items[item.experiment_id].mark}
+            aria-invalid={Boolean(markProblem(form.items[item.experiment_id].mark, 100))}
+            onChange={(event) => change(item.experiment_id, 'mark', event.target.value)} />
+        </Field>
+        {!single && <Field label={`Feedback for ${item.experiment_id}`}>
+          <textarea className="form-input" maxLength={2000} value={form.items[item.experiment_id].feedback}
+            onChange={(event) => change(item.experiment_id, 'feedback', event.target.value)} />
+        </Field>}
+      </div>
+    </div>)}
+    {!single && <div className="academic-row"><Field label="Final marks out of 100 (your decision, nothing is averaged)">
+      <input className="form-input" inputMode="decimal" value={form.marks}
+        onChange={(event) => setForm({ marks: event.target.value })} />
+    </Field></div>}
+    <Field label="Feedback for the student">
+      <textarea className="form-input" rows={4} maxLength={3000} value={form.feedback}
+        onChange={(event) => setForm({ feedback: event.target.value })} />
+    </Field>
+    {official && <div className="ai-draft-official">
+      {handin.marks != null && <p>This submission already has official marks: <strong>{handin.marks} / 100</strong>{handin.reviewedBy && ` by ${handin.reviewedBy}`}. Approving replaces them.</p>}
+      {evaluationReport != null && <p>An evaluation report of this week has <strong>{evaluationReport || 'no final mark'}</strong>. It is not changed, and the marks page will show both.</p>}
+      <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> Save these marks as well</label>
+    </div>}
+    <Field label="Reason (needed to reject or to request a reevaluation)">
+      <input className="form-input" maxLength={1000} value={form.note}
+        onChange={(event) => setForm({ note: event.target.value })} />
+    </Field>
+    <Notice error>{error}</Notice>
+    <div className="academic-row">
+      <button className="btn-admin-add-user" disabled={Boolean(busy) || (official && !confirmed)}>{busy === 'APPROVED' ? 'Saving…' : 'Approve and save marks'}</button>
+      <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => decide('REEVALUATE')}>Request reevaluation</button>
+      <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => decide('REJECTED')}>Reject draft</button>
+    </div>
+  </form>;
+}

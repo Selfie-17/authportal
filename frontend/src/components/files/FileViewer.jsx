@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import FileContent, { Waiting } from './FileContent';
-import { academicRequest, downloadAcademic } from '../../services/academicsService';
+import { useFileBytes } from './useFileBytes';
+import { downloadAcademic } from '../../services/academicsService';
 import '../../styles/file-viewer.css';
 
 /**
@@ -10,24 +11,11 @@ import '../../styles/file-viewer.css';
  */
 export default function FileViewer({ files, initialId, details, onClose }) {
   const [id, setId] = useState(initialId);
-  const [result, setResult] = useState({}); // always of one file, so a name never meets the content of another file
-  const [attempt, setAttempt] = useState(0);
   const closeRef = useRef(null);
   const file = files.find((f) => f.id === id);
-  const { bytes, error } = result.path === file.path ? result : {};
-  const problem = useCallback((message) => setResult({ path: file.path, error: message }), [file.path]);
+  const { bytes, error, problem, retry } = useFileBytes(file.path);
   const close = useRef(onClose);
   close.current = onClose;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setResult({});
-    academicRequest(file.path, { signal: controller.signal, cache: 'no-store' })
-      .then((response) => response.arrayBuffer())
-      .then((data) => { if (!controller.signal.aborted) setResult({ path: file.path, bytes: new Uint8Array(data) }); })
-      .catch((failure) => { if (!controller.signal.aborted) problem(failure.message || 'The file could not be loaded.'); });
-    return () => controller.abort();
-  }, [file.path, attempt, problem]);
 
   useEffect(() => {
     const before = document.activeElement;
@@ -69,7 +57,7 @@ export default function FileViewer({ files, initialId, details, onClose }) {
               <h4>Preview not available</h4>
               <p>{error}</p>
               <div>
-                <button type="button" className="btn-secondary" onClick={() => setAttempt((now) => now + 1)}>Try again</button>{' '}
+                <button type="button" className="btn-secondary" onClick={retry}>Try again</button>{' '}
                 <button type="button" className="btn-secondary" onClick={download}>Download instead</button>
               </div>
             </div>

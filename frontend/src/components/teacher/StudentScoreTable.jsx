@@ -15,7 +15,6 @@ export default function StudentScoreTable({
   studentMetaMap = {},
   onViewReport,
   onDeleteReport,
-  onAiDecided,
   providerFilter = 'all',
 }) {
   const tableRef = React.useRef(null);
@@ -94,7 +93,6 @@ export default function StudentScoreTable({
                   onToggleWeek={handleToggleWeek}
                   onViewReport={onViewReport}
                   onDeleteReport={onDeleteReport}
-                  onAiDecided={onAiDecided}
                   providerFilter={providerFilter}
                 />
               );

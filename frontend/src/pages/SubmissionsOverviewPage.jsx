@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ACADEMIC_API, academicData } from '../services/academicsService';
 import { authService } from '../services/authService';
 import { SubmissionHistory } from '../components/academics/AcademicTracker';
-import AiDraftReview from '../components/academics/AiDraftReview';
+import Navbar from '../components/Navbar';
+import LabWeekCard from '../components/teacher/LabWeekCard';
 import SubmittedFiles from '../components/files/SubmittedFiles';
 import { useBackgroundTick } from '../utils/useBackgroundTick';
 import Pagination from '../components/admin/Pagination';
@@ -18,6 +19,8 @@ import {
   sessionLabel,
 } from '../components/academics/AcademicUI';
 import '../styles/academics.css';
+
+const LabReportView = lazy(() => import('../components/teacher/LabReportView'));
 
 const PAGE_SIZE = 25;
 const NONE = [];
@@ -110,6 +113,7 @@ export default function SubmissionsOverviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [expandedKey, setExpandedKey] = useState(null);
+  const [openReport, setOpenReport] = useState(null); // the row whose full report is open; the list keeps its state meanwhile
 
   const abortRef = useRef(null);
   const loadingRef = useRef(false);
@@ -305,6 +309,27 @@ export default function SubmissionsOverviewPage() {
     || filters.section || filters.facultyId || filters.labId || filters.weekNumber
     || (filters.status && filters.status !== 'ALL') || filters.search,
   );
+
+  if (openReport) {
+    return (
+      <div className="portal-layout">
+        <Navbar />
+        <main className="portal-container">
+          <Suspense fallback={<p role="status">Loading student report…</p>}>
+            <LabReportView
+              workId={openReport.workId}
+              studentId={openReport.studentId}
+              week={`Week ${openReport.weekNumber}`}
+              subject={openReport.labName}
+              section={formatSectionLabel(openReport.section, openReport.branch)}
+              onBack={() => setOpenReport(null)}
+              onDecided={() => setRefreshTick((v) => v + 1)}
+            />
+          </Suspense>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <AcademicLayout
@@ -561,12 +586,14 @@ export default function SubmissionsOverviewPage() {
                                         revision={refreshTick}
                                         onReviewed={() => setRefreshTick((v) => v + 1)}
                                       />
-                                      <AiDraftReview
+                                      <LabWeekCard
                                         key={`draft:${row.workId}:${row.studentId}:${row.handinId}:${row.aiDraft}`}
                                         workId={row.workId}
                                         studentId={row.studentId}
+                                        week={`Week ${row.weekNumber}`}
+                                        subject={row.labName}
                                         revision={refreshTick}
-                                        onDecided={() => setRefreshTick((v) => v + 1)}
+                                        onView={() => setOpenReport(row)}
                                       />
                                     </div>
                                   )}
