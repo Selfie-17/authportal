@@ -4,6 +4,7 @@ import com.selva.authportal.security.CustomUserDetails;
 import com.selva.authportal.service.AiExportService;
 import com.selva.authportal.service.EvaluationExportService;
 import com.selva.authportal.service.LabEvaluationService;
+import com.selva.authportal.service.V3Evaluations;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,6 +22,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class LabEvaluationController {
     private final LabEvaluationService jobs;
+    private final V3Evaluations v3;
     private final EvaluationExportService evaluations;
 
     public record Rerun(List<LabEvaluationService.StudentSelection> students, String evaluator) {}
@@ -52,10 +54,41 @@ public class LabEvaluationController {
     @PostMapping("/{id}/retry-failed")
     public ResponseEntity<?> retryFailed(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id) {
         try {
-            return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(jobs.retryFailed(principal.getUser(), id));
+            return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(v3.isV3(principal.getUser(), id)
+                    ? v3.retry(principal.getUser(), id, null) : jobs.retryFailed(principal.getUser(), id));
         } catch (LabEvaluationService.DuplicateEvaluationException ex) {
             return ResponseEntity.status(409).body(Map.of("message", ex.getMessage(), "code", "DUPLICATE_ACTIVE_EVALUATION"));
         }
+    }
+
+    /** V3 only: read a record again, evaluate it again, or whatever a student needs. The body chooses students and "OCR" or "EVALUATION". */
+    @PostMapping("/{id}/retry")
+    public ResponseEntity<?> retry(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
+                                   @RequestBody(required = false) V3Evaluations.Selection selection) {
+        try {
+            return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(v3.retry(principal.getUser(), id, selection));
+        } catch (LabEvaluationService.DuplicateEvaluationException ex) {
+            return ResponseEntity.status(409).body(Map.of("message", ex.getMessage(), "code", "DUPLICATE_ACTIVE_EVALUATION"));
+        }
+    }
+
+    /** V3 only: the state, the times and the retries of every student. */
+    @GetMapping("/{id}/progress")
+    public ResponseEntity<?> progress(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(v3.progress(principal.getUser(), id));
+    }
+
+    /** V3 only: what Gemini read in one record. */
+    @GetMapping("/{id}/extraction")
+    public ResponseEntity<?> extraction(@AuthenticationPrincipal CustomUserDetails principal, @PathVariable String id,
+                                        @RequestParam long workId, @RequestParam String studentId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(v3.extraction(principal.getUser(), id, workId, studentId));
+    }
+
+    /** Measured times and failures of finished evaluations, for each version. */
+    @GetMapping("/comparison")
+    public ResponseEntity<?> comparison(@AuthenticationPrincipal CustomUserDetails principal) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(v3.comparison(principal.getUser()));
     }
 
     /** Without students everyone in the job is evaluated again. Without an evaluator V1 is used. */

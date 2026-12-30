@@ -71,7 +71,8 @@ final class EvaluationTimes {
         order.sort(Comparator.<JsonNode>comparingLong(e -> e.path("at").asLong()).thenComparing(e -> -e.path("seconds").asDouble()));
         double ocr=0,evaluation=0,again=0,model=0,repeated=0;
         long first=Long.MAX_VALUE,last=0,output=0;
-        int pages=0,calls=0,retries=0;
+        int pages=0,calls=0,retries=0,ocrRetries=0;
+        Double report=null;
         boolean reused=false;
         Map<String,double[]> stages=new LinkedHashMap<>(); // calls, retries, seconds
         for (var e:order) {
@@ -80,7 +81,8 @@ final class EvaluationTimes {
             last=Math.max(last,e.path("at").asLong()+Math.round(seconds*1000));
             switch (e.path("step").asText()) {
                 case "ocr" -> { ocr+=seconds; reused|="reused".equals(e.path("result").asText()); }
-                case "ocr_page" -> pages++;
+                case "ocr_page" -> { if (e.path("attempt").asInt()>1) ocrRetries++; else pages++; }
+                case "report" -> report=(report==null ? 0 : report)+seconds;
                 case "evaluation" -> evaluation+=seconds;
                 case "second_reading","third_reading" -> again+=seconds;
                 case "model" -> {
@@ -103,6 +105,7 @@ final class EvaluationTimes {
         data.put("totalSeconds",round(ocr+evaluation));
         data.put("ocrSeconds",round(ocr));
         data.put("ocrPages",pages);
+        data.put("ocrRetries",ocrRetries);
         data.put("ocrReused",reused);
         data.put("secondReadingSeconds",round(again));
         data.put("evaluationSeconds",round(evaluation));
@@ -111,6 +114,7 @@ final class EvaluationTimes {
         data.put("retries",retries);
         data.put("retrySeconds",round(repeated));
         data.put("outputTokens",output);
+        data.put("reportSeconds",report==null ? null : round(report));
         // Loading the model, measuring the prompt, and the checks that Python makes between the answers.
         data.put("otherSeconds",round(Math.max(0,evaluation-model-again)));
         data.put("stages",stages.entrySet().stream().map(s -> Map.of("stage",s.getKey(),"calls",(int) s.getValue()[0],

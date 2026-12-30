@@ -1,6 +1,7 @@
 package com.selva.authportal.controller;
 
 import com.selva.authportal.service.LabEvaluationService;
+import com.selva.authportal.service.V3Evaluations;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -13,7 +14,8 @@ import java.util.Map;
 @RequestMapping("/api/analysis-worker")
 @RequiredArgsConstructor
 public class AnalysisWorkerController {
-    private final LabEvaluationService jobs;
+    /** Hands jobs of V1 and V2 on to LabEvaluationService. */
+    private final V3Evaluations jobs;
 
     public record Failure(Map<String,Object> timing) {}
 
@@ -46,7 +48,7 @@ public class AnalysisWorkerController {
 
     @PostMapping("/{id}/fail")
     public void fail(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease,@RequestBody(required=false) Failure failure) {
-        jobs.fail(id,lease,"Worker could not process this job. Check the workstation and retry.",failure==null ? null : failure.timing());
+        jobs.fail(id,lease,failure==null ? null : failure.timing());
     }
 
     @ExceptionHandler(LabEvaluationService.LeaseExpired.class)

@@ -41,6 +41,7 @@ public class AiDraftReviewService {
     private final ObjectMapper mapper;
     private final AcademicWorkService works;
     private final LabEvaluationService jobs;
+    private final V3Tasks v3;
     private final AuditService audit;
 
     public record ExperimentReview(String id, BigDecimal mark, String feedback) {}
@@ -220,9 +221,11 @@ public class AiDraftReviewService {
 
     /** One student's result out of the job's document. */
     private JsonNode evaluation(String jobId, long workId, String student) {
-        String text = jdbc.queryForObject("SELECT result_json FROM lab_evaluation_jobs WHERE id=:id", Map.of("id", jobId), String.class);
-        if (text == null) return null;
-        for (JsonNode row : read(text).path("results")) {
+        // A V3 report is saved before its job ends.
+        var early = v3.results(jobId);
+        String text = early.isEmpty() ? jdbc.queryForObject("SELECT result_json FROM lab_evaluation_jobs WHERE id=:id", Map.of("id", jobId), String.class) : null;
+        if (text == null && early.isEmpty()) return null;
+        for (JsonNode row : text == null ? mapper.<JsonNode>valueToTree(early) : read(text).path("results")) {
             if (row.path("workId").asLong() == workId && student.equals(row.path("studentId").asText())
                     && "DRAFT".equals(row.path("status").asText()) && row.path("evaluation").isObject()) return row.get("evaluation");
         }
