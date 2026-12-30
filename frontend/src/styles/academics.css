@@ -4658,3 +4658,10 @@
 .aie-times-again {
   color: #b45309;
 }
+
+.aie-v3-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0; }
+.aie-report-item > .aie-v3-actions,
+.aie-report-item > .aie-v3-note { padding: 0.5rem 1rem; margin: 0; overflow-wrap: anywhere; }
+.aie-v3-page { margin-bottom: 1rem; }
+.aie-v3-page pre { margin: 0.15rem 0 0.6rem; padding: 0.5rem 0.75rem; overflow-x: auto; border: 1px solid var(--border-color, #d9dee7); border-radius: 6px; font-size: 0.85rem; }
+.aie-v3-off { display: block; max-width: 22rem; white-space: normal; }

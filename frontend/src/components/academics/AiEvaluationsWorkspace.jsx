@@ -1,9 +1,10 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ACADEMIC_API, academicData, downloadEvaluations, sendAcademic } from '../../services/academicsService';
 import AiExportPanel from './AiExportPanel';
-import { Draft, EVALUATORS, EvaluatorSelect } from './EvaluationJobs';
+import { Draft, EVALUATORS, EvaluatorSelect, V3_NOTICE } from './EvaluationJobs';
 import ReportPages from './ReportPages';
 import TimeReport, { duration } from './TimeReport';
+import V3Progress, { VersionComparison } from './V3Progress';
 import SubmittedFiles from '../files/SubmittedFiles';
 import { pollJobs } from '../../utils/pollJobs';
 import Pagination from '../admin/Pagination';
@@ -181,6 +182,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [dialogError, setDialogError] = useState('');
   const [rerunWith, setRerunWith] = useState('V1');
   const [timesOf, setTimesOf] = useState(null); // the job whose time report is open
+  const [progressOf, setProgressOf] = useState(null); // the ID of the V3 job whose stages are open
+  const [comparing, setComparing] = useState(false);
 
   useEffect(() => pollJobs({
     load: (signal) => academicData(EVAL_API, { signal, cache: 'no-store' }),
@@ -289,9 +292,12 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
           <h2 className="aie-section-title">Evaluation Jobs</h2>
           <p className="aie-section-sub">Private drafts visible only to the requesting administrator.</p>
         </div>
-        <button type="button" className="aie-btn-ghost" onClick={() => setReloadTick((v) => v + 1)}>
-          Refresh
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <button type="button" className="aie-btn-ghost" onClick={() => setComparing(true)}>Compare versions</button>
+          <button type="button" className="aie-btn-ghost" onClick={() => setReloadTick((v) => v + 1)}>
+            Refresh
+          </button>
+        </div>
       </div>
 
       <Notice error>{error}</Notice>
@@ -346,7 +352,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                             <div className={`aie-progress-fill ${tone}`} style={{ width: `${pct}%` }} />
                           </div>
                           <span className="aie-progress-text">
-                            {[[job.reportCount, 'generated'], [job.skipped, job.evaluator === 'V2' ? 'need review' : 'skipped'], [job.failed, 'failed']]
+                            {[[job.reportCount, 'generated'], [job.skipped, job.evaluator !== 'V1' ? 'need review' : 'skipped'], [job.failed, 'failed']]
                               .filter(([count]) => count > 0).map(([count, name]) => `${count} ${name}`).join(' · ') || 'No results'}
                           </span>
                         </div>
@@ -367,7 +373,10 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                           {retryingId === job.id ? 'Retrying…' : 'Retry failed'}
                         </button>
                       )}
-                      {isActiveJob(job) ? (
+                      {job.evaluator === 'V3' && (
+                        <button type="button" className="aie-btn-ghost" onClick={() => setProgressOf(job.id)}>Progress</button>
+                      )}
+                      {isActiveJob(job) && !(job.evaluator === 'V3' && job.reportCount > 0) ? (
                         <span className="aie-muted-sm">Processing…</span>
                       ) : (
                         <button
@@ -396,6 +405,10 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       )}
 
       {timesOf && <TimeReport job={timesOf} onClose={() => setTimesOf(null)} />}
+      {progressOf && jobs.some((j) => j.id === progressOf) && (
+        <V3Progress job={jobs.find((j) => j.id === progressOf)} onClose={() => setProgressOf(null)} onChanged={() => setReloadTick((v) => v + 1)} />
+      )}
+      {comparing && <VersionComparison onClose={() => setComparing(false)} />}
 
       {selectedJobId && (
         <div className="aie-results-drawer">
@@ -404,7 +417,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               <h3 className="aie-section-title" style={{ fontSize: '1rem' }}>Student Reports</h3>
               {jobDetail && (
                 <p className="aie-section-sub">
-                  Evaluator {jobDetail.evaluatorName} · {jobDetail.reportCount} generated · {jobDetail.skipped} {jobDetail.evaluator === 'V2' ? 'need review' : 'skipped'} · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
+                  Evaluator {jobDetail.evaluatorName} · {jobDetail.reportCount} generated · {jobDetail.skipped} {jobDetail.evaluator !== 'V1' ? 'need review' : 'skipped'} · {jobDetail.failed} failed · Email: {jobDetail.silent ? 'Off' : jobDetail.notification}
                 </p>
               )}
             </div>
@@ -491,7 +504,9 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
               : <>All <strong>{dialog.job.totalStudents}</strong> students in this job will be evaluated again, including those who already have a report.</>}
           </p>
           <EvaluatorSelect value={rerunWith} onChange={setRerunWith} disabled={dialogBusy}
-            v2={dialog.job.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile)} />
+            v2={dialog.job.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile)}
+            v3Off={dialog.job.workMeta?.find((w) => w.v3Unavailable)?.v3Unavailable} />
+          {rerunWith === 'V3' && <p className="aie-muted-sm">{V3_NOTICE}</p>}
           <ul className="aie-dialog-list">
             <li>Only the selected evaluator runs. If it cannot finish, the other one is not used instead.</li>
             <li>The result is saved as a new run. Earlier reports stay.</li>
@@ -836,7 +851,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     return parsed.length > 0 ? Array.from(new Set(parsed)) : [defaultExpId];
   }, [experimentIdsText, defaultExpId]);
 
-  const v2 = evaluator === 'V2';
+  const v2 = evaluator !== 'V1'; // V3 marks like V2.2: the same profiles, and the manual PDF
   const chosenProfile = v2 ? weekMeta?.v2Profile : activeProfile && profileLabel(activeProfile);
 
   const canOpenConfirm = Boolean(selectedWorkId && selectedCount > 0 && chosenProfile && !submitting);
@@ -844,7 +859,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
   const handleConfirmSend = async () => {
     if (submitting || !selectedWorkId || selectedCount === 0 || !chosenProfile) return;
     if (v2 && !weekMeta?.manualAvailable) {
-      setError('Evaluator V2.2 needs the lab manual PDF of this week. Attach it or choose V1.');
+      setError(`Evaluator ${EVALUATORS[evaluator]} needs the lab manual PDF of this week. Attach it or choose V1.`);
       return;
     }
     if (weekMeta && !weekMeta.manualAvailable && !manualText.trim()) {
@@ -1261,7 +1276,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
                 </div>
               </div>
 
-              <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={submitting} v2={Boolean(weekMeta?.v2Profile)} />
+              <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={submitting} v2={Boolean(weekMeta?.v2Profile)} v3Off={weekMeta?.v3Unavailable} />
               <button
                 type="button"
                 className="aie-send-btn"
@@ -1343,7 +1358,7 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
               )}
               <Notice error>{error}</Notice>
               <p className="aie-muted-sm" style={{ margin: '0.5rem 0 0' }}>
-                {v2 ? 'No email is sent.' : 'Only your admin email will be notified when reports are ready.'} Students receive nothing.
+                {evaluator === 'V3' ? V3_NOTICE : v2 ? 'No email is sent.' : 'Only your admin email will be notified when reports are ready.'} Students receive nothing.
                 Every report is a draft until a teacher checks it.
               </p>
             </div>

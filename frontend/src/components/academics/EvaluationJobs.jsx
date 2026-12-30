@@ -14,16 +14,20 @@ const profiles = [
 ];
 
 /** What people read. V2.2 is the present version behind the choice V2 ("kit" in lab-evaluator/settings.json). */
-export const EVALUATORS = { V1: 'V1', V2: 'V2.2' };
+export const EVALUATORS = { V1: 'V1', V2: 'V2.2', V3: 'V3' };
 
-/** Which evaluator runs. Always starts at V1. Without a V2 profile for the subject, V2 cannot be chosen. */
-export function EvaluatorSelect({ value, onChange, v2, disabled }) {
+export const V3_NOTICE = 'V3 sends the pages of each record to Google (Gemini API) to read them. Qwen on the college computer evaluates. No email is sent.';
+
+/** Which evaluator runs. Always starts at V1. Without a V2 profile for the subject, V2 and V3 cannot be chosen. v3Off: why V3 cannot be used now. */
+export function EvaluatorSelect({ value, onChange, v2, v3Off, disabled }) {
   return <label className="aie-filter-field aie-evaluator">
     <span>Evaluator</span>
     <select className="aie-select" value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
       <option value="V1">V1</option>
       <option value="V2" disabled={!v2}>{v2 ? EVALUATORS.V2 : `${EVALUATORS.V2} (no profile for this subject)`}</option>
+      <option value="V3" disabled={!v2 || Boolean(v3Off)} title={v3Off || undefined}>{!v2 ? 'V3 (no profile for this subject)' : v3Off ? 'V3 (not switched on)' : 'V3 (Gemini + Qwen)'}</option>
     </select>
+    {v2 && v3Off && <small className="aie-muted-sm aie-v3-off">{v3Off}</small>}
   </label>;
 }
 
@@ -32,6 +36,16 @@ export function EvaluationForm({ rows, request, onQueued }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [evaluator, setEvaluator] = useState('V1');
+  const [v3Off, setV3Off] = useState('Checking if V3 can be used…');
+  const firstWork = rows[0]?.workId;
+  useEffect(() => {
+    if (!firstWork) return undefined;
+    const controller = new AbortController();
+    academicData(`${endpoint}/student-statuses?workId=${firstWork}`, { signal: controller.signal, cache: 'no-store' })
+      .then(data => setV3Off(data.weekMeta?.v3Unavailable || null))
+      .catch(() => { if (!controller.signal.aborted) setV3Off('It is not known if V3 can be used. Open this page again.'); });
+    return () => controller.abort();
+  }, [firstWork]);
   const options = rows.map(r => ({
     workId: r.workId, profile: profiles.find(([code]) => code === r.courseCode)?.[1] || '',
     experimentIds: '', manual: '', ...configs[r.workId],
@@ -89,11 +103,11 @@ export function EvaluationForm({ rows, request, onQueued }) {
       ))}
       <Notice error>{error}</Notice>
       <div className="academic-row">
-        <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={busy} v2 />
+        <EvaluatorSelect value={evaluator} onChange={setEvaluator} disabled={busy} v2 v3Off={v3Off} />
         <button type="submit" className="btn-admin-add-user" disabled={busy || !request || !rows.length}>
           {busy ? 'Queuing…' : `Start evaluation (${rows.length})`}
         </button>
-        <span className="academic-muted">{evaluator === 'V2' ? 'V2.2 uses the profile set for each subject and the manual PDF. No email is sent.'
+        <span className="academic-muted">{evaluator === 'V3' ? V3_NOTICE : evaluator === 'V2' ? 'V2.2 uses the profile set for each subject and the manual PDF. No email is sent.'
           : 'Only your admin account receives a completion email.'} Students receive nothing.</span>
       </div>
     </form>

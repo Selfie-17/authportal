@@ -6,6 +6,8 @@ const STEPS = {
   download: 'Files downloaded to the workstation', prepare: 'Files checked and unpacked', gpu_wait: 'Waited for a free GPU',
   ocr: 'Page reading (OCR), all pages', ocr_page: 'Page read (OCR)', second_reading: 'Page read a second time', third_reading: 'Page read a third time as proof',
   evaluation: 'Evaluation, from the first model call to the report',
+  ocr_queue: 'Waited for Gemini', pdf_pages: 'PDF pages separated', model_queue: 'Waited for the workstation', report: 'Checks, marks added up, report built',
+  paddle_ocr: 'PaddleOCR', model_page_reading: 'Page reading by the local model',
 };
 const STAGES = {
   code_reader: 'Reading the code', manual_match: 'Matching the manual', question_goal: 'Goal of a question', upload_finder: 'Checking the code', record_finder: 'Checking the record',
@@ -16,6 +18,8 @@ const STAGES = {
 const RESULTS = {
   ok: 'Accepted', ok_after_repair: 'Accepted after a small correction', failed_checks: 'Not accepted', not_json: 'Not accepted: wrong form',
   stopped_early: 'Not accepted: answer stopped early', does_not_fit: 'Too long for the model', prompt_not_confirmed: 'The model did not read everything',
+  skipped: 'SKIPPED: not used in V3', failed: 'Failed', timeout: 'No answer in time', no_connection: 'Not reached', rate_limited: 'Rate limit reached',
+  unavailable: 'Overloaded or not available', recitation: 'Not copied by Gemini', blocked: 'Not read by Gemini', refused: 'Refused by Gemini', free_tier: 'The key is on the free tier', interrupted: 'Interrupted',
   no_answer: 'The model did not answer', unread: 'Could not be read', reused: 'Earlier reading used again',
 };
 const PHASES = new Set(['ocr', 'evaluation']);
@@ -82,7 +86,7 @@ function Events({ events }) {
       <td>{clock.format(new Date(e.at))}</td>
       <td>{describe(e)}{e.output ? <span className="aie-muted-sm"> · {e.output} tokens</span> : null}</td>
       <td>{duration(e.seconds)}</td>
-      <td className={['failed_checks', 'not_json', 'stopped_early', 'unread', 'no_answer'].includes(e.result) ? 'aie-times-again' : ''}>{outcome(e)}</td>
+      <td className={['failed_checks', 'not_json', 'stopped_early', 'unread', 'no_answer', 'failed', 'timeout', 'no_connection', 'rate_limited', 'unavailable', 'recitation', 'blocked', 'refused', 'free_tier'].includes(e.result) ? 'aie-times-again' : ''}>{outcome(e)}</td>
     </tr>)}</tbody>
   </table>;
 }

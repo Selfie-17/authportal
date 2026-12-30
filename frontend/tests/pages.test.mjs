@@ -658,6 +658,84 @@ test('evaluator V2: chosen on purpose, V1 by default, shown on jobs and reports'
   assert.deepEqual(sent('/force-rerun'), { evaluator: 'V2' });
 });
 
+test('evaluator V3: off with its reason, then stages, saved text, retry of one stage and the comparison', { skip }, async () => {
+  const reason = 'V3 is waiting for billing.';
+  let off = reason;
+  let job = { id: 'three', createdAt: '2026-01-15T10:00:00Z', startedAt: '2026-01-15T10:00:05Z', finishedAt: '2026-01-15T10:05:05Z', status: 'PARTIAL', workIds: [11], totalStudents: 3, reportCount: 1,
+    skipped: 0, failed: 2, canRetry: true, canRerun: true, runNo: 1, silent: true, notification: 'NOT_SENT', message: '', evaluator: 'V3', evaluatorName: 'V3',
+    config: { ocrProvider: 'Gemini API', ocrModel: 'gemini-test', evaluationModel: 'qwen3.5:9b' }, workMeta: [{ courseName: LAB.labName, weekNumber: 1, sectionName: '1', branch: 'CSE', v2Profile: 'Web Technologies' }] };
+  const student = (id, more) => ({ workId: 11, studentId: id, ocrState: 'COMPLETED', evaluationState: 'COMPLETED', outcome: 'EVALUATED', stage: '', message: '', ocrWaitSeconds: 1, pdfSeconds: 0.2, ocrSeconds: 12.5,
+    ocrReused: false, evaluationWaitSeconds: 3, evaluationSeconds: 250, evaluationAttempts: 1, pages: { all: 2, read: 2, unread: 0, failed: 0 }, gemini: { requests: 3, retries: 1, inputTokens: 2000, outputTokens: 400 },
+    modelStages: [{ stage: 'code_reader', calls: 1, retries: 0, seconds: 40 }, { stage: 'evaluator', calls: 1, retries: 0, seconds: 90 }], modelRetries: 0, reportSeconds: 0.4,
+    skippedStages: ['PaddleOCR', 'Qwen page reading'], ocrStartedAt: '2026-01-15T10:00:05Z', reportSavedAt: '2026-01-15T10:05:00Z', ...more });
+  const students = [student('N290001'),
+    student('N290002', { ocrState: 'FAILED', evaluationState: 'WAITING_FOR_OCR', outcome: 'FAILED', message: 'Gemini was overloaded. 1 of 2 pages were read and are kept.', pages: { all: 2, read: 1, unread: 0, failed: 1 }, evaluationSeconds: null, reportSavedAt: null, modelStages: [], reportSeconds: null }),
+    student('N290003', { evaluationState: 'FAILED', outcome: 'FAILED', message: 'The evaluation stopped on the workstation.' })];
+  const answer = (url, method) => {
+    const path = url.pathname;
+    if (path.endsWith('/three/progress')) return { id: 'three', ocr: { COMPLETED: 2, FAILED: 1 }, evaluation: { COMPLETED: 1, FAILED: 1, WAITING_FOR_OCR: 1 }, students };
+    if (path.endsWith('/three/extraction')) return { provider: 'Gemini API', model: 'gemini-test', state: 'COMPLETED', pageCount: 2, pages: [
+      { page: 1, state: 'OK', blocks: [{ kind: 'code', text: 'if a => b:\n    prnt("<b>x</b>")' }], unclear: ['line 2: the last sign'] }, { page: 2, state: 'UNREAD', blocks: [], unclear: [] }] };
+    if (path.endsWith('/three/retry')) { job = { ...job, status: 'RUNNING' }; return { id: 'three', studentCount: 1, evaluator: 'V3' }; }
+    if (path.endsWith('/ai-exports/filters')) return { sessionYears: [], semesters: [], branches: [], years: [], courses: [], sections: [], works: [] };
+    if (path.endsWith('/ai-exports/preview')) return { snapshotHash: 'h', totals: { submittedCount: 1 }, rows: [{ workId: 11, weekNumber: 1, weekTitle: 'Week 1', courseName: LAB.labName, submittedCount: 1, manualAvailable: true }] };
+    if (path.endsWith('/comparison')) return [{ evaluatorName: 'V2.2', submissions: 4, reports: 3, needReview: 1, failed: 0, failurePercent: 0, averageSeconds: 956, fastestSeconds: 900, slowestSeconds: 1222, averageOcrSeconds: 560, averageEvaluationSeconds: 396, retries: 2, measured: 3, reusedReadings: 1 }];
+    if (path.endsWith('/ai-evaluations')) return method === 'POST' ? { id: 'three', status: 'QUEUED', studentCount: 1, evaluator: 'V3' } : [job];
+    const value = evaluation(url);
+    if (path.endsWith('/student-statuses')) Object.assign(value.weekMeta, { v2Profile: 'Web Technologies', v3Unavailable: off });
+    return value;
+  };
+  const select = "document.querySelector('.aie-evaluator select')";
+  await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
+  await page.until(`${select} && !${select}.options[1].disabled`);
+  assert.deepEqual(await page.run(`[${select}.value, ${select}.options[2].disabled]`), ['V1', true]);
+  assert.match(await page.text(), new RegExp(reason));
+
+  // The setup under Export ZIP asks as well, and does not offer V3 before the answer.
+  await page.click('Export');
+  await page.until(shows('Evaluate selected (1)'));
+  await page.click('Evaluate selected (1)');
+  await page.until(`document.querySelector('.aie-v3-off')?.textContent === ${JSON.stringify(reason)}`);
+  assert.equal(await page.run(`${select}.options[2].disabled`), true);
+
+  off = null;
+  await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
+  await page.until(`${select} && !${select}.options[2].disabled`);
+  await page.set(select, 'V3');
+  await page.run("document.querySelector('.aie-sticky-bar .aie-send-btn').click()");
+  await page.until(shows('sends the pages of each record to Google'));
+  await page.run("[...document.querySelectorAll('.aie-modal-foot button')].at(-1).click()");
+  await page.until("!document.querySelector('.aie-modal')");
+  const sent = (end) => page.requests.filter((r) => r.method === 'POST' && r.url.pathname.endsWith(end)).at(-1).body;
+  assert.equal(sent('/ai-evaluations').evaluator, 'V3');
+
+  await page.run("[...document.querySelectorAll('.aie-tab')].at(-1).click()");
+  await page.until(shows('1 generated · 2 failed'));
+  await page.click('Progress');
+  await page.until("document.querySelectorAll('.aie-modal .aie-report-item').length === 3");
+  const modal = () => page.run("document.querySelector('.aie-modal').innerText");
+  assert.match(await modal(), /OCR provider: Gemini API \(gemini-test\) · Evaluation model: qwen3\.5:9b/);
+  assert.match(await modal(), /0 waiting · 0 working · 2 done · 1 failed/);
+  assert.match(await modal(), /5 min/);
+  await page.run("document.querySelectorAll('.aie-modal .aie-report-item').forEach((d) => { d.open = true })");
+  assert.match(await modal(), /PaddleOCR, Qwen page reading: SKIPPED/);
+  assert.match(await modal(), /1 of 2 pages were read and are kept/);
+  await page.click('Show the text');
+  await page.until(shows('Gemini could not read this page. It does not count as missing work.'));
+  assert.equal(await page.run("document.querySelector('.aie-v3-page pre').textContent"), 'if a => b:\n    prnt("<b>x</b>")');
+  await page.run("document.querySelector('[aria-label=\"Close text read by gemini\"]').click()");
+  await page.click('Evaluate again (keeps the text)');
+  await page.until(shows('1 student queued again.'));
+  assert.deepEqual(sent('/three/retry'), { stage: 'EVALUATION', students: [{ workId: 11, studentId: 'N290003' }] });
+  await page.click('Retry failed OCR');
+  await page.until("!document.querySelector('.aie-v3-actions button:disabled')");
+  assert.deepEqual(sent('/three/retry'), { stage: 'OCR' });
+  await page.run("document.querySelector('[aria-label=\"Close v3 progress\"]').click()");
+  await page.click('Compare versions');
+  await page.until(shows('15 min 56 s'));
+  assert.match(await modal(), /A faster version is not a better one/);
+});
+
 const names = Object.keys(FILES);
 const openFile = async (name) => {
   await page.run(`document.querySelector('[title=${JSON.stringify(`View ${name}`)}]').click()`);
