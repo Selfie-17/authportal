@@ -11,6 +11,7 @@ import com.selva.authportal.service.AcademicScope;
 import com.selva.authportal.service.AcademicWorkService;
 import com.selva.authportal.service.AcademicWorkService.ReviewInput;
 import com.selva.authportal.service.AiDraftReviewService;
+import com.selva.authportal.service.AiReportList.AiReport;
 import com.selva.authportal.service.AiDraftReviewService.Decision;
 import com.selva.authportal.service.AiDraftReviewService.ExperimentReview;
 import com.selva.authportal.service.EvaluationService;
@@ -145,6 +146,37 @@ class AiDraftReviewTest {
 
     private int audits(String action) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action=? AND target_id=?", Integer.class, action, String.valueOf(handin));
+    }
+
+    /** The AI evaluations that this person sees in the table of the teachers. */
+    private List<AiReport> table(User actor) {
+        return evaluations.getEvaluationGrid(1, SCOPE.sessionYear(), null, actor).getRows().stream().filter(r -> ID.equals(r.getStudentId()))
+                .flatMap(r -> r.getAiReports().values().stream().flatMap(List::stream)).toList();
+    }
+
+    @Test
+    void theTeachersTableShowsReportsBeforeTheyAreApproved() throws Exception {
+        assertThat(table(teacher)).isEmpty();
+        draft("NEEDS_REVIEW");
+        assertThat(table(teacher)).singleElement().satisfies(r -> assertThat(List.of(r.state(), r.week(), r.workId())).isEqualTo(List.of("HELD", "Week 1", week)));
+        String job = draft(82);
+        jdbc.update("UPDATE lab_evaluation_students SET marks='[82.0]' WHERE job_id=?", job);
+        for (User staff : List.of(teacher, admin)) {
+            assertThat(table(staff)).singleElement().satisfies(r -> assertThat(List.of(r.state(), r.score(), r.evaluator())).isEqualTo(List.of("WAITING", "82 / 100", "V1")));
+        }
+        assertThat(table(outsider)).isEmpty();
+        // Several parts are never averaged.
+        jdbc.update("UPDATE lab_evaluation_students SET marks='[82.0,60.0]' WHERE job_id=?", job);
+        assertThat(table(teacher).getFirst().score()).isNull();
+
+        reviews.decide(teacher, week, ID, approve(job, 0, "85.5", false, "85.5"));
+        assertThat(table(teacher)).isEmpty();
+        // A report of an older hand-in is not shown for the new one.
+        handin = handIn();
+        draft(70);
+        assertThat(table(teacher)).hasSize(1);
+        handin = handIn();
+        assertThat(table(teacher)).isEmpty();
     }
 
     private long waiting() {

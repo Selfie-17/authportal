@@ -35,4 +35,8 @@ public class TeacherEvaluationRowDTO {
     /** Marks of lab submissions, on their own scale. */
     @Builder.Default
     private Map<String, java.util.List<com.selva.authportal.service.OfficialMarks.LabMark>> labMarks = new HashMap<>();
+
+    /** AI evaluations that no teacher has decided about. They are not marks. */
+    @Builder.Default
+    private Map<String, java.util.List<com.selva.authportal.service.AiReportList.AiReport>> aiReports = new HashMap<>();
 }

@@ -6,6 +6,7 @@ import WaitingDrafts from '../components/teacher/WaitingDrafts';
 import { evaluationService } from '../services/evaluationService';
 import { yearCode } from '../utils/studentDataHelper';
 import { formatSectionLabel } from '../components/academics/AcademicUI';
+import { EVALUATION_STATES, matchesEvaluation } from '../utils/evaluationStatus';
 import { useBackgroundTick } from '../utils/useBackgroundTick';
 import '../styles/portal.css';
 
@@ -35,6 +36,7 @@ export default function TeacherSubmissionsPage() {
   const [filterEngineering, setFilterEngineering] = useState('ALL');
   const [filterSection, setFilterSection] = useState('ALL');
   const [filterSearch, setFilterSearch] = useState('');
+  const [filterEvaluation, setFilterEvaluation] = useState('EVALUATED');
   const [pageSize, setPageSize] = useState(0); // Zero keeps the full assigned roster visible.
   const [page, setPage] = useState(1);
 
@@ -279,7 +281,7 @@ export default function TeacherSubmissionsPage() {
   // ----------------------------------------------------------------------------
   // Multi-Filter Combined Logic
   // ----------------------------------------------------------------------------
-  const filteredRows = useMemo(() => {
+  const classRows = useMemo(() => {
     if (!gridData.rows) return [];
 
     return gridData.rows.filter((row) => {
@@ -310,6 +312,11 @@ export default function TeacherSubmissionsPage() {
     });
   }, [gridData.rows, studentMetaMap, filterBranch, filterEngineering, filterSection, filterSearch]);
 
+  // The evaluation filter comes last, so each of its choices can say how many students it would show.
+  const evaluationOptions = useMemo(() => EVALUATION_STATES.map(([value, label]) => (
+    { value, label, count: classRows.filter((row) => matchesEvaluation(row, value)).length })), [classRows]);
+  const filteredRows = useMemo(() => classRows.filter((row) => matchesEvaluation(row, filterEvaluation)), [classRows, filterEvaluation]);
+
   const handleClearFilters = () => {
     const resetCourse = gridData.teacherScoped && subjectOptions.length === 1
       ? String(subjectOptions[0].courseId)
@@ -319,6 +326,7 @@ export default function TeacherSubmissionsPage() {
     setFilterEngineering('ALL');
     setFilterSection('ALL');
     setFilterSearch('');
+    setFilterEvaluation('EVALUATED');
     loadGrid(false, activeSemester, activeSessionYear, resetCourse === 'ALL' ? null : Number(resetCourse));
   };
 
@@ -326,7 +334,7 @@ export default function TeacherSubmissionsPage() {
   const currentPage = pageSize ? Math.min(page, Math.max(1, Math.ceil(filteredRows.length / pageSize))) : 1;
   useEffect(() => {
     setPage(1);
-  }, [activeSessionYear, activeSemester, selectedCourseId, filterBranch, filterEngineering, filterSection, filterSearch, pageSize]);
+  }, [activeSessionYear, activeSemester, selectedCourseId, filterBranch, filterEngineering, filterSection, filterSearch, filterEvaluation, pageSize]);
 
   // ----------------------------------------------------------------------------
   // If Single Student Detailed Report is selected, render TeacherReportView
@@ -408,6 +416,9 @@ export default function TeacherSubmissionsPage() {
           searchQuery={filterSearch}
           setSearchQuery={setFilterSearch}
           onSearchSubmit={(e) => e.preventDefault()}
+          evaluation={filterEvaluation}
+          setEvaluation={setFilterEvaluation}
+          evaluationOptions={evaluationOptions}
           totalCount={gridData.rows ? gridData.rows.length : 0}
           filteredCount={filteredRows.length}
           onClear={handleClearFilters}
@@ -465,6 +476,12 @@ export default function TeacherSubmissionsPage() {
               </p>
             </div>
           )
+        ) : classRows.length > 0 && filteredRows.length === 0 ? (
+          <div className="portal-card evaluation-empty" role="status">
+            <h3>No student here is “{EVALUATION_STATES.find(([value]) => value === filterEvaluation)[1]}”</h3>
+            <p>{classRows.length} {classRows.length === 1 ? 'student matches' : 'students match'} the other filters.</p>
+            <button type="button" className="btn-secondary" onClick={() => setFilterEvaluation('ALL')}>Show all students</button>
+          </div>
         ) : (
           /* ONE Common Week 1 to Week 12 Table with Inline Expansion */
           <StudentScoreTable
@@ -475,6 +492,7 @@ export default function TeacherSubmissionsPage() {
             studentMetaMap={studentMetaMap}
             onViewReport={setSelectedReport}
             onDeleteReport={handleDeleteReport}
+            onAiDecided={() => loadGrid(true, undefined, undefined, undefined, true)}
             providerFilter={providerFilter}
           />
         )}

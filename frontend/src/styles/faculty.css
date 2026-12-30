@@ -347,6 +347,7 @@
     border-top: 1px solid #edf0f5;
   }
   .roster-toolbar .search-group { max-width: 23rem; }
+  .roster-toolbar .evaluation-group { flex: 0 1 15.5rem; }
   .roster-toolbar .filter-field-label {
     position: absolute;
     width: 1px;
@@ -394,8 +395,9 @@
     .roster-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; }
     .roster-toolbar .search-group { max-width: none; grid-column: 1 / -1; grid-row: 1; margin-right: 6rem; }
     .dashboard-filter-toggle { grid-column: 2; grid-row: 1; justify-self: end; }
-    .roster-count { grid-column: 1; grid-row: 2; margin: 0; }
-    .roster-size { grid-column: 2; grid-row: 2; gap: .35rem; }
+    .roster-toolbar .evaluation-group { grid-column: 1 / -1; grid-row: 2; }
+    .roster-count { grid-column: 1; grid-row: 3; margin: 0; }
+    .roster-size { grid-column: 2; grid-row: 3; gap: .35rem; }
     .roster-clear { grid-column: 1 / -1; justify-self: start; padding: .2rem 0; }
     .roster-size, .roster-count { font-size: .75rem; }
     .roster-size select { padding-inline: .3rem; }

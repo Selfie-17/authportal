@@ -352,6 +352,8 @@ test('teacher dashboard: the stored class is shown, and changed assignments appe
     return { ...base, subjects: gone ? [lab(2), lab(3)] : [lab(1), lab(2)],
       rows: rows.map(([studentId, section]) => ({ ...base.rows[0], studentId, studentName: `Person ${studentId}`, section, year: 'E3', evaluations: {} })) };
   });
+  await page.until(shows('No student here is'));
+  await page.click('Show all students');
   await page.until(shows('N290002'));
   // The section was once worked out from the digits of the ID.
   assert.deepEqual(await page.run("[...document.querySelectorAll('.student-academic-text')].map((e) => e.innerText)"), Array(2).fill('CSE • E3 • CSE-05'));
@@ -371,6 +373,45 @@ test('teacher dashboard: the stored class is shown, and changed assignments appe
   await page.until(`${shows('N290003')} && !${shows('N290002')}`);
   assert.equal(await page.run("document.querySelector('.student-academic-text').innerText"), 'CSE • E3 • CSE-04');
   assert.doesNotMatch(await page.text(), /You are not assigned/);
+});
+
+test('teacher dashboard: AI reports stand in the table, the filter starts with evaluated students, and approving works there', { skip }, async () => {
+  let approved = false;
+  const ai = (state, score) => ({ 'Week 1': [{ week: 'Week 1', courseId: 1, subject: LAB.labName, workId: 11, state, score, evaluator: 'V2.2', createdMs: 1 }] });
+  const mark = { week: 'Week 1', subject: LAB.labName, courseId: 1, workId: 11, handinId: 5, revision: 1, score: '82 / 100', conflict: false };
+  const draft = { jobId: 'job', createdMs: 1, revision: 1, evaluator: 'V2.2', state: 'WAITING', pages: ['faculty', 'student'],
+    evaluation: { faculty_view: { attention_flags: [], experiments: [{ experiment_id: 'Week 1', title: 'First', feedback: 'Good', marks: { total: 82, dimensions: [] } }], evidence: [], viva_questions: [] },
+      student_view: { overall_summary: 'Good', did_well: [], improve: [], next_steps: [] } } };
+  await open('/teacher', 'TEACHER', (url, method) => {
+    if (method === 'POST' && url.pathname.includes('/ai-drafts/')) { approved = true; return {}; }
+    if (url.pathname.endsWith('/ai-drafts')) return { drafts: [draft], held: null, handin: { id: 5, revision: 1, marks: null, version: 0, reviewVersion: 0 }, canDecide: true, evaluationReport: null };
+    if (!url.pathname.endsWith('/evaluations/grid')) return {};
+    const base = grid(2, false);
+    const row = (studentId, more) => ({ ...base.rows[0], studentId, studentName: `Person ${studentId}`, evaluations: {}, labMarks: {}, aiReports: {}, ...more });
+    return { ...base, rows: [approved ? row('N290001', { labMarks: { 'Week 1': [mark] } }) : row('N290001', { aiReports: ai('WAITING', '82 / 100') }),
+      row('N290002', { aiReports: ai('HELD', null) }), row('N290003'), row('N290004', { labMarks: { 'Week 1': [mark] } })] };
+  });
+  const filter = "document.getElementById('filter-evaluation')";
+  const ids = () => page.run("[...document.querySelectorAll('.student-id-text')].map((e) => e.innerText)");
+  await page.until("document.querySelectorAll('.student-score-tr').length === 3");
+  assert.deepEqual(await page.run(`[...${filter}.options].map((o) => o.text)`),
+    ['Evaluated (3)', 'Waiting for review (1)', 'Needs a manual check (1)', 'Reviewed (1)', 'Not evaluated (1)', 'All students (4)']);
+  // Beside the search, not among the other filters.
+  assert.equal(await page.run(`${filter}.closest('.evaluation-group').previousElementSibling.contains(document.getElementById('filter-search'))`), true);
+  for (const [value, expected] of [['ALL', ['N290001', 'N290002', 'N290003', 'N290004']], ['NONE', ['N290003']], ['CHECK', ['N290002']], ['REVIEWED', ['N290004']], ['WAITING', ['N290001']]]) {
+    await page.set(filter, value);
+    await page.until(`document.querySelectorAll('.student-score-tr').length === ${expected.length}`);
+    assert.deepEqual(await ids(), expected);
+  }
+  await page.click('Clear');
+  await page.until(`${filter}.value === 'EVALUATED' && document.querySelectorAll('.student-score-tr').length === 3`);
+  assert.deepEqual(await page.run("[...document.querySelectorAll('.score-chip-ai')].map((e) => e.innerText.replace(/\\s+/g, ' '))"), ['AI 82.0/100', 'Check']);
+
+  await page.run("document.querySelector('.score-chip-ai').click()");
+  await page.until(shows('Draft, not official'));
+  await page.click('Approve and save marks');
+  await page.until("document.querySelectorAll('.score-chip-ai').length === 1");
+  assert.equal(await page.run(`${filter}.options[3].text`), 'Reviewed (2)');
 });
 
 test('issue 146: after saving feedback the table is loaded again instead of shown from memory', { skip }, async () => {

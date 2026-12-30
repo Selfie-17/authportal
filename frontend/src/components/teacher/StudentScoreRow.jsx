@@ -1,6 +1,7 @@
 import React from 'react';
 import WeekScoreCell from './WeekScoreCell';
 import ExpandedWeekReport, { LabMarkReport } from './ExpandedWeekReport';
+import AiDraftReview from '../academics/AiDraftReview';
 import ProfileAvatar from '../ProfileAvatar';
 import { yearCode } from '../../utils/studentDataHelper';
 import { formatSectionLabel } from '../academics/AcademicUI';
@@ -29,12 +30,14 @@ function StudentScoreRow({
   onToggleWeek,
   onViewReport,
   onDeleteReport,
+  onAiDecided,
   providerFilter = 'all',
 }) {
   const studentId = (row.studentId || '').toUpperCase();
   const evaluations = row.evaluations || {};
   const moreEvaluations = row.moreEvaluations || {};
   const labMarks = row.labMarks || {};
+  const aiReports = row.aiReports || {};
 
   // 1. Primary: Student ID
   // 2. Secondary: Clean Student Name (strip duplicated studentId prefix if present)
@@ -53,7 +56,7 @@ function StudentScoreRow({
 
   // List of all evaluated week keys for this student
   const evaluatedWeeks = Array.from({ length: 12 }, (_, i) => `Week ${i + 1}`).filter(
-    (w) => !!evaluations[w] || !!labMarks[w]
+    (w) => !!evaluations[w] || !!labMarks[w] || !!aiReports[w]
   );
 
   const isAnyExpanded = !!expandedWeek;
@@ -78,6 +81,7 @@ function StudentScoreRow({
 
   const activeEvaluations = expandedWeek ? [evaluations[expandedWeek], ...(moreEvaluations[expandedWeek] || [])].filter(Boolean) : [];
   const activeLabs = (expandedWeek && labMarks[expandedWeek]) || [];
+  const activeAi = (expandedWeek && aiReports[expandedWeek]) || [];
 
   return (
     <>
@@ -113,6 +117,7 @@ function StudentScoreRow({
               evaluation={ev}
               more={moreEvaluations[weekName]}
               labs={labMarks[weekName]}
+              ai={aiReports[weekName]}
               isActive={isActive}
               onToggleWeek={handleToggleCell}
               providerFilter={providerFilter}
@@ -150,7 +155,7 @@ function StudentScoreRow({
       </tr>
 
       {/* Inline Expanded Detail Row */}
-      {isAnyExpanded && activeEvaluations.length + activeLabs.length > 0 && (
+      {isAnyExpanded && activeEvaluations.length + activeLabs.length + activeAi.length > 0 && (
         <tr className="expanded-detail-tr">
           <td colSpan={15} className="expanded-detail-td">
             {activeEvaluations.map((evaluation) => (
@@ -164,6 +169,10 @@ function StudentScoreRow({
               />
             ))}
             {activeLabs.map((mark) => <LabMarkReport key={mark.handinId} mark={mark} />)}
+            {activeAi.map((item) => <div key={item.workId} className="ai-report-inline">
+              <p className="academic-muted">{item.subject} · {item.week}</p>
+              <AiDraftReview workId={item.workId} studentId={studentId} onDecided={onAiDecided} />
+            </div>)}
           </td>
         </tr>
       )}

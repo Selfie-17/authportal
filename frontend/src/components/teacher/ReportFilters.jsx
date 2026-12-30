@@ -15,7 +15,7 @@ const YEAR_LABELS = {
  * - Branch (dynamic branches with students)
  * - Engineering Year (dynamic years with students)
  * - Section (dynamic sections with students)
- * - Search by Student ID or Name
+ * - Search by Student ID or Name, and beside it the evaluation filter ("Evaluated" at first)
  * - Filtered student count summary
  */
 export default function ReportFilters({
@@ -41,6 +41,9 @@ export default function ReportFilters({
   searchQuery,
   setSearchQuery,
   onSearchSubmit,
+  evaluation = 'ALL',
+  setEvaluation,
+  evaluationOptions = [],
   totalCount,
   filteredCount,
   onClear,
@@ -53,6 +56,7 @@ export default function ReportFilters({
     (branch && branch !== 'ALL') ||
     engineering !== 'ALL' ||
     section !== 'ALL' ||
+    (setEvaluation && evaluation !== 'EVALUATED') ||
     searchQuery.trim() !== '';
 
   const handleFormSubmit = (e) => {
@@ -250,6 +254,14 @@ export default function ReportFilters({
 
         <div className="roster-toolbar">
           {searchField}
+          {setEvaluation && (
+            <div className="filter-group evaluation-group">
+              <label htmlFor="filter-evaluation" className="filter-field-label">Evaluation</label>
+              <select id="filter-evaluation" className="filter-field-select" value={evaluation} onChange={(e) => setEvaluation(e.target.value)}>
+                {evaluationOptions.map((option) => <option key={option.value} value={option.value}>{option.label} ({option.count})</option>)}
+              </select>
+            </div>
+          )}
           <button type="button" className="dashboard-filter-toggle" aria-expanded={showFilters}
             onClick={() => setShowFilters((open) => !open)}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"

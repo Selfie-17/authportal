@@ -79,6 +79,9 @@ public class EvaluationService {
     @Autowired(required = false)
     private OfficialMarks officialMarks;
 
+    @Autowired(required = false)
+    private AiReportList aiReports;
+
     // Regex for parsing week identifier e.g. "week-01", "week-2", "Week 5", "week_10", "1"
     private static final Pattern WEEK_NUMBER_PATTERN = Pattern.compile("(?i)(?:week[_-]?0*(\\d+)|\\b(\\d+)\\b)");
 
@@ -706,6 +709,7 @@ public class EvaluationService {
         List<StudentEvaluationRepository.EvaluationSummary> allSummaries = List.of();
         List<TeacherFeedback> allFeedbacks = List.of();
         List<OfficialMarks.LabMark> labMarks = List.of();
+        List<AiReportList.AiReport> drafts = List.of();
         if (!limited || !allowedStudentIds.isEmpty()) {
             Map<String, Set<Long>> taught = teacherScoped
                     ? access.students(actor.getId(), selectedSessionYear, selectedSem, null) : null;
@@ -729,6 +733,10 @@ public class EvaluationService {
             if (officialMarks != null) {
                 labMarks = officialMarks.labMarks(selectedSessionYear, selectedSem, selectedCourseId, null, null).stream()
                         .filter(m -> visible.test(m.studentId(), m.sessionYear(), m.courseId())).toList();
+            }
+            if (aiReports != null) {
+                drafts = aiReports.of(selectedSessionYear, selectedSem, selectedCourseId).stream()
+                        .filter(d -> visible.test(d.studentId(), selectedSessionYear, d.courseId())).toList();
             }
         }
 
@@ -866,6 +874,12 @@ public class EvaluationService {
                 populateRowEvaluations(row, studentId, selectedSem, studentEntry.getValue(), feedbackMap,
                         studentLabs.getOrDefault(studentId, List.of()), subjectNames);
             }
+        }
+
+        // Every student with a hand-in is enrolled, so no row is missing for a report.
+        for (var draft : drafts) {
+            var row = rowMap.get(draft.studentId());
+            if (row != null) row.getAiReports().computeIfAbsent(draft.week(), k -> new ArrayList<>()).add(draft);
         }
 
         Set<String> activeBranches = new TreeSet<>();

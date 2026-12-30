@@ -14,18 +14,32 @@ const scoreClassOf = (share) => (share == null ? 'score-chip-mid' : share >= 0.7
  * Displays color-coded numeric score (e.g. 8.5) or '-' for unevaluated weeks.
  * Supports multi-provider view (Gemini, Ollama) and interactive expansion toggle.
  */
-function WeekScoreCell({ weekName, evaluation, more = [], labs = [], isActive, onToggleWeek, providerFilter = 'all' }) {
+function WeekScoreCell({ weekName, evaluation, more = [], labs = [], ai = [], isActive, onToggleWeek, providerFilter = 'all' }) {
   // Each subject and each system keeps its own mark in the cell.
-  if (more.length || labs.length) {
+  if (more.length || labs.length || ai.length) {
     const marks = [
       ...[evaluation, ...more].filter(Boolean).map((item) => ({ score: item.finalScore, subject: item.subject, conflict: item.conflict })),
       ...labs.map((item) => ({ score: item.score, subject: item.subject, conflict: item.conflict })),
+      // Not a mark yet: a teacher decides about it.
+      ...ai.map((item) => ({ score: item.score, subject: item.subject, ai: item.state })),
     ];
     return (
       <td className="score-cell" data-week={weekName}>
         <div className="score-chip-stack">
           {marks.map((mark, index) => {
             const { text, label, share } = shortMark(mark.score);
+            if (mark.ai) {
+              const held = mark.ai === 'HELD';
+              const about = `${mark.subject}: ${held ? 'the AI made no report, needs a manual check' : `AI report${mark.score ? ` ${label}` : ''}, waiting for review`}`;
+              return (
+                <button key={index} type="button" onClick={() => onToggleWeek(weekName)} aria-expanded={isActive}
+                  className={`score-chip-btn score-chip-ai ${held ? 'score-chip-check' : ''} ${isActive ? 'active-selected' : ''}`}
+                  aria-label={isActive ? `Collapse ${weekName} report` : `Expand ${weekName} report (${about})`}
+                  title={`${weekName}: ${about}`}>
+                  <span>{held ? 'Check' : mark.score ? <>AI <wbr />{breakable(text)}</> : 'AI report'}</span>
+                </button>
+              );
+            }
             const note = `${mark.subject ? `${mark.subject}: ` : ''}${label}${mark.conflict ? ', marks in both systems' : ''}`;
             return (
               <button key={index} type="button" onClick={() => onToggleWeek(weekName)} aria-expanded={isActive}

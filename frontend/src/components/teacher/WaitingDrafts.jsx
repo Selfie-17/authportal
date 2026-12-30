@@ -17,7 +17,7 @@ export default function WaitingDrafts() {
   if (!count) return null;
   return <div className="alert-message success" role="status" style={{ marginBottom: '1.25rem' }}>
     <span aria-hidden="true">📝</span>
-    <div><strong>{count} AI {count === 1 ? 'report waits' : 'reports wait'} for your review.</strong> Marks appear in this table after you approve them.</div>
+    <div><strong>{count} AI {count === 1 ? 'report waits' : 'reports wait'} for your review.</strong> They are marked “AI” in the table below. Open one there to read it and to approve the marks.</div>
     <Link to="/submissions?status=AI_DRAFT" className="btn-secondary" style={{ marginLeft: 'auto' }}>Open reports</Link>
   </div>;
 }
