@@ -1,0 +1,11 @@
+#!/bin/bash
+# Checks every kind of address with the expected answer. It changes nothing.   ./check.sh https://NAME.shares.zrok.io
+B=$1; bad=0; R=$(mktemp); t() { got=$(curl -s -H 'skip_zrok_interstitial: 1' -o $R -w '%{http_code} %{content_type}' --path-as-is "${@:4}" "$B$3"); h=$(head -c 300 $R | tr -d '\n'); if [[ "$got" == $1* ]] && [[ "$h" == *"$2"* ]]; then echo "ok   $3 → ${got%%;*}"; else echo "BAD  $3 → $got $(echo $h | cut -c1-120)"; bad=1; fi; }
+t 200 '<!doctype html' /; t 200 '<!doctype html' /login; t 200 '<!doctype html' /student/labs/5/weeks/2; t 200 '<!doctype html' '/oauth2/callback?code=x'; t 200 '<!doctype html' /oauth/gmail-callback
+t 200 '"status":"UP"' /health; t 401 '' /api/auth/me; t 401 '' /api/academics/ai-evaluations; t 401 '' /api/admin/students; t 404 '' /assets/none.js
+t 404 '' /api/analysis-worker/claim -X POST; t 404 '' /api/analysis-worker; t 404 '' /api/%61nalysis-worker/claim -X POST; t 404 '' //api//analysis-worker/claim -X POST; t 404 '' /api/x/../analysis-worker/claim -X POST; t 404 '' /api/./analysis-worker/claim -X POST
+for p in '/api/analysis-worker;x=1/claim' '/api/x/..;/analysis-worker/claim' '/API/analysis-worker/claim'; do c=$(curl -s -H 'skip_zrok_interstitial: 1' -o $R -w '%{http_code}' --path-as-is -X POST "$B$p"); grep -q '"lease"' $R && { echo "BAD $p"; bad=1; } || echo "ok   $p → $c"; done
+t 404 '' /actuator/health; t 404 '' /actuator; t 404 '' /ai/; t 404 '' /ai/docs; t 404 '' /.env; t 404 '' /.git/config; t 404 '' /self-learning/none
+f=$(curl -s -H 'skip_zrok_interstitial: 1' $B/ | grep -oE '/assets/[^"]+\.js' | head -1); curl -s -H 'skip_zrok_interstitial: 1' -o /dev/null -w "js plain %{size_download} bytes\n" $B$f; curl -s -H 'skip_zrok_interstitial: 1' -H 'Accept-Encoding: gzip' -o /dev/null -w "js compressed %{size_download} bytes\n" $B$f
+echo "Google: $(curl -s -H 'skip_zrok_interstitial: 1' -o /dev/null -w '%{redirect_url}' $B/oauth2/authorization/google | grep -oE 'redirect_uri=[^&]+')"
+curl -s -H 'skip_zrok_interstitial: 1' -X POST -H 'Content-Type: application/json' -H "Origin: https://evil.example" -d '{"email":"a@b.c","password":"x"}' -o /dev/null -w "foreign page: %{http_code}\n" $B/api/auth/login; rm -f $R; exit $bad

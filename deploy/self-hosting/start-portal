@@ -1,0 +1,5 @@
+#!/bin/bash
+# Starts the portal for rgukt-portal.service. It lies in /usr/local/lib/rgukt and belongs to root, because the AppArmor
+# profile "rgukt-portal" gives exactly this file the right to build the sandbox for student programs.
+cd /home/cse/Documents/authportal/authportal || exit 1
+exec /usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar target/portal.jar

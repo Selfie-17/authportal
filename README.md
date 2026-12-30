@@ -347,6 +347,7 @@ See [load-testing/README.md](./load-testing/README.md) for local and Render prog
 - **HTTPS**: [`deploy/nginx/authportal-https.conf`](./deploy/nginx/authportal-https.conf) is a ready template with redirect, security headers, content policy and request limits. Fill in the host name and certificate, run `nginx -t`, then reload.
 - **Files to keep**: uploads (`STORAGE_PATH`, when `STORAGE_TYPE=local`) and coding activity (`CODING_ANALYTICS_PATH`) must be on a persistent disk or volume. Back them up together with the database, at about the same time, because the database refers to the files. Try restoring a backup before relying on it.
 - **Compiler image**: the default image has no compilers. `docker build --target portal-with-compilers ./authportal` adds them together with bubblewrap.
+- **Self-hosting on a workstation** with NGINX, services that start by themselves and a public address through zrok2: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md)
 - **Database**: all tables are created and changed only by the Flyway migrations. Never run files from `authportal/docs/sql` by hand.
 - **Docker**: Build `./authportal/Dockerfile` (`docker build -t authportal-backend ./authportal`).
 - **Render**: Blueprint defined in [`render.yaml`](./render.yaml) targeting `/health`, with tuned JVM memory flags and HikariCP environment variables.

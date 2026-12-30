@@ -1,0 +1,22 @@
+[Unit]
+Description=RGUKT Lab Portal (Spring Boot, reachable only on this computer)
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/home/cse/Documents/authportal/authportal
+Environment=SERVER_ADDRESS=127.0.0.1
+# Without a working sandbox the portal refuses to run student programs. It never runs them unprotected.
+Environment=COMPILER_SANDBOX=required
+# MySQL is a system service, so wait until it answers.
+ExecStartPre=/bin/bash -c 'for i in {1..60}; do (exec 3<>/dev/tcp/127.0.0.1/3306) 2>/dev/null && exit 0; sleep 2; done; exit 1'
+ExecStart=/usr/local/lib/rgukt/start-portal
+StandardOutput=append:/home/cse/Documents/authportal/authportal/logs/portal.log
+StandardError=inherit
+Restart=always
+RestartSec=5
+TimeoutStartSec=180
+SuccessExitStatus=143
+UMask=0002
+
+[Install]
+WantedBy=default.target

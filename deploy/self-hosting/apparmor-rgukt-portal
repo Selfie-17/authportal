@@ -1,0 +1,8 @@
+# Ubuntu 24.04 allows the sandbox (bubblewrap) only for programs with a profile. Without it, programs of students could not
+# run in a sandbox when systemd starts the portal. Same form as /etc/apparmor.d/code. It adds this one right and nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile rgukt-portal /usr/local/lib/rgukt/start-portal flags=(unconfined) {
+  userns,
+}
