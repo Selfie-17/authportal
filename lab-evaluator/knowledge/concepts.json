@@ -6,7 +6,7 @@
     {"name": "Loops", "words": ["for loop", "while loop", "loop"], "experiments": ["Lab 1"]},
     {"name": "Arrays", "words": ["array"], "experiments": ["Lab 2"], "related": ["Array of objects"]},
     {"name": "Strings", "words": ["String", "StringBuffer", "StringBuilder"], "experiments": ["Lab 2"]},
-    {"name": "Classes and objects", "words": ["class and object", "classes", "objects"], "experiments": ["Lab 3"], "understanding": true, "related": ["Constructors", "Encapsulation"]},
+    {"name": "Classes and objects", "words": ["class and object", "classes", "create an object", "creating objects"], "experiments": ["Lab 3"], "understanding": true, "related": ["Constructors", "Encapsulation"]},
     {"name": "Encapsulation", "words": ["getter", "setter", "private field"], "experiments": ["Lab 3"], "understanding": true},
     {"name": "Constructors", "words": ["constructor"], "experiments": ["Lab 3"]},
     {"name": "Inheritance", "words": ["extends", "subclass", "superclass"], "experiments": ["Lab 4"], "related": ["Method overriding", "Dynamic method dispatch"]},

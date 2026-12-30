@@ -111,6 +111,13 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- Only for the course knowledge of evaluator v0 (PostgreSQL with pgvector). The portal's own data stays in MySQL. -->
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+
 		<!-- AWS SDK for Java v2 - S3 Client for Backblaze B2 S3-compatible API -->
 		<dependency>
 			<groupId>software.amazon.awssdk</groupId>

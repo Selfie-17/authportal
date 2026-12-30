@@ -1,0 +1,17 @@
+# PostgreSQL with pgvector, only for the course knowledge of evaluator v0. No student data. The portal's data stays in MySQL.
+# The login is in ~/.config/rgukt/knowledge-db.env (POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD), never here.
+name: rgukt-knowledge
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17
+    container_name: rgukt-knowledge-db
+    restart: unless-stopped
+    env_file: ${HOME}/.config/rgukt/knowledge-db.env
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["data:/var/lib/postgresql/data"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 30s
+volumes:
+  data:

@@ -1,5 +1,7 @@
 # Evaluator v0: context-aware evaluation
 
+How it is built, every phase and the measured times: [EVALUATOR_V0_ARCHITECTURE.md](EVALUATOR_V0_ARCHITECTURE.md).
+
 v0 is the default evaluator. It reads the record with PaddleOCR, looks up approved course knowledge and lets Qwen evaluate. The earlier evaluators V1, V2.2 and V3 work as before and can be chosen under "Legacy". Evaluations that exist already keep their version and are never repeated by themselves.
 
 ```
@@ -40,15 +42,17 @@ It never gets a PDF, a page picture, a file address or a student ID. `TextOnly` 
 
 **How it is searched:** cosine distance, with an HNSW index for each embedding model. The size of the vectors comes from the model and is not fixed anywhere. Only approved parts of the same institution, subject and semester are searched, and only of this week or of the whole subject. A part below the lowest similarity is no result.
 
-**The MySQL database cannot do this.** MySQL 8.0 has no vector type, so pgvector needs a small PostgreSQL beside it. Without it v0 still works with the relationships, and every evaluation says "Not set up" for the course knowledge.
+**Why a second database:** MySQL 8.0 has no vector type. So a small PostgreSQL with pgvector stands beside it, only for this teaching material. It is reachable only on the same computer. All data of the portal stays in MySQL. If it stops, v0 still works with the relationships, and every evaluation says so.
 
 To set it up:
 
-1. Start a PostgreSQL that has the pgvector extension (version 0.8 or later), reachable only from the portal. The portal creates its table by itself.
-2. Install an embedding model in the Ollama of the workstation. Check that `ollama show <model>` names the capability `embedding`.
-3. Add the PostgreSQL JDBC driver (`org.postgresql:postgresql`, scope runtime) to `authportal/pom.xml` and build again.
-4. Set `KNOWLEDGE_DB_URL`, `KNOWLEDGE_DB_USERNAME`, `KNOWLEDGE_DB_PASSWORD` and `EMBEDDING_MODEL`, and restart the portal.
-5. Run `PgVectorStoreTest` with `KNOWLEDGE_TEST_DB_URL` against an empty test database.
+1. Write `~/.config/rgukt/knowledge-db.env` (readable only for you) with `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`, then `docker compose -f deploy/knowledge-db/compose.yml up -d`. The portal creates its table by itself.
+2. `ollama pull qwen3-embedding:0.6b` on the workstation (639 MB, vectors with 1,024 numbers).
+3. Set `KNOWLEDGE_DB_URL=jdbc:postgresql://127.0.0.1:5433/knowledge`, `KNOWLEDGE_DB_USERNAME`, `KNOWLEDGE_DB_PASSWORD` and `EMBEDDING_MODEL=qwen3-embedding:0.6b` in the `.env` of the portal, and restart it.
+
+To test it, run `PgVectorStoreTest` with `KNOWLEDGE_TEST_DB_URL` against an **empty** test database, never against the real one.
+
+**The lowest similarity (0.45)** was measured with this model on the Java profile and three invented weeks: the six best fitting parts had 0.45 to 0.87, questions about something else had at most 0.36. Measure it again when you change the model.
 
 ## Context graph
 
@@ -74,10 +78,10 @@ submission → names → concept (with the page or file)
 |---|---|---|
 | `EVALUATION_DEFAULT_VERSION` | `v0` | What runs when nobody chose: `v0`, `legacy` (V2.2), `V1`, `V2` or `V3`. A wrong value stops the start. |
 | `KNOWLEDGE_DB_URL`, `KNOWLEDGE_DB_USERNAME`, `KNOWLEDGE_DB_PASSWORD` | empty | PostgreSQL with pgvector, for example `jdbc:postgresql://127.0.0.1:5433/knowledge` |
-| `EMBEDDING_MODEL` | empty | The Ollama model that makes the vectors. It runs on the processor, not on the graphics card. |
+| `EMBEDDING_MODEL` | empty | The Ollama model that makes the vectors, for example `qwen3-embedding:0.6b`. It runs on the processor, not on the graphics card. |
 | `KNOWLEDGE_INSTITUTION` | `RGUKT` | Kept with every part and used in every search |
 | `KNOWLEDGE_RESULTS` | `6` | Most parts for one submission |
-| `KNOWLEDGE_MIN_SIMILARITY` | `0.45` | Below this a part is no result. Check it with real material after the model is chosen. |
+| `KNOWLEDGE_MIN_SIMILARITY` | `0.45` | Below this a part is no result (see above) |
 | `KNOWLEDGE_RELATIONS` | `12` | Most relationships for one submission |
 | `KNOWLEDGE_MIN_CONFIDENCE` | `0.5` | Below this a relationship is left out |
 | `KNOWLEDGE_MAX_CHARS` | `6000` | Longest context |

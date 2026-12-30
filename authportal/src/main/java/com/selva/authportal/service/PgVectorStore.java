@@ -69,7 +69,7 @@ public class PgVectorStore implements KnowledgeStore {
                     part INT NOT NULL,
                     label VARCHAR(300) NOT NULL,
                     content TEXT NOT NULL,
-                    content_sha CHAR(64) NOT NULL,
+                    content_sha VARCHAR(64) NOT NULL,
                     embedding vector NOT NULL,
                     embedding_model VARCHAR(100) NOT NULL,
                     dimensions INT NOT NULL CHECK (dimensions=vector_dims(embedding)),

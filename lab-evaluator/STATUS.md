@@ -310,4 +310,4 @@ The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the ev
 - Qwen gets text only. The second and third look at a page, which V2.2 has, is not allowed here, so more doubtful signs go to faculty.
 - `knowledge/concepts.json` names the concepts of each subject and the experiment of the profile that each one belongs to. A test checks every name against the profile.
 - The shared modules got small additions (`context` in `evaluator.py` and `batch_eval.py`, `reading_settings` in `ocr.py`). The tests of V2, V2.1, V2.2 and V3 pass without a change.
-- Tested with invented submissions. The semantic search needs PostgreSQL with pgvector and an embedding model, and is off until they are set up.
+- Tested with invented submissions. The semantic search runs with PostgreSQL + pgvector 0.8.7 and `qwen3-embedding:0.6b` (5 tests against a real database). docs/EVALUATOR_V0_ARCHITECTURE.md has the phases and the measured times.

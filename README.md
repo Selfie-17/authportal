@@ -175,11 +175,12 @@ Configure these in `.env` at the project root (or in `authportal/.env`) / your c
 | `CODING_ANALYTICS_PATH` | No | `coding-analytics` | Folder for coding activity records |
 | `COMPILER_SANDBOX` | No | `auto` | `required` (recommended in production), `auto` or `off` |
 | `EVALUATION_DEFAULT_VERSION` | No | `v0` | The evaluator that runs when nobody chose: `v0`, `legacy`, `V1`, `V2` or `V3` |
-| `KNOWLEDGE_DB_URL`, `KNOWLEDGE_DB_USERNAME`, `KNOWLEDGE_DB_PASSWORD`, `EMBEDDING_MODEL` | No | *(empty)* | Semantic search of evaluator v0 (PostgreSQL with pgvector). Off without them |
+| `KNOWLEDGE_DB_URL`, `KNOWLEDGE_DB_USERNAME`, `KNOWLEDGE_DB_PASSWORD`, `EMBEDDING_MODEL` | No | *(empty)* | Semantic search of evaluator v0 (PostgreSQL with pgvector, `deploy/knowledge-db`). Off without them |
 | `GEMINI_API_KEY`, `GEMINI_BILLING_CONFIRMED`, `GEMINI_OCR_MODEL` | No | *(empty)*, `false`, `gemini-3.5-flash-lite` | Evaluator V3. Student records are sent only after billing is confirmed |
 | `FLYWAY_BASELINE_ON_MIGRATE` | No | `false` | Set to `true` once, after a backup, only to adopt a database without migration history |
 | `B2_ENDPOINT`, `B2_BUCKET_NAME`, `B2_KEY_ID`, `B2_APPLICATION_KEY`, `B2_REGION` | When `backblaze` | `https://s3.us-east-005.backblazeb2.com` | Backblaze B2 S3-compatible credentials |
 | `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SENDER_NAME`, `MAIL_SENDER_EMAIL` | For email | `smtp.gmail.com` / `587` | SMTP fallback mail configuration |
+| `RESTART_EMAIL_ENABLED` | No | `false` | `true` = every active administrator gets an email when the portal has started again, at most one in 10 minutes |
 | `GMAIL_REFRESH_TOKEN` | Recommended | *(secret)* | Gmail REST API refresh token (HTTPS 443) |
 | `app.coding-analytics.enabled` | No | `false` | Initial default for code tracking/snapshots (`false` = paused) |
 | `DB_POOL_MAX_SIZE`, `DB_POOL_MIN_IDLE` | No | `5` / `2` | HikariCP pool bounds |
