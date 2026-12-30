@@ -11019,3 +11019,16 @@
   }
 }
 
+/* Profile: the classes and subjects of a teacher */
+.assigned-classes { margin-bottom: 1.25rem; }
+.assigned-summary { margin: 0 0 1rem; color: #475569; font-size: 0.9rem; }
+.assigned-links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.assigned-subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0.9rem; }
+.assigned-subject { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+.assigned-subject h4 { margin: 0; padding: 0.7rem 0.9rem; background: #f8fafc; color: #0f172a; font-size: 0.95rem; overflow-wrap: anywhere; }
+.assigned-subject ul { margin: 0; padding: 0; list-style: none; }
+.assigned-subject a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.15rem 0.75rem; padding: 0.65rem 0.9rem; border-top: 1px solid #e2e8f0; color: #1d4ed8; text-decoration: none; font-size: 0.88rem; }
+.assigned-subject a:is(:hover, :focus-visible) { background: #eff6ff; }
+.assigned-subject a span { color: #64748b; font-size: 0.8rem; }
+.assigned-other { margin-top: 0.9rem; }
+.assigned-other summary { padding: 0.4rem 0; color: #334155; font-size: 0.9rem; font-weight: 600; cursor: pointer; }

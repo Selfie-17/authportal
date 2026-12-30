@@ -414,6 +414,47 @@ test('teacher dashboard: AI reports stand in the table, the filter starts with e
   assert.equal(await page.run(`${filter}.options[3].text`), 'Reviewed (2)');
 });
 
+test('profile: teachers see their classes and subjects, administrators their access, and only students a class of their own', { skip }, async () => {
+  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'numeric' }).format(Date.now()).split('-').map(Number);
+  const term = { sessionYear: month >= 6 ? year : year - 1, semester: month >= 6 && month <= 11 ? 1 : 2 };
+  const lab = (id, courseId, name, section, more) => ({ id, courseId, name, branch: 'CSE', year: 'E2', section, weekCount: 12, publishedCount: 4, ...term, ...more });
+  let labs = [lab(1, 1, 'DATA LAB', '3'), lab(2, 1, 'DATA LAB', '5', { weekCount: 0, publishedCount: 0 }), lab(3, 2, 'WEB LAB', '3'), lab(4, 3, 'OLD LAB', '1', { sessionYear: 2020 })];
+  const saved = [];
+  const answer = (role) => (url, method, body) => {
+    if (url.pathname.endsWith('/faculty/labs')) return labs;
+    if (!url.pathname.endsWith('/profile')) return {};
+    if (method === 'PATCH') saved.push(body);
+    return { id: 1, name: body?.name || 'Synthetic Person', email: 'person@example.test', role, authProvider: 'GOOGLE', branch: 'CSE', academicYear: 'E2', section: 'Section 3' };
+  };
+  await open('/profile', 'TEACHER', answer('TEACHER'));
+  await page.until("document.querySelectorAll('.assigned-subject').length >= 2");
+  assert.match(await page.text(), /2 subjects, 3 classes/);
+  assert.deepEqual(await page.run("[...document.querySelectorAll('.assigned-classes > .assigned-subjects .assigned-subject')].map((s) => [s.querySelector('h4').innerText, ...[...s.querySelectorAll('a')].map((a) => a.querySelector('strong').innerText + '|' + a.querySelector('span').innerText + '|' + a.getAttribute('href'))])"),
+    [['DATA LAB', 'CSE • E2 • CSE-03|4 of 12 weeks published|/teacher/labs/1', 'CSE • E2 • CSE-05|No weeks yet|/teacher/labs/2'], ['WEB LAB', 'CSE • E2 • CSE-03|4 of 12 weeks published|/teacher/labs/3']]);
+  assert.match(await page.run("document.querySelector('.assigned-other summary').innerText"), /2020–2021 · Semester \d \(1 class\)/);
+  assert.equal(await page.run("document.querySelectorAll('#profile-branch, #profile-year, #profile-section, .profile-badge-pill').length"), 0);
+  await page.set("document.getElementById('profile-name')", 'New Name');
+  await page.click('Save');
+  await page.until(shows('Profile updated successfully.'));
+  assert.deepEqual(saved, [{ name: 'New Name' }]);
+
+  labs = [];
+  await page.close();
+  await open('/profile', 'TEACHER', answer('TEACHER'));
+  await page.until(shows('no classes are assigned to you'));
+
+  await page.close();
+  await open('/profile', 'ADMIN', answer('ADMIN'));
+  await page.until(shows('Administrator Access'));
+  assert.equal(await page.run("document.querySelectorAll('#profile-branch, .profile-badge-pill, .assigned-subject').length"), 0);
+
+  await page.close();
+  await open('/profile', 'STUDENT', answer('STUDENT'));
+  await page.until("document.getElementById('profile-section')?.value === 'Section 3'");
+  assert.deepEqual(await page.run("['branch', 'year', 'section'].map((f) => [document.getElementById('profile-' + f).value, document.getElementById('profile-' + f).disabled])"), [['CSE', true], ['E2', true], ['Section 3', true]]);
+  assert.equal(await page.run("document.querySelectorAll('.assigned-classes').length"), 0);
+});
+
 test('issue 146: after saving feedback the table is loaded again instead of shown from memory', { skip }, async () => {
   await open('/teacher', 'TEACHER', teacher({ reviewed: false }));
   const semester = "[...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => /Sem/i.test(o.text)) && s.options.length === 2)";

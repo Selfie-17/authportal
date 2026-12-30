@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import ProfileAvatar from '../components/ProfileAvatar';
 import { profileService } from '../services/profileService';
 import { authService } from '../services/authService';
+import AssignedClasses from '../components/teacher/AssignedClasses';
 
 const BRANCH_OPTIONS = [
   { code: 'CSE', name: 'Computer Science & Engineering (CSE)', type: 'ENGG', url: 'https://rguktn.ac.in/departments/cse' },
@@ -60,9 +62,6 @@ export function normalizeSection(val, branch) {
 export default function ProfilePage() {
   const [user, setUser] = useState(authService.getUser() || {});
   const [name, setName] = useState(user.name || '');
-  const [branch, setBranch] = useState(user.branch || '');
-  const [academicYear, setAcademicYear] = useState(user.academicYear || '');
-  const [section, setSection] = useState(normalizeSection(user.section, user.branch));
   const [profileMsg, setProfileMsg] = useState(null);
   const [profileErr, setProfileErr] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -80,40 +79,18 @@ export default function ProfilePage() {
       .then((data) => {
         setUser(data);
         setName(data.name || '');
-        const currentBranch = data.branch || '';
-        setBranch(currentBranch);
-        setAcademicYear(data.academicYear || '');
-        setSection(normalizeSection(data.section, currentBranch));
       })
       .catch((err) => setProfileErr(err.message || 'Your profile could not be loaded.'));
   }, []);
 
-  const handleBranchChange = (newBranch) => {
-    setBranch(newBranch);
-    if (newBranch === 'PUC') {
-      if (!academicYear.startsWith('PUC')) {
-        setAcademicYear('PUC 1');
-      }
-      if (ENGG_SECTION_OPTIONS.includes(normalizeSection(section, 'ENGG'))) {
-        setSection('');
-      }
-    } else {
-      if (academicYear.startsWith('PUC')) {
-        setAcademicYear('E1');
-      }
-      if (!ENGG_SECTION_OPTIONS.includes(normalizeSection(section, newBranch))) {
-        setSection('Section 1');
-      }
-    }
-  };
-
   const isGoogleUser = user.authProvider === 'GOOGLE';
-  const isStudent = user.role === 'STUDENT';
-  const isFormDirty =
-    name.trim() !== (user.name || '').trim() ||
-    branch !== (user.branch || '') ||
-    academicYear !== (user.academicYear || '') ||
-    normalizeSection(section, branch) !== normalizeSection(user.section, user.branch);
+  // Only students belong to one class, and the college roster sets it. Teachers have the classes assigned to them.
+  const isStudent = (user.role || 'STUDENT') === 'STUDENT';
+  const isTeacher = user.role === 'TEACHER';
+  const branch = user.branch || '';
+  const academicYear = user.academicYear || '';
+  const section = normalizeSection(user.section, branch);
+  const isFormDirty = name.trim() !== (user.name || '').trim();
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
@@ -125,22 +102,11 @@ export default function ProfilePage() {
       return;
     }
 
-    const finalSection = branch === 'PUC'
-      ? (section ? section.trim().toUpperCase() : null)
-      : (section ? normalizeSection(section, branch) : null);
-
     setProfileLoading(true);
     try {
-      const updated = await profileService.updateProfile({
-        name: name.trim(),
-        ...(isStudent ? {} : { branch: branch || null, academicYear: academicYear || null, section: finalSection }),
-      });
+      const updated = await profileService.updateProfile({ name: name.trim() });
       setUser(updated);
       setName(updated.name || '');
-      const updatedBranch = updated.branch || '';
-      setBranch(updatedBranch);
-      setAcademicYear(updated.academicYear || '');
-      setSection(normalizeSection(updated.section, updatedBranch));
       setProfileMsg('Profile updated successfully.');
     } catch (err) {
       setProfileErr(err.message || 'Failed to update profile.');
@@ -238,7 +204,7 @@ export default function ProfilePage() {
               {user.email}
             </div>
 
-            <div className="profile-header-badges">
+            {isStudent && <div className="profile-header-badges">
               {[
                 ['Academic Branch', user.branch, 'Branch not set'],
                 ['Academic Year', user.academicYear, 'Year not set'],
@@ -248,16 +214,31 @@ export default function ProfilePage() {
                   {value || fallback}
                 </span>
               ))}
-            </div>
+            </div>}
           </div>
         </div>
+
+        {isTeacher && <AssignedClasses />}
+        {user.role === 'ADMIN' && (
+          <section className="profile-dash-card assigned-classes" aria-label="Administrator access">
+            <div className="profile-card-header">
+              <h3 className="profile-card-title">Administrator Access</h3>
+            </div>
+            <p className="assigned-summary">You can open every class and subject. Administrators have no classes of their own.</p>
+            <div className="assigned-links">
+              <Link className="btn-secondary" to="/admin/academics">Classes and subjects</Link>
+              <Link className="btn-secondary" to="/admin">Users</Link>
+              <Link className="btn-secondary" to="/submissions">Submissions</Link>
+            </div>
+          </section>
+        )}
 
         {/* Middle 2-Column Dashboard Grid */}
         <div className="profile-dashboard-grid">
           {/* Card 1: Personal & Academic Details */}
           <div className="profile-dash-card">
             <div className="profile-card-header">
-              <h3 className="profile-card-title">Personal & Academic Details</h3>
+              <h3 className="profile-card-title">{isStudent ? 'Personal & Academic Details' : 'Personal Details'}</h3>
             </div>
 
             {profileMsg && (
@@ -305,6 +286,7 @@ export default function ProfilePage() {
                 </div>
               </div>
 
+              {isStudent && <>
               <div className="profile-form-group">
                 <label className="profile-form-label" htmlFor="profile-branch">
                   Academic Branch
@@ -313,14 +295,13 @@ export default function ProfilePage() {
                   id="profile-branch"
                   className="profile-form-select"
                   value={branch}
-                  disabled={isStudent}
-                  title={isStudent ? 'Set from the college roster' : undefined}
-                  onChange={(e) => handleBranchChange(e.target.value)}
+                  disabled
+                  title="Set from the college roster"
                 >
                   <option value="">-- Select Branch --</option>
                   {BRANCH_OPTIONS.map((b) => (
                     <option key={b.code} value={b.code}>
-                      {isStudent ? `${b.code} — ${b.name.replace(/ \(\w+\)$/, '')}` : b.name}
+                      {`${b.code} — ${b.name.replace(/ \(\w+\)$/, '')}`}
                     </option>
                   ))}
                 </select>
@@ -336,8 +317,7 @@ export default function ProfilePage() {
                     id="profile-year"
                     className="profile-form-select"
                     value={academicYear}
-                    disabled={isStudent}
-                    onChange={(e) => setAcademicYear(e.target.value)}
+                    disabled
                   >
                     <option value="">-- Select Year --</option>
                     {branch === 'PUC'
@@ -364,8 +344,7 @@ export default function ProfilePage() {
                       type="text"
                       className="profile-form-input"
                       value={section}
-                      disabled={isStudent}
-                      onChange={(e) => setSection(e.target.value.toUpperCase())}
+                      disabled
                       placeholder="e.g. G 10, F 1, S 4, T 9"
                       maxLength={10}
                       style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}
@@ -375,8 +354,7 @@ export default function ProfilePage() {
                       id="profile-section"
                       className="profile-form-select"
                       value={section}
-                      disabled={isStudent}
-                      onChange={(e) => setSection(e.target.value)}
+                      disabled
                     >
                       <option value="">-- Select Section --</option>
                       {ENGG_SECTION_OPTIONS.map((sec) => (
@@ -388,6 +366,7 @@ export default function ProfilePage() {
                   )}
                 </div>
               </div>
+              </>}
 
               <div className="profile-actions-bottom-right">
                 {isFormDirty && (
