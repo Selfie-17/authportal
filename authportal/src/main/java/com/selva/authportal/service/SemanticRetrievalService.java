@@ -13,7 +13,7 @@ public class SemanticRetrievalService {
     static final String OK="OK",EMPTY="EMPTY",FAILED="FAILED",NOT_CONFIGURED="NOT_CONFIGURED",EMBEDDING_FAILED="EMBEDDING_FAILED";
     /** Teaching material only. Anything else, above all work of a student, is refused. */
     private static final Set<String> SOURCES=Set.of("LAB_MANUAL","INSTRUCTIONS","COURSE_MATERIAL","COURSE_PROFILE","RUBRIC");
-    private static final int MOST_CHUNKS=600,MOST_CHARS=4000;
+    private static final int MOST_CHUNKS=600,MOST_CHARS=4000,MOST_QUERIES=40,BEST=3;
 
     private final KnowledgeStore store;
     final String model;
@@ -93,6 +93,15 @@ public class SemanticRetrievalService {
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    /** The best parts of one kind of material for each of these questions, for the hints of v0 0.4. A kind that nobody attached gives empty lists. */
+    List<List<KnowledgeStore.Hit>> each(KnowledgeStore.Scope week,List<float[]> queries,String kind) {
+        if (unavailable()!=null) throw new IllegalArgumentException("Semantic search is not set up.");
+        if (!SOURCES.contains(kind) || queries==null || queries.isEmpty() || queries.size()>MOST_QUERIES || !queries.stream().allMatch(SemanticRetrievalService::usable))
+            throw new IllegalArgumentException("This cannot be searched.");
+        return queries.stream().map(query -> store.search(week,model,query,MOST_CHUNKS).stream().filter(hit -> hit.sourceType().equals(kind) && hit.similarity()>=least)
+                .limit(BEST).toList()).toList();
     }
 
     /** The best parts for these questions. A neighbour that is not similar enough is no result, and no result is said so. */

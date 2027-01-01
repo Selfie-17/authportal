@@ -229,7 +229,7 @@ class V0EvaluationTest {
     @Test
     void withoutAChoiceV0RunsAndEveryEvaluationKeepsItsVersion() throws Exception {
         String job = queue(null, week);
-        assertThat(jobs.detail(admin, job)).containsEntry("evaluator", "V0").containsEntry("evaluatorName", "v0.3").containsEntry("silent", true);
+        assertThat(jobs.detail(admin, job)).containsEntry("evaluator", "V0").containsEntry("evaluatorName", "v0.4").containsEntry("silent", true);
         assertThat(jobs.detail(admin, job).get("config").toString()).contains("PaddleOCR-VL", "test-embedding");
         var claim = jobs.claim();
         assertThat(claim.evaluator()).isEqualTo("V0");
@@ -265,10 +265,10 @@ class V0EvaluationTest {
     void thePageGetsTheDefaultFromTheServer() throws Exception {
         String url = "/api/academics/ai-evaluations/versions";
         mvc.perform(get(url).with(user(new CustomUserDetails(admin)))).andExpect(status().isOk()).andExpect(jsonPath("$.defaultVersion").value("V0"))
-                .andExpect(jsonPath("$.legacyVersion").value("V2")).andExpect(jsonPath("$.versions[0].label").value("v0.3 – Context-Aware Evaluation"))
+                .andExpect(jsonPath("$.legacyVersion").value("V2")).andExpect(jsonPath("$.versions[0].label").value("v0.4 – Context-Aware Evaluation"))
                 .andExpect(jsonPath("$.versions[1].label").value("Legacy – Existing Evaluation"));
         // The page names the version that the workstation runs.
-        assertThat(java.nio.file.Files.readString(java.nio.file.Path.of("../lab-evaluator/pipeline/ingest.py"))).contains("\"v0\": \"0.3\"");
+        assertThat(java.nio.file.Files.readString(java.nio.file.Path.of("../lab-evaluator/pipeline/ingest.py"))).contains("\"v0\": \"0.4\"");
         mvc.perform(get(url).with(user(new CustomUserDetails(students.getFirst())))).andExpect(status().isForbidden());
         assertThat(new EvaluationVersions("legacy").choose(null)).isEqualTo("V2");
         assertThat(new EvaluationVersions("v0").choose(" v1 ")).isEqualTo("V1");
@@ -279,7 +279,7 @@ class V0EvaluationTest {
     @Test
     void aSubjectWithoutAProfileIsRefusedAndNotGivenToAnotherEvaluator() {
         jdbc.update("UPDATE academic_lab_courses SET lab_name='Metallurgy',evaluator_profile=NULL WHERE session_year=2096 AND branch='CIVIL'");
-        assertThatThrownBy(() -> queue(null, week)).hasMessageContaining("Evaluator v0.3 has no profile for Metallurgy");
+        assertThatThrownBy(() -> queue(null, week)).hasMessageContaining("Evaluator v0.4 has no profile for Metallurgy");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM lab_evaluation_jobs j JOIN users u ON u.id=j.owner_id WHERE u.email LIKE 'zero.%'", Integer.class)).isZero();
     }
 
@@ -315,6 +315,24 @@ class V0EvaluationTest {
     }
 
     // ---- both searches ----
+
+    @Test
+    void theNotesOfTheTeacherAreSearchedForEachQuestionAndOnlyInTheWeeksOfTheJob() throws Exception {
+        var claim = prepared(week, "N360001");
+        ask(claim, "vectors", Map.of("workId", week, "chunks", List.of(chunk("COURSE_MATERIAL", "notes.md", "Course material: notes.md", "A getter reads a private field.", false, .9f, .4f, 0))), 200);
+        var answer = ask(claim, "search", Map.of("workId", week, "kind", "COURSE_MATERIAL", "vectors", new float[][]{{1, 0, 0}, {0, 0, 1}}), 200).path("results");
+        assertThat(answer.size()).isEqualTo(2);
+        // The manual fits the first question better, but only the notes were asked for.
+        assertThat(answer.get(0).size()).isEqualTo(1);
+        assertThat(answer.get(0).get(0).path("label").asText()).isEqualTo("Course material: notes.md");
+        assertThat(answer.get(0).get(0).path("source").asText()).isEqualTo("COURSE_MATERIAL/notes.md#0");
+        assertThat(answer.get(1).size()).isZero(); // not similar enough
+        for (var wrong : List.of(Map.of("workId", week, "kind", "STUDENT_WORK", "vectors", new float[][]{{1, 0, 0}}), Map.of("workId", week, "kind", "COURSE_MATERIAL", "vectors", new float[][]{}),
+                Map.of("workId", week, "kind", "COURSE_MATERIAL", "vectors", new float[][]{{0, 0, 0}}), Map.of("workId", week, "kind", "COURSE_MATERIAL", "vectors", new float[41][3]),
+                Map.of("workId", next, "kind", "COURSE_MATERIAL", "vectors", new float[][]{{1, 0, 0}}))) ask(claim, "search", wrong, 400);
+        store.off = "off";
+        ask(claim, "search", Map.of("workId", week, "kind", "COURSE_MATERIAL", "vectors", new float[][]{{1, 0, 0}}), 400);
+    }
 
     @Test
     void bothSearchesTogetherGiveOneContextWithSources() throws Exception {

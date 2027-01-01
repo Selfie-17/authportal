@@ -21,7 +21,7 @@ V21 = ("question_goal", "record_finder", "upload_finder", "program_test", "secon
 V22 = ("output_test", "output_choice", "line_repair", "manual_match")
 DEFAULTS = {"model": "qwen3.5:9b", "kit": "v2", "basic_python_profile": None,
             "basic_python_profile_is_temporary": False,
-            "v0": "0.3"}  # "0.1" brings the first v0 back: its program tests, repeats, page reading and context size
+            "v0": "0.4"}  # "0.1" brings the first v0 back: its program tests, repeats, page reading and context size
 
 
 def identifier(value):
@@ -82,7 +82,7 @@ def options(path=None):
     result = {**DEFAULTS, **found}
     if not isinstance(result["model"], str) or not result["model"]:
         raise ValueError("settings.json needs a model name")
-    if result["v0"] not in ("0.1", "0.2", "0.3"):
+    if result["v0"] not in ("0.1", "0.2", "0.3", "0.4"):
         raise ValueError("settings.json names an unknown version of v0")
     return result
 

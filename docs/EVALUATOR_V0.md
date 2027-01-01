@@ -20,7 +20,7 @@ Text + code + manual + rubric + context → Qwen → checks of every quoted plac
 | OCR, code, vectors, Qwen, checks, reports | Workstation (Python): `lab-evaluator/portal_run_v0.py` |
 | Questions from the workstation to the portal | `POST /api/analysis-worker/{job}/v0/...` with the worker token and the lease of the running job. `analyser/portal_agent.py` passes them on; the evaluator itself has no key and no address |
 
-The steps are plain functions in a fixed order. LangGraph is not used: the project does not have it, and a second way to order steps would add nothing here. Each step leaves an entry in the trace of the evaluation.
+Since 0.4 the steps are a LangGraph graph, and the progress of a student is saved after each step (see "Version 0.4"). Each step leaves an entry in the trace of the evaluation.
 
 ## What Qwen gets
 
@@ -33,6 +33,24 @@ The steps are plain functions in a fixed order. LangGraph is not used: the proje
 It never gets a PDF, a page picture, a file address or a student ID. `TextOnly` refuses every request with a picture. Student code is never executed. The work of the student stands in its own block and is treated as data, so instructions inside it have no effect on the rules.
 
 **One reading.** V2.2 shows the pages to Qwen a second and a third time to prove small signs. v0 must not do that. So a small sign that PaddleOCR misread can stay unnoticed by the program, and more doubtful places go to the teacher.
+
+## Version 0.4: the same marking as steps of LangGraph, with a second look and hints
+
+0.4 marks like 0.3. As long as no mark needs a second look, Qwen gets exactly the same requests, and a test compares them one by one. What is new:
+
+| Part | What it does | File |
+|---|---|---|
+| LangGraph | The steps of a job (store the course text, read the records, search the course text, evaluate the students) and of a student (read the files, check the programs, give the marks, add hints, build the pages) are two graphs. After each step of a student the progress is saved in a private file on the workstation. When a job stops in the middle, "Retry failed" continues at the open step. The file is deleted when the student is finished, and after one day in any case | `flow.py` |
+| Agentic calls | 0.3 asked for the whole answer about the marks again when a mark was lowered for something that is not the student's fault. Now a small agent looks at these marks only. Qwen chooses at most two tools: follow a program with other inputs (nothing is executed), or read the notes of the teacher. It sees only the work of this student. When its answer is not usable, the first marks stand and the teacher is told | `second_look.py` |
+| LangChain and RAG | A LangChain retriever asks pgvector, once for each week, which approved notes of the teacher fit each question. Without such notes there is no search | `course_notes.py`, action `search` of the portal |
+| Hints for the student | "Before the next lab", at most three lines: the topic of the proven mistakes in the programs, a question with the same topic that was right, the same advice of the teacher in an earlier week, and a fitting note of the teacher. Python writes them from the concept list of the subject. No request to the model, no effect on the marks. Without a proven mistake and without notes the page is the page of 0.3 | `hints.py` |
+| LangSmith | Only for an invented class. `python -m tests.compare_versions 0.3 0.4` evaluates three invented students with both versions and prints marks, found mistakes, requests and seconds. With `--langsmith` and a key it also shows these rows in LangSmith | `tests/compare_versions.py` |
+
+**LangSmith never gets the work of a student.** It is a service on the internet. In every evaluation its settings are removed and its recording is switched off before the packages are loaded, and a test checks that no connection is opened.
+
+**Packages.** They are in a folder of their own, `~/.local/share/rgukt-v04/site`, because PaddleOCR needs its own versions of some packages. `lab-evaluator/requirements-v04.txt` has the versions and the command. Without this folder every evaluation runs as 0.3, and the portal shows 0.3 for it.
+
+**Going back:** write `"v0": "0.3"` into `lab-evaluator/settings.json`. It counts from the next evaluation on, without a restart.
 
 ## Version 0.3: Python works out the results, the model writes only the marks
 
@@ -56,7 +74,7 @@ A Python week with 15 questions took 20 minutes for one student with 0.2, and on
 
 For other languages than Python the program test of 0.2 stays, with at most two rounds and without the last look with time to think.
 
-**Going back:** write `"v0": "0.2"` (or `"0.1"`) into `lab-evaluator/settings.json`. It counts from the next evaluation on, without a restart. The name "v0.3" in the selection of the portal stays then, but every finished evaluation shows the version that made it.
+**Going back:** write `"v0": "0.2"` (or `"0.1"`) into `lab-evaluator/settings.json`. It counts from the next evaluation on, without a restart. The name in the selection of the portal stays then, but every finished evaluation shows the version that made it.
 
 ## Version 0.2: the same evaluation with less waiting
 

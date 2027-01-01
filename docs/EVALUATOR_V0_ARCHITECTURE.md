@@ -15,7 +15,9 @@ This document explains how v0 is built, what happens in each phase of an evaluat
 | Checks of quoted places, faculty and student report, trace | Works |
 | v0 as default, V1, V2.2 and V3 as legacy | Works |
 | Semantic search with pgvector 0.8.7 and `qwen3-embedding:0.6b` | Works |
-| LangGraph | Not used. The project does not have it, and the steps have a fixed order |
+| LangGraph: the steps of a job and of a student, saved after each step | Works since 0.4 |
+| LangChain: search for notes of the teacher, tools of the second look at a mark | Works since 0.4. The search finds something only when a teacher has added approved notes |
+| LangSmith | Only for an invented class, never for the work of students |
 
 ## 2. The parts
 
@@ -43,7 +45,7 @@ flowchart LR
 
 - **The portal** keeps all data and makes all decisions about access. It never uses the graphics card.
 - **The worker** asks the portal for work. The portal cannot reach the workstation, so no port is open there.
-- **The evaluator** is a separate program for one job. It has no key and no address of the portal. When it needs something, it writes a question into its own folder, and the worker passes it on. Only five questions are allowed.
+- **The evaluator** is a separate program for one job. It has no key and no address of the portal. When it needs something, it writes a question into its own folder, and the worker passes it on. Only six questions are allowed.
 - **PaddleOCR and Qwen** share one graphics card (NVIDIA RTX A4000, 16 GB). They never run at the same time: first all records are read, then all are evaluated. The embedding model runs on the processor.
 
 | Part | Files |
@@ -59,6 +61,7 @@ flowchart LR
 | Evaluator | `lab-evaluator/portal_run_v0.py` |
 | Concepts, parts of the material, vectors | `lab-evaluator/pipeline/knowledge.py`, `lab-evaluator/knowledge/concepts.json` |
 | Context for Qwen, evidence | `lab-evaluator/pipeline/context.py` |
+| Steps as graphs, second look, notes of the teacher, hints (0.4) | `lab-evaluator/pipeline/flow.py`, `second_look.py`, `course_notes.py`, `hints.py` |
 | Prompts, rubric, schemas | `lab-evaluator/reference/v2.2` (unchanged) |
 
 ## 3. One evaluation from start to end

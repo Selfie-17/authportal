@@ -155,6 +155,8 @@ def small_answer(stage, user):
         return dict(misspelt=[])
     if stage == "manual_match":
         return dict(manual_task="a small program", work_task="a small program", match="same")
+    if stage == "mark_look":  # a test gives its own answer
+        return None
     one = dict(input="1", steps="x = 1", student="1", wanted="1")
     return dict(question_goal=dict(goal=("Display the right value: area = a * b. " + user.partition("<question>\n")[2].partition("\n</question>")[0])[:400], hard_cases=[]),
                 program_test=dict(goal="Display it.", lines=[], tries=[one], mistakes=[]),
@@ -166,7 +168,9 @@ def stage_of(body, user):
     """V2.1 and V2.2 have a schema of their own for each kind of request. A page is read without one."""
     if "format" not in body:
         return "reading"
-    keys = set(body["format"]["properties"])
+    keys = set(body["format"].get("properties", ()))
+    if not keys or keys == {"marks"}:  # v0 0.4: the second look at single marks, with or without tools
+        return "mark_look"
     if "viva" in keys:  # v0 0.3: the short form of the marks
         return "evaluator"
     for stage, key in (("titles", "titles"), ("record_places", "found"), ("words", "misspelt")):

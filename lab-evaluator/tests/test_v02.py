@@ -939,8 +939,8 @@ class Window(unittest.TestCase):
             self.assertEqual(options(path)["v0"], "0.1")
             path.write_text('{"v0": "0.9"}')
             self.assertRaises(ValueError, options, path)
-        self.assertEqual((options()["v0"], V.VERSION), ("0.3", "0.3"))
-        self.assertEqual(V.READINGS, {"0.1": V.OnePaddleReading, "0.2": V.QuickReading, "0.3": V.ShortReading})
+        self.assertEqual((options()["v0"], V.VERSION), ("0.4", "0.4"))
+        self.assertEqual(V.READINGS, {"0.1": V.OnePaddleReading, "0.2": V.QuickReading, "0.3": V.ShortReading, "0.4": V.StepReading})
         self.assertEqual((V.OnePaddleReading.__mro__[1], V.QuickReading.__mro__[1]), (V.ReadOnce, V.OnePaddleReading))
 
 

@@ -12,7 +12,7 @@ const STEPS = {
 };
 const STAGES = {
   code_reader: 'Reading the code', manual_match: 'Matching the manual', question_goal: 'Goal of a question', upload_finder: 'Checking the code', record_finder: 'Checking the record',
-  second_look: 'Second look at a mistake', program_test: 'Working out the output', output_test: 'Checking the output',
+  second_look: 'Second look at a mistake', mark_look: 'Second look at a mark', program_test: 'Working out the output', output_test: 'Checking the output',
   output_choice: 'Choosing the right output', line_repair: 'Correcting a line', viva_task: 'Viva task', evaluator: 'Marks and report',
   question: 'Reviewing a question', verification: 'Verifying a question',
 };

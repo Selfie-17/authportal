@@ -26,7 +26,7 @@ WORKER = Path(__file__).resolve().with_name("portal_worker.py")
 WORKER_V2 = Path(__file__).resolve().parents[1] / "lab-evaluator/portal_run.py"
 WORKER_V0 = WORKER_V2.with_name("portal_run_v0.py")  # PaddleOCR reads, Qwen evaluates with course knowledge. The same Python.
 # What the evaluator of v0 may ask the portal. It has no key and no address: it writes a file, and this program asks for it.
-QUESTIONS = {"find-record", "save-record", "prepare", "vectors", "context"}
+QUESTIONS = {"find-record", "save-record", "prepare", "vectors", "search", "context"}
 WORKER_V3 = WORKER_V2.with_name("portal_run_v3.py")  # Gemini has read the record already. The same Python, without OCR.
 PYTHON_V2 = Path(os.getenv("RGUKT_V2_PYTHON") or Path.home() / "Report-Analyser/.venv-paddle18/bin/python")
 MAX_BYTES = 2 * 1024**3

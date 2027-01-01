@@ -36,6 +36,7 @@
     <p class="soft">Each part is out of 20. Your faculty will confirm the final marks.</p>
   </div>
   <p class="box viva"><strong>Try this before your viva.</strong> {{ coded(view.viva_task) }}</p>
+  {% if hints %}<div class="box done"><strong>Before the next lab</strong>{% for h in hints %}<br>{{ h }}{% endfor %}</div>{% endif %}
   {% endif %}
   {% else %}
   {% for c in page["items"] %}

@@ -34,6 +34,45 @@ def optional(path):
     return load_json(read(path)) if os.path.lexists(path) else None
 
 
+class Run:
+    """One student on the way through the steps: the files of the result, and what the steps before have found."""
+
+    def __init__(self, batch, sid):
+        self.batch, self.sid = batch, sid
+        self.out = directory(batch.out / identifier(sid))
+        self.record = load_json(read(self.out / "ingest.json"))
+        self.state = {} if batch.force else optional(self.out / "state.json") or {}
+        self.evidence, self.apart, self.found, self.evaluation = None, [], None, None
+
+    def save(self):
+        replace(self.out / "state.json", dump(self.state))
+
+    def store(self, name, value, key, **extra):
+        data = value if isinstance(value, bytes) else dump(value)
+        replace(self.out / name, data)
+        self.state[name] = dict(key=key, sha256=digest(data), **extra)
+        self.save()
+
+    def reuse(self, name, key):
+        saved = self.state.get(name)
+        if saved and saved["key"] == key and os.path.lexists(self.out / name):
+            data = read(self.out / name)
+            if digest(data) == saved["sha256"]:
+                return load_json(data)
+        # A stale result must not be approved or read by mistake.
+        for later in OUTPUTS[OUTPUTS.index(name):]:
+            (self.out / later).unlink(missing_ok=True)
+            self.state.pop(later, None)
+        return None
+
+    def log(self, stage):
+        def add(entry):
+            with os.fdopen(os.open(self.out / "llm_log.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as f:
+                f.write(json.dumps(dict(stage=stage, model=self.batch.client.model, **entry)) + "\n")
+            self.batch.on_call(stage, entry)
+        return add
+
+
 class Batch:
     def __init__(self, week, prompts, base=BASE, client=None, guard=gpu_guard, force=False, today=None, settings=None):
         self.week, self.base, self.force = identifier(week), base, force
@@ -80,119 +119,114 @@ class Batch:
 
     def one(self, sid):
         """Evaluate one student. Return the state that describes the result."""
-        out = directory(self.out / identifier(sid))
-        record = load_json(read(out / "ingest.json"))
-        state_path = out / "state.json"
-        state = optional(state_path) or {}
-        if self.force:
-            state = {}
-
-        def store(name, value, key, **extra):
-            data = value if isinstance(value, bytes) else dump(value)
-            replace(out / name, data)
-            state[name] = dict(key=key, sha256=digest(data), **extra)
-            replace(state_path, dump(state))
-
-        def reuse(name, key):
-            saved = state.get(name)
-            if saved and saved["key"] == key and os.path.lexists(out / name):
-                data = read(out / name)
-                if digest(data) == saved["sha256"]:
-                    return load_json(data)
-            # A stale result must not be approved or read by mistake.
-            for later in OUTPUTS[OUTPUTS.index(name):]:
-                (out / later).unlink(missing_ok=True)
-                state.pop(later, None)
-            return None
-
-        def log(stage):
-            def add(entry):
-                with os.fdopen(os.open(out / "llm_log.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as f:
-                    f.write(json.dumps(dict(stage=stage, model=self.client.model, **entry)) + "\n")
-                self.on_call(stage, entry)
-            return add
+        run = Run(self, sid)
+        state = run.state
         try:
             state.pop("reason", None)
-            if (record["status"], record["week"], record["student_id"]) != ("ingested", self.week, sid):
-                raise Review(record.get("reason", "The submission was not accepted."))
-            if record["manual"]["sha256"] != digest(self.manual):
-                raise Review("The manual changed during this run. Run it again.")
-            code_files = [f for f in record["files"] if not f["path"].lower().endswith(".pdf")]
-            common = [VERSION, self.client.model, OPTIONS, CONTEXTS, record["kit_hashes"], record["manual"]["sha256"],
-                      record["lab_profile"], record["experiment_ids"]]
-            submission = self.load(sid, record)
-            key = fingerprint(["code", common, code_files])
-            analysis = reuse("code_analysis.json", key)
-            if analysis is None:
-                prompt = read(self.prompts / record["lab_profile"] / "code_reader.md").decode()
-                analysis = self.reader(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
-                                     submission, log("code_reader"), self.guard, self.detailed, self.fix)
-                store("code_analysis.json", analysis, key)
-            ocr, transcription = optional(out / "ocr.json"), optional(out / "transcription.json")
-            if ocr is None or transcription is None:
-                reuse("evaluation.json", None)
-                raise Review("The record has no finished OCR result. Run OCR first.")
-            evidence, apart = None, []
-            if self.proving:
-                ocr, transcription, evidence, apart = self.read_again(sid, record, out, ocr)
-            blank = checked_transcription(ocr, transcription, record, self.schemas["report_transcription_schema"])
-            reading_sha = digest(dump(transcription)) if self.proving else digest(read(out / "transcription.json"))
-            checked, checked_sha = None, None
-            if self.detailed:
-                asked = questions(self.pages, record["experiment_ids"])
-                key = fingerprint(["questions", CHECKS, common, code_files, reading_sha])
-                found = reuse("question_checks.json", key)
-                if found is None:
-                    folder = self.prompts / record["lab_profile"]
-                    prompts = {n: read(folder / f"{n}.md").decode() for n in self.stages}
-                    match = manual_match(self.client, prompts["manual_match"], self.schemas["manual_match_schema"], self.pages, submission,
-                                         transcription, log("manual_match"), self.guard) if self.proving else None
-                    found = check_questions(self.client, prompts, self.schemas, self.pages, asked, record, submission, transcription,
-                                            log, self.guard, self.goals.setdefault((record["lab_profile"], *record["experiment_ids"]), {}),
-                                            **(dict(evidence=evidence, match=match) if self.proving else {}), tester=self.tester, sure=self.sure, placing=self.placing)
-                    rows, mistakes = split(found, asked, submission, transcription)
-                    found["viva_task"] = self.viva and self.viva(rows, mistakes, submission, found) or viva_task(self.client, prompts["viva_task"], self.schemas["viva_task_schema"],
-                                                   rows, mistakes, log("viva_task"), self.guard)
-                    if self.viva and not fits(found["viva_task"], submission, mistakes):
-                        found["viva_task"] = "Run one of your programs with a value that you did not test. Is the result what you expected?"
-                    store("question_checks.json", found, key)
-                checked = (*split(found, asked, submission, transcription), found["viva_task"], bool(asked[0]["text"]), found["unclear"])
-                if self.proving:
-                    notes = [f"The two readings of page(s) {', '.join(map(str, apart))} differ a lot. Compare these pages with the text."] if apart else []
-                    checked += (notes + found.get("notes", []), found["match"])
-                checked_sha = state["question_checks.json"]["sha256"]
-            key = fingerprint(["evaluation", common, *([checked_sha] if self.detailed else []), state["code_analysis.json"]["sha256"], reading_sha,
-                               blank, unread_reason(ocr), self.known.get(sid, []), record["code_uploaded"], record["requested_profile"],
-                               *([self.contexts[sid].key] if sid in self.contexts else [])])
-            profile_text = read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode()
-            # A substitute profile's course name and code would be wrong on the report.
-            lab = "Basic Python Lab" if record["requested_profile"] == "basic_python" else lab_name(profile_text)
-            evaluation = reuse("evaluation.json", key)
-            if evaluation is None:
-                prompt = read(self.prompts / record["lab_profile"] / "evaluator.md").decode()
-                evaluation, reasons, notes = evaluate(
-                    self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
-                    analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text, checked,
-                    self.contexts.get(sid), self.mend, self.short)
-                reasons = self.known.get(sid, []) + unread_reason(ocr) + reasons
-                store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
-            saved = state["evaluation.json"]
-            meta = dict(student_id=sid, lab=lab, week=self.week, date=saved["date"], version=self.kit.name.replace("v", "V", 1))
-            store("faculty.html", faculty_report(evaluation, meta, saved["reasons"], saved["notes"], self.env,
-                                                 compare(submission, transcription, same_values=not self.detailed)).encode(), key)
-            write = paged_student_report if self.detailed else student_report
-            store("student.html", write(evaluation["student_view"], meta, self.env).encode(), key)
-            state["status"] = "needs_review" if saved["reasons"] else "evaluated"
+            self.go(run)
+            state["status"] = "needs_review" if state["evaluation.json"]["reasons"] else "evaluated"
         except Halt:
             state["status"], state["reason"] = "pending", "The run stopped before this student finished."
-            replace(state_path, dump(state))
+            run.save()
             raise
         except Review as exc:
             state["status"], state["reason"] = "needs_review", str(exc)
         except Exception as exc:  # whatever is wrong with one student must not stop the others
             state["status"], state["reason"] = "needs_review", f"This submission could not be processed ({type(exc).__name__})."
-        replace(state_path, dump(state))
+        run.save()
         return state
+
+    def go(self, run):
+        """The steps of one student in their order. v0 0.4 goes through the same steps with LangGraph (flow.py)."""
+        for step in (self.open, self.check, self.mark, self.write):
+            step(run)
+
+    def open(self, run):
+        """Read the files and the text of the record. Nothing is asked here when code reads the files (v0 0.3)."""
+        sid, out, record = run.sid, run.out, run.record
+        if (record["status"], record["week"], record["student_id"]) != ("ingested", self.week, sid):
+            raise Review(record.get("reason", "The submission was not accepted."))
+        if record["manual"]["sha256"] != digest(self.manual):
+            raise Review("The manual changed during this run. Run it again.")
+        run.code_files = [f for f in record["files"] if not f["path"].lower().endswith(".pdf")]
+        run.common = [VERSION, self.client.model, OPTIONS, CONTEXTS, record["kit_hashes"], record["manual"]["sha256"],
+                      record["lab_profile"], record["experiment_ids"]]
+        run.submission = self.load(sid, record)
+        key = fingerprint(["code", run.common, run.code_files])
+        run.analysis = run.reuse("code_analysis.json", key)
+        if run.analysis is None:
+            prompt = read(self.prompts / record["lab_profile"] / "code_reader.md").decode()
+            run.analysis = self.reader(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
+                                       run.submission, run.log("code_reader"), self.guard, self.detailed, self.fix)
+            run.store("code_analysis.json", run.analysis, key)
+        ocr, transcription = optional(out / "ocr.json"), optional(out / "transcription.json")
+        if ocr is None or transcription is None:
+            run.reuse("evaluation.json", None)
+            raise Review("The record has no finished OCR result. Run OCR first.")
+        if self.proving:
+            ocr, transcription, run.evidence, run.apart = self.read_again(sid, record, out, ocr)
+        run.ocr, run.transcription = ocr, transcription
+        run.blank = checked_transcription(ocr, transcription, record, self.schemas["report_transcription_schema"])
+        run.reading_sha = digest(dump(transcription)) if self.proving else digest(read(out / "transcription.json"))
+        run.asked = questions(self.pages, record["experiment_ids"]) if self.detailed else None
+
+    def check(self, run):
+        """V2.1 and later: every question of the manual is looked for and tested."""
+        if not self.detailed:
+            return
+        record, submission, transcription, log = run.record, run.submission, run.transcription, run.log
+        key = fingerprint(["questions", CHECKS, run.common, run.code_files, run.reading_sha])
+        run.found = run.reuse("question_checks.json", key)
+        if run.found is None:
+            folder = self.prompts / record["lab_profile"]
+            prompts = {n: read(folder / f"{n}.md").decode() for n in self.stages}
+            match = manual_match(self.client, prompts["manual_match"], self.schemas["manual_match_schema"], self.pages, submission,
+                                 transcription, log("manual_match"), self.guard) if self.proving else None
+            found = check_questions(self.client, prompts, self.schemas, self.pages, run.asked, record, submission, transcription,
+                                    log, self.guard, self.goals.setdefault((record["lab_profile"], *record["experiment_ids"]), {}),
+                                    **(dict(evidence=run.evidence, match=match) if self.proving else {}), tester=self.tester, sure=self.sure, placing=self.placing)
+            rows, mistakes = split(found, run.asked, submission, transcription)
+            found["viva_task"] = self.viva and self.viva(rows, mistakes, submission, found) or viva_task(self.client, prompts["viva_task"], self.schemas["viva_task_schema"],
+                                           rows, mistakes, log("viva_task"), self.guard)
+            if self.viva and not fits(found["viva_task"], submission, mistakes):
+                found["viva_task"] = "Run one of your programs with a value that you did not test. Is the result what you expected?"
+            run.found = found
+            run.store("question_checks.json", found, key)
+
+    def mark(self, run):
+        """The marks with their reasons, and the complete evaluation around them."""
+        sid, record, submission, transcription = run.sid, run.record, run.submission, run.transcription
+        checked, checked_sha, found = None, None, run.found
+        if self.detailed:
+            checked = (*split(found, run.asked, submission, transcription), found["viva_task"], bool(run.asked[0]["text"]), found["unclear"])
+            if self.proving:
+                notes = [f"The two readings of page(s) {', '.join(map(str, run.apart))} differ a lot. Compare these pages with the text."] if run.apart else []
+                checked += (notes + found.get("notes", []), found["match"])
+            checked_sha = run.state["question_checks.json"]["sha256"]
+        key = fingerprint(["evaluation", run.common, *([checked_sha] if self.detailed else []), run.state["code_analysis.json"]["sha256"], run.reading_sha,
+                           run.blank, unread_reason(run.ocr), self.known.get(sid, []), record["code_uploaded"], record["requested_profile"],
+                           *([self.contexts[sid].key] if sid in self.contexts else [])])
+        profile_text = read(self.kit / "lab_profiles" / f"{record['lab_profile']}.md").decode()
+        # A substitute profile's course name and code would be wrong on the report.
+        run.lab = "Basic Python Lab" if record["requested_profile"] == "basic_python" else lab_name(profile_text)
+        run.evaluation = run.reuse("evaluation.json", key)
+        if run.evaluation is None:
+            prompt = read(self.prompts / record["lab_profile"] / "evaluator.md").decode()
+            run.evaluation, reasons, notes = evaluate(
+                self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
+                run.analysis, transcription, run.blank, run.lab, self.others(sid), run.log("evaluator"), self.guard, profile_text, checked,
+                self.contexts.get(sid), self.mend, self.short)
+            reasons = self.known.get(sid, []) + unread_reason(run.ocr) + reasons
+            run.store("evaluation.json", run.evaluation, key, reasons=reasons, notes=notes, date=self.today)
+
+    def write(self, run, **more):
+        """Both pages. more: what only v0 0.4 shows on the student's page."""
+        saved = run.state["evaluation.json"]
+        meta = dict(student_id=run.sid, lab=run.lab, week=self.week, date=saved["date"], version=self.kit.name.replace("v", "V", 1))
+        run.store("faculty.html", faculty_report(run.evaluation, meta, saved["reasons"], saved["notes"], self.env,
+                                                 compare(run.submission, run.transcription, same_values=not self.detailed)).encode(), saved["key"])
+        write = paged_student_report if self.detailed else student_report
+        run.store("student.html", write(run.evaluation["student_view"], meta, self.env, **more).encode(), saved["key"])
 
     def read_again(self, sid, record, out, ocr):
         """(OCR result and transcription with the second reading, evidence, pages where the readings differ a lot). reading.json is what the portal gets."""

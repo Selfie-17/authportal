@@ -335,8 +335,14 @@ class PortalJobV0(unittest.TestCase):
                 patch.object(portal_run_v0.Finished, "clear", lambda self: None):  # as if the computer stopped before the results were written
             rows_ = self.run_job(guard=guard, **more)
         self.assertEqual({s: r["status"] for s, r in rows_.items()}, dict(DEMO001="DRAFT", DEMO002="FAILED", DEMO003="SKIPPED"))
-        self.assertEqual([oct(p.stat().st_mode & 0o77) for p in folder.iterdir()], ["0o0"])
+        self.assertEqual({oct(p.stat().st_mode & 0o77) for p in folder.iterdir()}, {"0o0"})
+        self.assertEqual(len(self.finished(folder)), 1)
         return rows_
+
+    @staticmethod
+    def finished(folder):
+        """Without the steps of a submission that is not finished (0.4)."""
+        return [p for p in folder.iterdir() if p.suffix != ".steps"]
 
     def test_an_interrupted_job_continues_with_the_next_submission(self):
         os.umask(0o077)
@@ -356,7 +362,7 @@ class PortalJobV0(unittest.TestCase):
         self.private("answers of a forced run")
         self.run_job()
         self.assertEqual(self.marked(), 2)
-        self.assertEqual(len(list(folder.iterdir())), 1)  # analyser/portal_agent.py removes it after a day
+        self.assertEqual(len(self.finished(folder)), 1)  # analyser/portal_agent.py removes it after a day
 
 
 class PortalJobV01(PortalJobV0):

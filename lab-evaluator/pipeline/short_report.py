@@ -9,6 +9,7 @@ After the answer Python removes claims that nothing in the input can support: a 
 "runs too early" although it stands at the end of the page, a wrong letter that only the reading of the handwriting made.
 """
 import collections
+import copy
 import html
 from pathlib import Path
 import re
@@ -80,9 +81,13 @@ def places(submission, transcription):
     return kinds[0] if len(kinds) == 1 else dict(anyOf=kinds)
 
 
+def mark_form(submission, transcription):
+    return group(gap=text(GAP, 0), reason=text(REASON), places=listed(places(submission, transcription), 3, 1), score=dict(type="number", minimum=0, maximum=20),
+                 confidence=dict(enum=["high", "medium", "low"]))
+
+
 def form(experiments, submission, transcription, with_requirements):
-    place = places(submission, transcription)
-    mark = group(gap=text(GAP, 0), reason=text(REASON), places=listed(place, 3, 1), score=dict(type="number", minimum=0, maximum=20), confidence=dict(enum=["high", "medium", "low"]))
+    mark = mark_form(submission, transcription)
     one = dict(experiment_id=dict(enum=list(experiments)), title=text(80), completion=dict(enum=["complete", "partial", "not_found", "cannot_determine"]))
     if with_requirements:  # the manual has no numbered questions, so only the model can list what it asks for
         one["requirements"] = listed(group(requirement=text(140), status=dict(enum=["met", "partly_met", "not_met", "cannot_determine"])), 8, 1)
@@ -306,45 +311,71 @@ def full(short, submission, transcription, rows, with_requirements, manual, clai
 FULL = 17  # from here on a mark says "at most minor gaps"
 
 
+def mark_of(short, label):
+    """The mark with the name that Claims uses: "D3", or "Exp 1 D3" when there are more experiments."""
+    name, _, dimension = label.rpartition(" ")
+    return next(x for x in short["experiments"] if not name or x["experiment_id"] == name)["marks"][dimension]
+
+
 def scores(answer):
     """{"D1": score}, or {"Exp 1 D1": score} when there are more experiments: the names that Claims uses."""
     rows = answer["faculty_view"]["experiments"]
     return {d["id"] if len(rows) == 1 else f"{x['experiment_id']} {d['id']}": d["score"] for x in rows for d in x["marks"]["dimensions"]}
 
 
-def write(client, prompt, pages, record, submission, transcription, lab, checked, context, check, log, guard, other_task, substitute):
-    """(the complete answer, notes for faculty about removed claims)"""
+def write(client, prompt, pages, record, submission, transcription, lab, checked, context, check, log, guard, other_task, substitute, second=None):
+    """(the complete answer, notes for faculty about removed claims)
+
+    second (v0 0.4, second_look.py): judges single marks again. Without it the whole answer is written again."""
     with_requirements = not checked[3]
     schema = form(record["experiment_ids"], submission, transcription, with_requirements)
     known, late = facts(submission, checked)
     spelling = {w for m in checked[1] if m["kind"] == "spelling" and m["shown_to_student"] for old, new in changed_words(m["wrote"], m["correct"]) for w in (old + " " + new).lower().split()}
-    rows, made = [dict(r) for r in checked[0]], {}
+    rows, made, told = [dict(r) for r in checked[0]], {}, []
     if len(record["experiment_ids"]) > 1:
         for r in rows:
             r["experiment_id"] = next((e for e in record["experiment_ids"] if r["question"] == e or r["question"].startswith(e + " ")), None)
+
+    def complete(short):
+        claims = Claims(late, spelling)
+        answer = full(short, submission, transcription, rows, with_requirements, "\n".join(pages), claims)
+        found = check(answer)
+        if not found:
+            made.update(short=short, answer=answer, claims=claims)
+        return found
+
+    def doubts():
+        """[(what the reason of a mark named, marks)] for marks that were lowered for it."""
+        low = [(reason, [d for d in dict.fromkeys(marks) if scores(made["answer"]).get(d, 20) < FULL]) for reason, marks in made["claims"].removed.items()]
+        return [(reason, marks) for reason, marks in low if marks]
 
     def check_short(answer):
         found = [f"schema: {e.json_path}: {e.message[:200]}" for e in jsonschema.Draft202012Validator(schema).iter_errors(answer)]
         names = [] if found else [x["experiment_id"] for x in answer["experiments"]]
         if found or len(set(names)) != len(names):
             return found or ["every experiment must appear exactly once."]
-        claims = Claims(late, spelling)
-        answer = full(answer, submission, transcription, rows, with_requirements, "\n".join(pages), claims)
-        found = check(answer)
-        if found:
+        found = complete(answer)
+        if found or second:
             return found
-        again = not made and [(reason, [d for d in marks if scores(answer).get(d, 20) < FULL]) for reason, marks in claims.removed.items()]
-        made.update(answer=answer, claims=claims)
+        again = not told and doubts()
+        told.append(True)
         # A mark was lowered for something that is not the student's fault. Python never changes a score, so the model judges this mark once more.
-        return [f"{', '.join(dict.fromkeys(marks))}: the reason names {reason}. That is not the student's fault. Read every strange word of the record as the right word, as if "
+        return [f"{', '.join(marks)}: the reason names {reason}. That is not the student's fault. Read every strange word of the record as the right word, as if "
                 f"the page were clean, and give this mark the score that the work then deserves. Write another gap and reason. Keep the other marks."
-                for reason, marks in again or () if marks]
+                for reason, marks in again or ()]
     request = message(pages, record, submission, transcription, schema, lab, checked, context, known, other_task, substitute)
     try:
         ask(client, prompt, request, schema, check_short, log, guard, None, min(NUM_PREDICT, 2560 + 1536 * len(record["experiment_ids"])), retries=1)
     except Review:
         if not made:  # otherwise only the second judging failed, and the first answer stands
             raise
+    if second and doubts():
+        new = second(request, made["short"], doubts(), mark_form(submission, transcription), submission)
+        if new:
+            short = copy.deepcopy(made["short"])
+            for label, mark in new.items():
+                mark_of(short, label).update(mark)
+            complete(short)  # when the checks refuse it, the first answer stands
     return made["answer"], made["claims"].notes()
 
 

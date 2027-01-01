@@ -13,8 +13,8 @@ const profiles = [
   ['26DA1181', 'ads_python_lab', 'Advanced Data Structures (Python)'],
 ];
 
-/** What people read. v0.3 and V2.2 are the present versions behind the choices V0 and V2 ("v0" and "kit" in lab-evaluator/settings.json). */
-export const EVALUATORS = { V0: 'v0.3', V1: 'V1', V2: 'V2.2', V3: 'V3' };
+/** What people read. v0.4 and V2.2 are the present versions behind the choices V0 and V2 ("v0" and "kit" in lab-evaluator/settings.json). */
+export const EVALUATORS = { V0: 'v0.4', V1: 'V1', V2: 'V2.2', V3: 'V3' };
 
 export const V3_NOTICE = 'V3 sends the pages of each record to Google (Gemini API) to read them. Qwen on the college computer evaluates. No email is sent.';
 

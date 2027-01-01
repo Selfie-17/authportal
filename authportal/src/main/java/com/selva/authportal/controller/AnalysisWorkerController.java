@@ -75,6 +75,11 @@ public class AnalysisWorkerController {
         return v0.saveVectors(id,lease,week);
     }
 
+    @PostMapping("/{id}/v0/search")
+    public Map<String,Object> search(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease,@RequestBody ContextEvaluations.Search asked) {
+        return v0.search(id,lease,asked);
+    }
+
     @PostMapping("/{id}/v0/context")
     public Map<String,Object> context(@PathVariable String id,@RequestHeader("X-Job-Lease") String lease,@RequestBody ContextEvaluations.Question asked) {
         return v0.context(id,lease,asked);

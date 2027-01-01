@@ -25,12 +25,14 @@ import portal_run  # it also makes the modules of analyser importable
 from portal_run import BUSY, PAGE_TIMEOUT, Pages, Week, log, timeline
 import review_cache
 from portal_run_v3 import OneReading, ReadOnce, TextOnly
-from pipeline import follow, marks_repair, one_look, short_report
+from pipeline import course_notes, flow, follow, marks_repair, one_look, second_look, short_report
 from pipeline.ahead import Ahead, with_halves
+from pipeline.batch_eval import OUTPUTS
 from pipeline.code_reader import known_code, manual_pages
 from pipeline.context import RULES, Context, evidence
 from pipeline.crop_render import SOURCE
-from pipeline.feedback import changed_words, table_lines
+from pipeline.feedback import changed_words, split, table_lines
+from pipeline.hints import hints
 from pipeline.ingest import BASE, digest, kit_folder, load_json, options, read, save
 from pipeline.knowledge import chunks, embed, facts, find, vocabulary
 from pipeline.llm import ALL_ON_GPU, Review, gpu_guard
@@ -39,10 +41,13 @@ from pipeline.paddle_engine import PaddleEngine
 from pipeline.placing import Placing, own_task
 from pipeline.page_tables import as_text
 from pipeline.portal_link import Link, NoAnswer
+from pipeline.questions import questions
 from pipeline.submission import load
 from pipeline.web_facts import leave_out_what_nobody_typed
 
-VERSION = options()["v0"]  # 0.3, or 0.2 or 0.1 to go back: one line in settings.json, for the next evaluation
+VERSION = options()["v0"]  # 0.4, or 0.3, 0.2 or 0.1 to go back: one line in settings.json, for the next evaluation
+if VERSION == "0.4" and not flow.ready():
+    VERSION = "0.3"  # the packages of 0.4 are not installed here. The evaluation works without them, and the portal shows the version that was used
 KIT = "v2.2"  # v0 marks with the prompts of V2.2, unchanged
 SUBSTITUTE = "basic_python"  # its profile stands in for another subject, so its outcomes and texts are not used
 QUERY = 1500  # characters of the record that are used as a question to the search
@@ -123,7 +128,50 @@ class ShortReading(QuickReading):
         return mistakes, held, False
 
 
-READINGS = {"0.1": OnePaddleReading, "0.2": QuickReading, "0.3": ShortReading}
+class Marks:
+    """The marks of 0.3 (short_report.py), and a small agent for a mark that was lowered for something that is not the student's fault."""
+
+    def __init__(self, batch):
+        self.batch = batch
+
+    def write(self, client, prompt, *args):
+        def second(request, short, doubts, mark, submission):
+            return second_look.judge(client, prompt, request, short, doubts, mark, second_look.tools_for(submission, self.batch.notes),
+                                     self.batch.now.log("mark_look"), self.batch.guard)
+        return short_report.write(client, prompt, *args, second=second)
+
+
+class StepReading(ShortReading):
+    """v0 0.4: the steps of 0.3 in a LangGraph that can continue after a stop, a second look at single marks, and hints on the student's page."""
+    results = OUTPUTS
+
+    def __init__(self, *args, **more):
+        super().__init__(*args, **more)
+        self.short, self.notes, self.concepts, self.keep, self.now = Marks(self), {}, [], None, None
+
+    def go(self, run):
+        self.now = run
+        flow.student(self, run, self.keep)
+
+    def resumed(self, step):
+        log.info("stage=resumed step=%s", step)
+
+    def advise(self, run):
+        """Hints for the student. They come after the marks, so they cannot change one."""
+        rows, mistakes = split(run.found, run.asked, run.submission, run.transcription)
+        files, context = {q["number"]: u["files"] for q, u in zip(run.asked, run.found["upload"])}, self.contexts.get(run.sid)
+        found = [] if run.found["match"]["match"] == "different" else hints(rows, mistakes, run.submission, files, self.concepts, self.notes, context.earlier if context else [])
+        run.state["hints"] = found
+        if found:
+            note = f"The student's page has hints to practise. They do not count for the marks. They come from: {'; '.join(h['source'] for h in found)}."
+            notes = run.state["evaluation.json"]["notes"]
+            notes[:] = [n for n in notes if n != note] + [note]
+
+    def write(self, run):
+        super().write(run, hints=[h["text"] for h in run.state["hints"]])
+
+
+READINGS = {"0.1": OnePaddleReading, "0.2": QuickReading, "0.3": ShortReading, "0.4": StepReading}
 
 
 class QuickPages(Pages):
@@ -184,6 +232,10 @@ class Finished:
         except (OSError, ValueError):
             return False
 
+    def steps(self):
+        """Where v0 0.4 keeps the steps of the submission that take() did not find. A stop in the middle leaves this file, and "Retry failed" continues with it."""
+        return self.root and self.used[-1].with_suffix(".steps")
+
     def keep(self, student):
         if self.root and student.done["status"] != "FAILED":
             pending = self.used[-1].with_suffix(".tmp")
@@ -242,6 +294,7 @@ class ContextWeek(Week):
         found = sorted((folder / "materials").iterdir()) if (folder / "materials").is_dir() else []
         self.materials = [(f.name.split("-", 1)[1], f.read_text(encoding="utf-8", errors="replace")) for f in found]
         self.concepts, self.topics, self.shown, self.model, self.traces = vocabulary(self.profile), [], set(), None, {}
+        self.experiments, self.notes, self.steps = item["experimentIds"], {}, None
         self.pages = []
         if self.accepted:
             try:
@@ -281,6 +334,11 @@ class ContextWeek(Week):
             vectors = embed(client, self.model, [f"{c['label']}\n{c['content']}" for c in part])
             link.ask("vectors", dict(workId=self.work, chunks=[dict(c, vector=v) for c, v in zip(part, vectors)]))
         log.info("stage=knowledge parts=%d new=%d", len(sent), len(missing))
+        if VERSION == "0.4" and self.materials:  # once for the whole week, before the first student
+            try:
+                self.notes = course_notes.by_question(course_notes.retriever(client, self.model, link, self.work), questions(self.pages, self.experiments))
+            except (NoAnswer, Halt, Review, ValueError, KeyError, TypeError) as exc:  # only the hints need it
+                log.info("stage=notes_failed reason=%s", type(exc).__name__)
 
     # ---- the text of the record ----
 
@@ -364,11 +422,18 @@ class ContextWeek(Week):
         if self.batch is None:
             self.batch = READINGS[VERSION](self.name, portal_run.PROMPTS, self.base, client, guard)
             self.batch.started = client.placed is not None
+            self.batch.notes, self.batch.concepts = self.notes, self.concepts
+        self.batch.keep = self.steps
         if trace.context:
             self.batch.contexts[student.sid] = trace.context
         start = time.monotonic()
         super().evaluate(student, client, guard)
-        result = student.done["evaluation"]
+        if self.steps:
+            flow.forget(self.steps)  # this student is finished
+        result, advice = student.done["evaluation"], []
+        if result and VERSION == "0.4":
+            advice = load_json(read(out / "state.json"))["hints"]
+            result["student_view"]["next_steps"] += [h["text"] for h in advice]
         trace.add("QwenEvaluation", "OK" if result else "NEEDS_REVIEW", start)
         places = evidence(result) if result else []
         if result:
@@ -378,7 +443,7 @@ class ContextWeek(Week):
             trace.add("GenerateEvaluationReport", "OK")
         student.done["context"] = dict(
             version=VERSION, model=client.model, ocr=trace.ocr, code=trace.code, steps=trace.steps, evidence=places,
-            use=trace.context.used() if trace.context else None,
+            use=trace.context.used() if trace.context else None, **(dict(hints=advice) if advice else {}),
             configVersion=f"v0 {VERSION}, kit {portal_run.KIT.name}, " + fingerprint(
                 [RULES, self.concepts, load_json(read(out / "ingest.json"))["kit_hashes"], options()["model"]])[:10])
 
@@ -426,44 +491,56 @@ def run(job, engine=PaddleEngine, client=None, guard=gpu_guard, wait=portal_run.
     client, link = client or (TextOnly if VERSION == "0.1" else OneWindow)(options()["model"]), link or Link(job)
     times = timeline.current = timeline.Timeline(job)
     finished = Finished()
+    weeks, queue = [], []
+
+    def store_course_text():
+        with times.during("knowledge"):
+            for week in weeks:
+                if week.accepted:
+                    try:
+                        week.prepare(link, client)
+                    except (NoAnswer, Halt, Review, ValueError) as exc:
+                        week.model = None
+                        log.info("stage=knowledge_failed reason=%s", type(exc).__name__)
+
+    def search_course():
+        for number, (week, student) in enumerate(queue, 1):
+            log.info("stage=context current=%d total=%d", number, len(queue))
+            with times.student(student.work, student.sid), times.during("context") as part:
+                try:
+                    week.look_up(student, link, client)
+                except (NoAnswer, OSError, ValueError):
+                    part["result"] = "failed"
+
+    def evaluate():
+        with times.during("gpu_wait"):
+            wait()
+        for number, (week, student) in enumerate(queue, 1):
+            log.info("stage=submission current=%d total=%d", number, len(queue))
+            with times.student(student.work, student.sid), times.during("evaluation") as part:
+                if finished.take(week, student, client.model):
+                    part["result"] = "reused"
+                else:
+                    week.steps = finished.steps() if VERSION == "0.4" else None
+                    week.evaluate(student, client, guard)
+                    finished.keep(student)
+            log.info("row=%d status=%s", number, student.done["status"])
+        client.release()
+    steps = dict(store_course_text=store_course_text, read_records=lambda: read_records(queue, engine, link, wait, times), search_course=search_course, evaluate_students=evaluate)
     with tempfile.TemporaryDirectory(dir=job) as scratch, open(os.devnull, "w") as sink, redirect_stdout(sink):
         scratch = Path(scratch)
         with times.during("prepare"):
             batches = portal_run.prepare_export(job / "input.zip", scratch / "inbox")
         if set(selected) != {b["work_id"] for b in batches}:
             raise ValueError("Assignment selection differs from the export")
-        weeks = [ContextWeek(scratch / f"v0-{b['work_id']}", b, scratch / "inbox" / b["folder"], selected[b["work_id"]]) for b in batches]
-        queue = [(week, student) for week in weeks for student in week.accepted.values()]
+        weeks += [ContextWeek(scratch / f"v0-{b['work_id']}", b, scratch / "inbox" / b["folder"], selected[b["work_id"]]) for b in batches]
+        queue += [(week, student) for week in weeks for student in week.accepted.values()]
         try:
-            if queue:
-                with times.during("knowledge"):
-                    for week in weeks:
-                        if week.accepted:
-                            try:
-                                week.prepare(link, client)
-                            except (NoAnswer, Halt, Review, ValueError) as exc:
-                                week.model = None
-                                log.info("stage=knowledge_failed reason=%s", type(exc).__name__)
-                read_records(queue, engine, link, wait, times)
-                for number, (week, student) in enumerate(queue, 1):
-                    log.info("stage=context current=%d total=%d", number, len(queue))
-                    with times.student(student.work, student.sid), times.during("context") as part:
-                        try:
-                            week.look_up(student, link, client)
-                        except (NoAnswer, OSError, ValueError):
-                            part["result"] = "failed"
-                with times.during("gpu_wait"):
-                    wait()
-                for number, (week, student) in enumerate(queue, 1):
-                    log.info("stage=submission current=%d total=%d", number, len(queue))
-                    with times.student(student.work, student.sid), times.during("evaluation") as part:
-                        if finished.take(week, student, client.model):
-                            part["result"] = "reused"
-                        else:
-                            week.evaluate(student, client, guard)
-                            finished.keep(student)
-                    log.info("row=%d status=%s", number, student.done["status"])
-                client.release()
+            if queue and VERSION == "0.4":
+                flow.job(steps)
+            elif queue:
+                for step in steps.values():
+                    step()
         except Halt as exc:
             log.error("stage=gpu failure=%s", exc)  # fixed sentences, never student text
             for _, student in queue:

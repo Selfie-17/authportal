@@ -154,9 +154,10 @@ def filled(items, height, first=0):
     return pages, used
 
 
-def paged_student_report(view, meta, env=None):
-    """Page 1: what the student did and the marks. Then the mistakes, on as many pages as they need."""
+def paged_student_report(view, meta, env=None, hints=()):
+    """Page 1: what the student did and the marks. Then the mistakes, on as many pages as they need. hints (v0 0.4): what to practise."""
     after = 47 + 57 * len(view["marks"]) + 38 + 21 * rows_of("Try this before your viva. " + view["viva_task"].replace("`", ""), 92)
+    after += (38 + 21 + 21 * sum(rows_of(h, 88) for h in hints)) if hints else 0
     for compact in (False, True):  # a long week gets smaller rows, so that the marks stay on page 1
         did, used = filled(view["questions"], lambda q: question_height(q, compact), 60)
         if used + after > PAGE:
@@ -169,6 +170,6 @@ def paged_student_report(view, meta, env=None):
     pages += [dict(kind="wrong", items=p, last=i == len(wrong) - 1, more=i > 0) for i, p in enumerate(wrong)]
     week = re.sub(r"[-_]+", " ", meta["week"]).strip()
     return (env or environment()).get_template("student_pages.html").render(
-        pages=pages, compact=compact, view=view, coded=coded, checks=checks, status_class=STATUS_CLASS, first=view["overall_summary"],
+        pages=pages, compact=compact, view=view, hints=hints, coded=coded, checks=checks, status_class=STATUS_CLASS, first=view["overall_summary"],
         week=re.sub(r"^W(?:eek)?\s*0*(\d+)$", r"Week \1", week, flags=re.I), subject=re.sub(r"\s*\([^)]*\)\s*$", "", meta["lab"]),
         student_id=meta["student_id"])

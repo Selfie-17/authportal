@@ -147,6 +147,16 @@ public class ContextEvaluations {
         return Map.of("saved",week.chunks().size());
     }
 
+    /** vectors: the questions of the manual as numbers. kind: which material is searched. Nothing about a student is asked or answered here. */
+    public record Search(long workId,String kind,List<float[]> vectors) {}
+
+    /** v0 0.4, once for each week: what the material of the week says about each question. */
+    public Map<String,Object> search(String id,String lease,Search asked) {
+        var scope=scope(jobs.running(id,lease,EvaluationVersions.V0),asked.workId());
+        return Map.of("results",knowledge.each(scope,asked.vectors(),asked.kind()==null ? "" : asked.kind()).stream().map(hits -> hits.stream().map(h -> Map.of(
+                "text",h.content(),"label",h.label(),"source",h.sourceType()+"/"+h.sourceId()+"#"+h.part(),"similarity",Math.round(h.similarity()*1000)/1000.0)).toList()).toList());
+    }
+
     // ---- the context of one submission ----
 
     /** vectors: the questions of this submission as numbers. Empty when the workstation could not make them. */
