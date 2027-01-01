@@ -24,6 +24,7 @@ import jsonschema
 from .checks import FACULTY_WORDS
 from .code_reader import compact, manual_text
 from .facts import changed_branches, conversion_gaps, facts, gaps, open_lines
+from . import trace
 from .llm import NUM_PREDICT, Review, ask, gpu_guard
 from .python_check import Unfollowed, asked_functions, cell_places, check_program, file_programs, names_before, record_programs
 from .web_check import script_notes
@@ -743,10 +744,11 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
 
 
 def check_questions(client, prompts, schemas, pages, asked, record, submission, transcription, log, guard=gpu_guard, goals=None, evidence=None, match=None,
-                    tester=None, sure=None):
+                    tester=None, sure=None, placing=None):
     """Return dict(goals, record, upload, held, unclear). record and upload have every question of the manual once, or are empty.
 
     tester (v0) takes the place of test_program for the programs that Python cannot follow. sure (v0) leaves out wrong cases of a goal.
+    placing (v0 0.3) finds the work of each question without the finders when the files are numbered.
 
     evidence (V2.2) knows the other readings of the pages. Then each mistake from the record gets "seen": True, False or None.
     """
@@ -760,7 +762,10 @@ def check_questions(client, prompts, schemas, pages, asked, record, submission, 
     materials = dict(record=f"<record pages=\"{transcription['page_count']}\">\n{record_text(transcription)}\n</record>")
     if submission.units:
         materials["upload"] = f'<submission type="{submission.type}">\n{submission.text}\n</submission>'
-    for place, material in materials.items():
+    placed = placing(client, asked, sources, transcription, log, guard) if placing and "upload" in materials and asked[0]["text"] else None
+    if placed:
+        result.update(placed)
+    for place, material in materials.items() if not placed else ():
         schema = schemas[f"{place}_finder_schema"]
         start = message(pages, asked, record, material, schema)
         for first in range(0, len(asked), GROUP):
@@ -780,8 +785,11 @@ def check_questions(client, prompts, schemas, pages, asked, record, submission, 
                 q["mistakes"] = []
         return result
     for place in materials:
-        for question, q in zip(asked, result[place]):
+        for number, (question, q) in enumerate(zip(asked, result[place])):
             spelling, q["mistakes"] = q["mistakes"], []
+            # v0 0.3: the uploaded copy is exact. The copy in the record went through a reading program, so its faults prove nothing about the student.
+            if placing and place == "record" and result["upload"] and result["upload"][number]["status"] == "Done":
+                continue
             if q["status"] == "Done" and proving and (own := sources.programs.get((place, q["question"]))):
                 q["mistakes"], held, unclear, notes = prove_programs(client, prompts, schemas, question, goals[q["question"]], place, q, sources,
                                                                     own, log, guard, tester)
@@ -890,6 +898,9 @@ def place_programs(result, asked, sources):
     if "python" not in sources.language:
         return
     known, files = record_programs(sources.pages, asked), {}
+    if trace.further:  # v0 0.3: the reading program writes a heading as "## Problem statement". That is no program with only a comment
+        for found in known.values():
+            found["programs"] = [c for c in found["programs"] if any(r.strip() and not r.strip().startswith("#") for r in c.splitlines())]
     for q in result["record"]:
         found = known.get(q["question"])
         if found and found["programs"]:

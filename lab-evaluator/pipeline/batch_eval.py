@@ -10,6 +10,7 @@ from .checks import kit_check
 from .compare import compare
 from .code_reader import manual_pages, read_code
 from .evaluator import checked_transcription, evaluate, lab_name, unread_reason
+from .placing import fits
 from .feedback import check_questions, manual_match, split, table_lines, viva_task
 from .ingest import BASE, V21, V22, digest, directory, identifier, load_json, options, read, replace
 from .llm import CONTEXTS, OPTIONS, Ollama, Review, gpu_guard
@@ -47,6 +48,7 @@ class Batch:
         self.known = {}  # student -> reasons for a check that were found before this batch
         self.contexts = {}  # student -> course knowledge for the evaluator (context.py), only in v0
         self.tester = self.sure = self.fix = self.mend = None  # v0 has its own program test and repairs first answers with code
+        self.reader, self.placing, self.short, self.viva = read_code, None, None, None  # v0 0.3: code reads the files, finds the work and writes most of the report
         self.today = today or date.today().isoformat()
         self.schemas = {n: load_json(read(self.kit / f"{n}.json")) for n in
                         ("code_reader_schema", "report_transcription_schema", "output_schema")}
@@ -123,7 +125,7 @@ class Batch:
             analysis = reuse("code_analysis.json", key)
             if analysis is None:
                 prompt = read(self.prompts / record["lab_profile"] / "code_reader.md").decode()
-                analysis = read_code(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
+                analysis = self.reader(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
                                      submission, log("code_reader"), self.guard, self.detailed, self.fix)
                 store("code_analysis.json", analysis, key)
             ocr, transcription = optional(out / "ocr.json"), optional(out / "transcription.json")
@@ -147,10 +149,12 @@ class Batch:
                                          transcription, log("manual_match"), self.guard) if self.proving else None
                     found = check_questions(self.client, prompts, self.schemas, self.pages, asked, record, submission, transcription,
                                             log, self.guard, self.goals.setdefault((record["lab_profile"], *record["experiment_ids"]), {}),
-                                            **(dict(evidence=evidence, match=match) if self.proving else {}), tester=self.tester, sure=self.sure)
+                                            **(dict(evidence=evidence, match=match) if self.proving else {}), tester=self.tester, sure=self.sure, placing=self.placing)
                     rows, mistakes = split(found, asked, submission, transcription)
-                    found["viva_task"] = viva_task(self.client, prompts["viva_task"], self.schemas["viva_task_schema"],
+                    found["viva_task"] = self.viva and self.viva(rows, mistakes, submission, found) or viva_task(self.client, prompts["viva_task"], self.schemas["viva_task_schema"],
                                                    rows, mistakes, log("viva_task"), self.guard)
+                    if self.viva and not fits(found["viva_task"], submission, mistakes):
+                        found["viva_task"] = "Run one of your programs with a value that you did not test. Is the result what you expected?"
                     store("question_checks.json", found, key)
                 checked = (*split(found, asked, submission, transcription), found["viva_task"], bool(asked[0]["text"]), found["unclear"])
                 if self.proving:
@@ -169,7 +173,7 @@ class Batch:
                 evaluation, reasons, notes = evaluate(
                     self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
                     analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text, checked,
-                    self.contexts.get(sid), self.mend)
+                    self.contexts.get(sid), self.mend, self.short)
                 reasons = self.known.get(sid, []) + unread_reason(ocr) + reasons
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]

@@ -25,9 +25,9 @@ import portal_run  # it also makes the modules of analyser importable
 from portal_run import BUSY, PAGE_TIMEOUT, Pages, Week, log, timeline
 import review_cache
 from portal_run_v3 import OneReading, ReadOnce, TextOnly
-from pipeline import marks_repair, one_look
+from pipeline import follow, marks_repair, one_look, short_report
 from pipeline.ahead import Ahead, with_halves
-from pipeline.code_reader import manual_pages
+from pipeline.code_reader import known_code, manual_pages
 from pipeline.context import RULES, Context, evidence
 from pipeline.crop_render import SOURCE
 from pipeline.feedback import changed_words, table_lines
@@ -36,12 +36,13 @@ from pipeline.knowledge import chunks, embed, facts, find, vocabulary
 from pipeline.llm import ALL_ON_GPU, Review, gpu_guard
 from pipeline.ocr import Halt, fingerprint, reading_settings, reusable
 from pipeline.paddle_engine import PaddleEngine
+from pipeline.placing import Placing, own_task
 from pipeline.page_tables import as_text
 from pipeline.portal_link import Link, NoAnswer
 from pipeline.submission import load
 from pipeline.web_facts import leave_out_what_nobody_typed
 
-VERSION = options()["v0"]  # 0.2, or 0.1 to go back: one line in settings.json, for the next evaluation
+VERSION = options()["v0"]  # 0.3, or 0.2 or 0.1 to go back: one line in settings.json, for the next evaluation
 KIT = "v2.2"  # v0 marks with the prompts of V2.2, unchanged
 SUBSTITUTE = "basic_python"  # its profile stands in for another subject, so its outcomes and texts are not used
 QUERY = 1500  # characters of the record that are used as a question to the search
@@ -91,6 +92,38 @@ class QuickReading(OnePaddleReading):
         reading = dict(reading, sections=[dict(s, text=as_text(s["text"])) for s in reading["sections"]])
         typed = "\n".join([*self.typed.texts.values(), *(source for _, source in self.typed.sources.values())])
         return ocr, reading, TypedWords({p["page"]: p["text"] if p["status"] == "ok" else "" for p in ocr["pages"]}, typed), apart
+
+
+class ShortReading(QuickReading):
+    """v0 0.3: Python follows nearly every Python program itself, finds numbered files itself and writes most of the report.
+
+    The model still judges: whether a result is what the question wants, whether a web page does its task, and the marks with their reasons.
+    """
+
+    def __init__(self, *args, **more):
+        super().__init__(*args, **more)
+        follow.use()
+        one_look.quick()
+        self.reader, self.placing, self.short, self.tester = known_code, Placing(), short_report, self.one_test
+        self.viva = own_task
+
+    def load(self, sid, record):
+        self.sid = sid
+        return super().load(sid, record)
+
+    def one_test(self, client, prompts, schemas, question, goal, place, q, sources, python, log, guard):
+        """A program that Python cannot follow. The uploaded copy is tested: its text is exact, and a letter in the record can be misread.
+
+        A doubt that nobody could prove is told to faculty. It no longer turns a right program into "Check with faculty" on the student's page."""
+        if place == "record" and sources.submission.units:
+            return [], [], False
+        mistakes, held, doubt = one_look.tester(client, prompts, schemas, question, goal, place, q, sources, python, log, guard)
+        if doubt:
+            self.known.setdefault(self.sid, []).append(f"{question['id']}: the test of this program was not certain, and no mistake was proven. Run the program once.")
+        return mistakes, held, False
+
+
+READINGS = {"0.1": OnePaddleReading, "0.2": QuickReading, "0.3": ShortReading}
 
 
 class QuickPages(Pages):
@@ -329,7 +362,7 @@ class ContextWeek(Week):
     def evaluate(self, student, client, guard):
         trace, out = self.traces[student.sid], self.out / student.sid
         if self.batch is None:
-            self.batch = (OnePaddleReading if VERSION == "0.1" else QuickReading)(self.name, portal_run.PROMPTS, self.base, client, guard)
+            self.batch = READINGS[VERSION](self.name, portal_run.PROMPTS, self.base, client, guard)
             self.batch.started = client.placed is not None
         if trace.context:
             self.batch.contexts[student.sid] = trace.context

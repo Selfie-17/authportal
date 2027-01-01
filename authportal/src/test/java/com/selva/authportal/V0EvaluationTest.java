@@ -229,7 +229,7 @@ class V0EvaluationTest {
     @Test
     void withoutAChoiceV0RunsAndEveryEvaluationKeepsItsVersion() throws Exception {
         String job = queue(null, week);
-        assertThat(jobs.detail(admin, job)).containsEntry("evaluator", "V0").containsEntry("evaluatorName", "v0.2").containsEntry("silent", true);
+        assertThat(jobs.detail(admin, job)).containsEntry("evaluator", "V0").containsEntry("evaluatorName", "v0.3").containsEntry("silent", true);
         assertThat(jobs.detail(admin, job).get("config").toString()).contains("PaddleOCR-VL", "test-embedding");
         var claim = jobs.claim();
         assertThat(claim.evaluator()).isEqualTo("V0");
@@ -265,10 +265,10 @@ class V0EvaluationTest {
     void thePageGetsTheDefaultFromTheServer() throws Exception {
         String url = "/api/academics/ai-evaluations/versions";
         mvc.perform(get(url).with(user(new CustomUserDetails(admin)))).andExpect(status().isOk()).andExpect(jsonPath("$.defaultVersion").value("V0"))
-                .andExpect(jsonPath("$.legacyVersion").value("V2")).andExpect(jsonPath("$.versions[0].label").value("v0.2 – Context-Aware Evaluation"))
+                .andExpect(jsonPath("$.legacyVersion").value("V2")).andExpect(jsonPath("$.versions[0].label").value("v0.3 – Context-Aware Evaluation"))
                 .andExpect(jsonPath("$.versions[1].label").value("Legacy – Existing Evaluation"));
         // The page names the version that the workstation runs.
-        assertThat(java.nio.file.Files.readString(java.nio.file.Path.of("../lab-evaluator/pipeline/ingest.py"))).contains("\"v0\": \"0.2\"");
+        assertThat(java.nio.file.Files.readString(java.nio.file.Path.of("../lab-evaluator/pipeline/ingest.py"))).contains("\"v0\": \"0.3\"");
         mvc.perform(get(url).with(user(new CustomUserDetails(students.getFirst())))).andExpect(status().isForbidden());
         assertThat(new EvaluationVersions("legacy").choose(null)).isEqualTo("V2");
         assertThat(new EvaluationVersions("v0").choose(" v1 ")).isEqualTo("V1");
@@ -279,7 +279,7 @@ class V0EvaluationTest {
     @Test
     void aSubjectWithoutAProfileIsRefusedAndNotGivenToAnotherEvaluator() {
         jdbc.update("UPDATE academic_lab_courses SET lab_name='Metallurgy',evaluator_profile=NULL WHERE session_year=2096 AND branch='CIVIL'");
-        assertThatThrownBy(() -> queue(null, week)).hasMessageContaining("Evaluator v0.2 has no profile for Metallurgy");
+        assertThatThrownBy(() -> queue(null, week)).hasMessageContaining("Evaluator v0.3 has no profile for Metallurgy");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM lab_evaluation_jobs j JOIN users u ON u.id=j.owner_id WHERE u.email LIKE 'zero.%'", Integer.class)).isZero();
     }
 

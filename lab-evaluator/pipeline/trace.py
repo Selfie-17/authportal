@@ -14,6 +14,7 @@ import warnings
 
 STEPS, SIZE, DEPTH = 20000, 5000, 25
 NUMBER = 10 ** 15
+further = None  # v0 0.3: follow.py, which knows more of Python. V2.2 and older versions of v0 never set it
 
 
 class Unknown(Exception):
@@ -470,6 +471,8 @@ def values_of(tree):
 
 def described(tree, given, values):
     """"a = 9, b = 4" for the values of one test."""
+    if given is None:
+        return values.words  # follow.py
     names = [key[1] if key else None for _, _, key in given]
     if any(place == "input" for place, _, _ in given):
         targets = {id(n): node.targets[0].id for node in ast.walk(tree) if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
@@ -485,11 +488,13 @@ def stops_at(text):
     tree = parsed(text)
     given = tree and slots(tree)
     if given is None:
-        return None
+        return further.stops_at(tree) if further and tree else None
     places = set()
     for values in trials(tree, given):
         texts = [str(v) for v, (place, _, _) in zip(values, given) if place == "input"]
         program = Program(tree, texts, {key: v for v, (place, _, key) in zip(values, given) if place == "fixed"})
+        if further:
+            program = further.Wide(tree, 0, texts, program.fixed)
         try:
             _, error = program.run()
         except Unknown:
@@ -504,6 +509,8 @@ def shown(tree, given, values):
     """(displayed text, error or None) for these values, or None when it is not known."""
     texts = [str(v) for v, (place, _, _) in zip(values, given) if place == "input"]
     fixed = {key: v for v, (place, _, key) in zip(values, given) if place == "fixed"}
+    if further:
+        return further.shown(tree, texts, fixed)
     try:
         return Program(tree, texts, fixed).run()
     except Unknown:
@@ -517,14 +524,14 @@ def outputs(text, tests=None):
         return None
     given = slots(tree)
     if given is None:
-        return None
+        return further.runs(tree) if further and tests is None else None
     rows = []
     for values in tests if tests is not None else trials(tree, given):
         if len(values) != len(given):
             return None
         result = shown(tree, given, values)
         if result is None:
-            return None
+            return further.runs(tree) if further and tests is None else None
         rows.append((values, *result))
     return rows
 
@@ -540,6 +547,8 @@ def compared(text, corrected):
     if one is None or two is None:
         return None
     given, after = slots(one), slots(two)
+    if further and given is None and after is None:
+        return further.compared(one, two)
     if given is None or after is None or [g[0] for g in given] != [g[0] for g in after] or not given and not after and ast.dump(one) == ast.dump(two):
         return None
     tests = trials(one, given)

@@ -89,6 +89,22 @@ def evaluation(user):
                 marks_summary=dict(experiments=[], average_total=1), faculty_view=faculty, student_view=view)
 
 
+def short_marks(user, form):
+    """v0 0.3: only the marks with their places. The form itself says which files, pages and experiments there are."""
+    one = form["properties"]["experiments"]["items"]["properties"]
+    places = one["marks"]["properties"]["D1"]["properties"]["places"]["items"]
+    first = places["anyOf"][0] if "anyOf" in places else places
+    place = {k: v["enum"][0] if "enum" in v else 1 for k, v in first["properties"].items() if k != "seen"} | dict(seen="The required step is present.")
+    rows = []
+    for n, exp in enumerate(one["experiment_id"]["enum"], 1):
+        rows.append(dict(experiment_id=exp, title=f"Synthetic title {n}", completion="partial", marks={
+            f"D{i}": dict(gap="", reason="The evidence supports this score.", places=[place], score=s, confidence="medium") for i, s in enumerate([18, 15, 11, 7, 3], 1)}))
+        if "requirements" in one:
+            rows[-1]["requirements"] = [dict(requirement="Write the program", status="met")]
+    return dict(experiments=rows, viva=[dict(question=f"FACULTY-ONLY viva question {i}?", checks="Understanding of the method.") for i in range(4)],
+                attention=["FACULTY-ONLY flag."], strengths=["FACULTY-ONLY strength."], understood=[], practise=["FACULTY-ONLY concept"])
+
+
 def finder(user):
     """V2.1: every question is on the page or in the cell with its number."""
     asked = re.search(r"Find these questions now: (.*?)\.\n", user)[1].split(", ")
@@ -131,6 +147,12 @@ def small_answer(stage, user):
         count = len(re.findall(r'"id":\d+', re.split("<claims>|<versions>", user)[-1].split("<output_schema>")[0]))
         return dict(looks=[dict(id=i, action="", wanted="", a_steps="", a_works=True, b_steps="", b_works=True) if stage == "web_look" else
                            dict(id=i, tries=[dict(input="1", steps="", student="1", corrected="1", wanted="1")] * 2, label_wrong=False) for i in range(1, count + 1)])
+    if stage == "titles":
+        return dict(titles=[dict(question=q, title=f"Title {q}") for q in re.findall(r"^(.*?Q\d+): ", section(user, "questions"), re.M)])
+    if stage == "record_places":
+        return dict(found=[])
+    if stage == "words":
+        return dict(misspelt=[])
     if stage == "manual_match":
         return dict(manual_task="a small program", work_task="a small program", match="same")
     one = dict(input="1", steps="x = 1", student="1", wanted="1")
@@ -145,6 +167,11 @@ def stage_of(body, user):
     if "format" not in body:
         return "reading"
     keys = set(body["format"]["properties"])
+    if "viva" in keys:  # v0 0.3: the short form of the marks
+        return "evaluator"
+    for stage, key in (("titles", "titles"), ("record_places", "found"), ("words", "misspelt")):
+        if keys == {key}:
+            return stage
     if "looks" in keys:  # v0 0.2: one look at all claims
         form = json.dumps(body["format"])
         return "web_look" if "a_works" in form else "branch_look" if "a_right" in form else "joint_look"
@@ -236,7 +263,7 @@ class FakeOllama:
     def answer(self, body):
         user = body["messages"][-1 if len(body["messages"]) == 1 else 1]["content"]
         stage = stage_of(body, user)
-        value = "A page of text." if stage == "reading" else evaluation(user) if stage == "evaluator" else code_analysis(user) if stage == "code" else small_answer(stage, user)
+        value = "A page of text." if stage == "reading" else (short_marks(user, body["format"]) if "viva" in body["format"]["properties"] else evaluation(user)) if stage == "evaluator" else code_analysis(user) if stage == "code" else small_answer(stage, user)
         reply = dict(done=True, done_reason="stop", eval_count=900,
                      prompt_eval_count=int(self.ratio * sum(estimate(m["content"]) for m in body["messages"])))
         if stage == "reading" and not self.script.get(stage):

@@ -17,7 +17,7 @@ settings.json holds these choices:
 - model: the Ollama model name.
 - kit: the version, "v2", "v2.1" or "v2.2". It is used by the portal job and by evaluate.py. `evaluate.py --kit v2` chooses another one for one run.
 - basic_python_profile: V2 has no basic Python profile. For such a lab, write "lab_profile": "basic_python" in week.json. The value is a folder in reference/v2/prompts/ and was chosen by the user. With null, such a week stops. Never guess it.
-- v0: the version of v0, "0.2" when nothing is written here. "0.1" goes back to the version before 31 December 2026, for the next evaluation and without a restart.
+- v0: the version of v0, "0.3" when nothing is written here. "0.2" or "0.1" goes back to that version, for the next evaluation and without a restart.
 - basic_python_profile_is_temporary: true marks that choice as temporary in the faculty report. The weekly manual has priority over the substitute, and conflicts are listed for faculty.
 
 ## Input
@@ -99,7 +99,7 @@ V2.2 has everything of V2.1, with prompts and schemas in reference/v2.2. V2.1 is
 
 ## v0
 
-The default evaluator of the portal (`portal_run_v0.py`). It reads each page once with PaddleOCR, asks the portal for course knowledge and relationships, and marks with the V2.2 kit. It sends no picture to Qwen and does not use the `kit` in settings.json. Since 0.2 it asks fewer questions for the same report (`pipeline/one_look.py`, `web_facts.py`, `web_values.py`, `marks_repair.py`, `page_tables.py`, `ahead.py`, `crop_short.py`; its own questions are in `v0/`). It only runs as a portal job. See `docs/EVALUATOR_V0.md`.
+The default evaluator of the portal (`portal_run_v0.py`). It reads each page once with PaddleOCR, asks the portal for course knowledge and relationships, and marks with the V2.2 kit. It sends no picture to Qwen and does not use the `kit` in settings.json. Since 0.2 it asks fewer questions for the same report (`pipeline/one_look.py`, `web_facts.py`, `web_values.py`, `marks_repair.py`, `page_tables.py`, `ahead.py`, `crop_short.py`; its own questions are in `v0/`). Since 0.3 Python follows nearly every Python program itself (`follow.py`), places numbered files (`placing.py`) and writes most of the report (`short_report.py`). It only runs as a portal job. See `docs/EVALUATOR_V0.md`.
 
 ## Time report
 

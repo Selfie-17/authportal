@@ -16,6 +16,7 @@ from . import proofs
 from .code_reader import compact
 from .llm import Review
 from .programs import HEADER, number_at, programs, readable, segments, words
+from . import trace
 from .trace import compared, described, outputs, parsed, said, slots, stops_at
 
 SHORT = 2048
@@ -55,11 +56,31 @@ def results(code):
     return [(given_text, shown) for _, _, given_text, shown in sorted(sorted(chosen)[:SHOWN], key=lambda r: r[1])]
 
 
+ORDER = re.compile(r"\b(?:order|sort\w*|ascending|descending|revers\w*|first|last|sequence|series|swap\w*|position|index\w*|rank\w*|slic\w*)\b", re.I)
+
+
+def only_another_order(answer, rows, question):
+    """v0 0.3: the same values in another order are right when the question does not speak about an order. "Remove the duplicates" gave [4, 2, 8, 5], and the
+    model wanted [4, 8, 2, 5]."""
+    if ORDER.search(question["text"] or ""):
+        return
+    for r in answer["rows"]:
+        if not r["right"] and 1 <= r["id"] <= len(rows):
+            shown, wanted = (sorted(re.findall(r"-?\d+(?:\.\d+)?|[A-Za-z]\w*", t)) for t in (rows[r["id"] - 1][1], r["wanted"]))
+            values = [v for v in shown if not v[0].isalpha()]
+            if shown == wanted or values and values == [v for v in wanted if not v[0].isalpha()]:
+                r["right"] = True
+    if all(r["right"] for r in answer["rows"]):
+        answer["mistakes"] = []
+
+
 def judged(client, prompts, schemas, question, goal, code, rows, log, guard):
     """The model's answer about these results, with corrections that Python tried. None when there is no usable answer."""
     from .feedback import contains, same_result, unfit
 
     def check(answer):
+        if trace.further:
+            only_another_order(answer, rows, question)
         found, ids = [], [r["id"] for r in answer["rows"]]
         if sorted(ids) != list(range(1, len(rows) + 1)):
             found.append(f"give one entry in rows for each id from 1 to {len(rows)}.")
@@ -219,6 +240,8 @@ def check_program(client, prompts, schemas, question, goal, code, handwritten, e
         rows = [dict(kind="code", wrote=m["wrote"], correct=m["correct"], why=m["why"], ocr_doubt=False, rule="output") for m in answer["mistakes"]
                 if len(m["wrote"].strip().splitlines()) <= 2]
         rows, tested = [only_changed(m) for m in rows], fixed
+        if trace.further:  # v0 0.3: the same correction named twice. Each copy made the other one look needless, so neither was proven
+            rows = list({(m["wrote"].strip(), m["correct"].strip()): m for m in reversed(rows)}.values())[::-1]
         good, fixed = proven_together(client, prompts, schemas, question, goal, fixed, rows, known, log, guard)
         failed += [dict(m, real=False, wrote=as_written(m["wrote"], tested, code)) for m in rows if m not in good]
         good = [dict(m, real=True) for m in good]

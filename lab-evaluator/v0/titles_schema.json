@@ -1,0 +1,1 @@
+{"type": "object", "additionalProperties": false, "required": ["titles"], "properties": {"titles": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["question", "title"], "properties": {"question": {"type": "string", "maxLength": 12}, "title": {"type": "string", "minLength": 1, "maxLength": 40}}}}}}

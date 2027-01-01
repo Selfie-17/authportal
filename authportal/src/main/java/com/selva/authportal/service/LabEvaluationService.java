@@ -194,7 +194,7 @@ public class LabEvaluationService {
         return enqueue(actor,req,Origin.NEW);
     }
 
-    /** What people read: v0.1, v0.2, V1, V2, V2.1, V2.2 or V3. */
+    /** What people read: v0.1, v0.2, v0.3, V1, V2, V2.1, V2.2 or V3. */
     static String evaluatorName(Object evaluator,Object version) {
         if (V0.equals(evaluator)) return "v"+(version==null ? EvaluationVersions.V0_NOW : version);
         return version==null ? (String) evaluator : "V"+version;

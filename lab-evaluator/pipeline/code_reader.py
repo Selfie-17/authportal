@@ -41,6 +41,16 @@ def no_code(profile):
                 issues=[], limitations=["No code files were uploaded."])
 
 
+def known_code(client, prompt, schema, pages, record, submission, *_):
+    """v0 0.3: the facts of Stage 1 without a request. What a program does is worked out by follow.py and tested later."""
+    result = no_code(record["lab_profile"])
+    if submission.units:
+        result.update(submission_type=submission.type, limitations=[], units=[
+            dict(unit_id=u["unit_id"], kind=u["kind"], execution_count=u["execution_count"], description="Read by code.", defines=[], imports=[],
+                 saved_output=dict(present=u["output"], summary=""), notes="") for u in submission.units])
+    return result
+
+
 def span_errors(where, first, last, count):
     if first is None and last is None:
         return []
@@ -111,4 +121,4 @@ def read_code(client, prompt, schema, pages, record, submission, log, guard=gpu_
                fix and (lambda answer: fix(answer, submission)), early=fix is not None)
 
 
-__all__ = ["Review", "manual_pages", "manual_text", "message", "no_code", "read_code"]
+__all__ = ["Review", "known_code", "manual_pages", "manual_text", "message", "no_code", "read_code"]

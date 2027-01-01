@@ -27,8 +27,9 @@ from . import web_facts
 
 FOLDER = BASE / "v0"
 SHORT = 4096   # tokens for one answer
-ROUNDS = 3     # tests of one program that has results to compare. A right program needs one, a program with one mistake two
+ROUNDS = 3     # (0.3: 2) tests of one program that has results to compare. A right program needs one, a program with one mistake two
 CLAIMS = 6     # in one joint look
+LAST_LOOK = True  # time to think. Not in 0.3: for programs with a result it took 103 seconds for a student and confirmed nothing, for web pages it was often cut off
 THINK = 3456   # tokens for the thoughts and the answer of the last look at a refuted mistake
 LONG = 13000   # characters of the program and its facts. On a longer page the thoughts need more than THINK: each last look at a real page was cut off (7 of 7)
 NEAR = .8      # so much of a quoted line must stand in a line of the student
@@ -40,6 +41,12 @@ NUMBER = re.compile(r"^ *\d+ \| ?", re.M)
 def asset(name):
     data = read(FOLDER / name)
     return load_json(data) if name.endswith(".json") else data.decode()
+
+
+def quick(on=True):
+    """The limits of v0 0.3 for programs that Python cannot follow. 0.2 keeps its own."""
+    global ROUNDS, LAST_LOOK
+    ROUNDS, LAST_LOOK = (2, False) if on else (3, True)
 
 
 def nearest(text, wrote):
@@ -124,7 +131,7 @@ def ask_test(client, prompt, request, schema, text, more, log, guard, most=5):
             return False
         accepted[:] = [answer]
         return True
-    return ask(client, prompt, request, schema, check, log, guard, accept, SHORT, retries=1)
+    return ask(client, prompt, request, schema, check, log, guard, accept, SHORT, early=not LAST_LOOK, retries=1)  # 0.3 uses the first answer that has the right form
 
 
 def joint(client, name, question, goal, text, listed, known, log, guard, tag="claims", think=False):
@@ -221,8 +228,19 @@ def foreign_number(m, question):
     return any(abs(x - y) > 1 and not any(abs(y - n) < 1e-9 for n in known) for x, y in zip(*([float(n) for n in DIGITS.findall(m[k])] for k in ("wrote", "correct"))))
 
 
+def picture(m):
+    """Only the address or the description of a picture changes. A browser reads "images\\a.jpeg" like "images/a.jpeg", and the pictures are not uploaded, so nobody can
+    know their real names here. The model wrote: "You have a backslash in the image path. This breaks the image loading." """
+    def rest(text):
+        text = re.sub(r"<img\b[^>]*>?", lambda t: re.sub(r"""\b(?:src|alt)\s*=\s*(?:"[^"]*"+|'[^']*'+)""", "", t[0]), text, flags=re.I)
+        return squeezed(re.sub(r""""[^"\n]*"|'[^'\n]*'""", "", text))
+    return "<img" in m["wrote"].lower() and "<img" in m["correct"].lower() and rest(m["wrote"]) == rest(m["correct"])
+
+
 def settled(m, sources, question):
     """by_code, and what no look has to answer."""
+    if not LAST_LOOK and picture(m):
+        return False
     if DENIES.search(m["why"]) or foreign_number(m, question["text"]):
         return False
     if re.fullmatch(r"(?:\s*</[\w-]+\s*>)+\s*", m["wrote"]) and re.search(r"<[a-z]", m["correct"], re.I):
@@ -474,7 +492,7 @@ def web_test(client, prompts, schemas, question, goal, place, q, sources, log, g
                 break
         if open_:
             hidden, listed, mine = versions(open_, text, [think] * len(open_))
-            looks = joint(client, "web_look", question, goal, hidden, listed, known, log, guard, "versions", think)
+            looks = joint(client, "web_look", question, goal, hidden, listed, known, log, guard, "versions", think and LAST_LOOK)
             unsure = looks is None
             for i, m in enumerate(open_, 1):
                 other = "b" if mine[i] == "a" else "a"
@@ -582,7 +600,7 @@ def result_test(client, prompts, schemas, question, goal, place, q, sources, pyt
             m["real"] = bool(looks) and proven(looks[i], m["kind"] == "output")
         if think or code != original:
             return
-        if wrong and not any(m["real"] for m in claims):
+        if LAST_LOOK and wrong and not any(m["real"] for m in claims):
             look(claims, True)  # the test saw a wrong result, and this look refuted every line that it blamed. Once more, with time to think
         # Two corrections can each repair the same mistake. With the first one in place, is the other one still needed?
         shown = [m for m in claims if m["real"] and m["kind"] == "code"]

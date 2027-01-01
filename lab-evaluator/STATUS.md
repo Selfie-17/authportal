@@ -352,3 +352,33 @@ Known limits:
 - No version finds every mistake.
 
 Back to 0.1: `"v0": "0.1"` in `settings.json`. No restart is needed, every evaluation starts its own program.
+
+## v0 0.3: ten times faster for a Python week (2027-01-01)
+
+Why 0.2 was slow: `trace.py` could not follow 334 of 703 real programs of a week about lists, sets and dictionaries. 259 of them only because it did not know how many values the program asks for. So the model calculated them by hand: 584 of 1,195 seconds for each student, and wrong results for right programs. The answer about the marks took 261 seconds more, because the complete form of V2.2 was written, and a cut answer was written again.
+
+What 0.3 does instead is listed in `docs/EVALUATOR_V0.md`. New modules: `pipeline/follow.py`, `pipeline/placing.py`, `pipeline/short_report.py`. They are switched on by `ShortReading` in `portal_run_v0.py` only. V2.2, V3 and v0 0.1 and 0.2 run as before, and all their tests pass.
+
+Measured with the same 4 hand-ins of a Python week with 15 questions (stored page texts, so without page reading):
+
+| | 0.2 | 0.3 |
+|---|---|---|
+| Evaluation of one student | 1,126 to 1,299 s | 66 to 132 s, 91 s on average |
+| Requests to the model for one student | 75 | 24 |
+| The answer about the marks | 6,700 to 10,000 tokens, 261 s | about 1,000 tokens, 23 s |
+| Reports | 3 of 4 | 4 of 4 |
+
+Page reading did not change: about 108 s for a record.
+
+Mistakes in programs (`python -m tests.planted_lists`, 15 invented programs about lists, sets, dictionaries and loops, each one right and with one mistake): no right program was blamed, 12 of 15 mistakes were found and proven. One of the three others was lost because the model named the same correction twice. That is corrected since then.
+
+The marks are higher than those of 0.2 for the same work (Python week 86 to 100, before 78). The reasons of 0.2 were read one by one: most marks were taken away for missing screenshots, for wrong letters of the page reading, for programs that were not repeated in the record, or for scripts that were said to run too early. None of these is a fault of the student. 0.3 asks for the biggest gap before each score instead. When a mark was lowered for one of these reasons all the same, the model judges once more, and the teacher is told when it insists.
+
+Known limits:
+
+- A program is called right when its results for a few inputs are what the question wants. A mistake that needs another input can stay unseen.
+- `follow.py` does not know classes, files, modules such as `random`, and `global`. Such programs go to the model's test as before.
+- The order of texts in a Python set changes from run to run. Here it is always the same, so the real display can have another order.
+- The marks are as unsteady as before, and no teacher has marked this work. Every report stays a draft.
+
+Back to 0.2: `"v0": "0.2"` in `settings.json`. No restart is needed.

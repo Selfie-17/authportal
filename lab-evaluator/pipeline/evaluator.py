@@ -116,13 +116,14 @@ def add_checks(answer, rows, mistakes, task, match=None):
 
 def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_analysis, transcription,
              blank_pages, lab, other_ids, log, guard=gpu_guard, profile_text="", checked=None, context=None,
-             mend=None):
+             mend=None, short=None):
     """Return (evaluation, reasons that block approval, notes for faculty).
 
     checked is None for V2. For V2.1 it is (question rows, mistakes, viva task, manual has a question list, unclear questions).
     V2.2 adds notes for faculty and whether the work belongs to the manual.
     context is only for v0 (context.py): course knowledge around the submission.
     mend is only for v0 as well (marks_repair.py): what Python repairs in the first answer before the model is asked again.
+    short (v0 0.3, short_report.py): the model writes the marks and their reasons only, and Python writes the other fields.
     """
     low = [s["section_id"] for s in transcription["sections"] if s["legibility"] == "low"]
     facts = dict(student_id=record["student_id"], lab=lab, inputs=dict(
@@ -157,9 +158,13 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
         found = drop_references(answer)
         removed[:] = [answer, found]
         return mend is not None or bool(found)  # check() then decides whether the repaired answer is good
-    request = message(pages, record, submission, code_analysis, transcription, asked_for, lab, checked, context)
-    answer = ask(client, prompt, request, asked_for, check, log, guard, repair, early=mend is not None)
-    if mend:
+    cleared = []
+    if short:
+        answer, cleared = short.write(client, prompt, pages, record, submission, transcription, lab, checked, context, check, log, guard, OTHER_TASK, SUBSTITUTE)
+    else:
+        request = message(pages, record, submission, code_analysis, transcription, asked_for, lab, checked, context)
+        answer = ask(client, prompt, request, asked_for, check, log, guard, repair, early=mend is not None)
+    if mend and not short:
         mend.complete(client, prompt, request, answer, submission, transcription, check, log, guard)
     code_pages = handwritten_code_pages(transcription)
     flagged = addressed_to_grader(submission.text, *(s["text"] for s in transcription["sections"]))
@@ -167,6 +172,7 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
     if removed and removed[0] is answer and removed[1]:
         reasons.append(f"The evaluator cited {', '.join(removed[1])}, which are not evidence items. These references were removed. "
                        "The marks were not changed. Check the reasons for the marks.")
+    reasons += cleared
     if checked:
         reasons += question_reasons(checked[0], checked[1], *checked[3:])
     notes = []

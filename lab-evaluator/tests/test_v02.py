@@ -937,9 +937,10 @@ class Window(unittest.TestCase):
             path = Path(folder, "settings.json")
             path.write_text('{"v0": "0.1"}')
             self.assertEqual(options(path)["v0"], "0.1")
-            path.write_text('{"v0": "0.3"}')
+            path.write_text('{"v0": "0.9"}')
             self.assertRaises(ValueError, options, path)
-        self.assertEqual((options()["v0"], V.VERSION), ("0.2", "0.2"))
+        self.assertEqual((options()["v0"], V.VERSION), ("0.3", "0.3"))
+        self.assertEqual(V.READINGS, {"0.1": V.OnePaddleReading, "0.2": V.QuickReading, "0.3": V.ShortReading})
         self.assertEqual((V.OnePaddleReading.__mro__[1], V.QuickReading.__mro__[1]), (V.ReadOnce, V.OnePaddleReading))
 
 

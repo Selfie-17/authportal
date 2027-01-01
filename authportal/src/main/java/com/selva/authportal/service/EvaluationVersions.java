@@ -13,7 +13,7 @@ import java.util.Map;
 public class EvaluationVersions {
     public static final String V0="V0";
     /** The version of v0 that runs now: the same as "v0" in lab-evaluator/pipeline/ingest.py. A finished evaluation names its own. */
-    static final String V0_NOW="0.2";
+    static final String V0_NOW="0.3";
     /** The existing evaluator that people mean by "legacy". V1 and V3 stay available under their own names. */
     static final String LEGACY=LabEvaluationService.V2;
     private static final List<String> ALL=List.of(V0,LabEvaluationService.V1,LabEvaluationService.V2,LabEvaluationService.V3);

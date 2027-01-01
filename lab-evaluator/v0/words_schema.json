@@ -1,0 +1,1 @@
+{"type": "object", "additionalProperties": false, "required": ["misspelt"], "properties": {"misspelt": {"type": "array", "maxItems": 12, "items": {"type": "object", "additionalProperties": false, "required": ["word", "correct"], "properties": {"word": {"type": "string", "minLength": 1, "maxLength": 40}, "correct": {"type": "string", "minLength": 1, "maxLength": 40}}}}}}

@@ -238,7 +238,11 @@ class PortalJobV0(unittest.TestCase):
 
     def test_the_ids_of_the_background_are_kept_in_the_trace_and_not_in_the_reports(self):
         def cite(value):
-            value["faculty_view"]["experiments"][0]["marks"]["dimensions"][1]["rationale"] = "The method fits the task [K1, G1]. It is complete [K99]."
+            text = "The method fits the task [K1, G1]. It is complete [K99]."
+            if "viva" in value:  # 0.3: the short form
+                value["experiments"][0]["marks"]["D2"]["reason"] = text
+            else:
+                value["faculty_view"]["experiments"][0]["marks"]["dimensions"][1]["rationale"] = text
             return value
         row = self.run_job(script=dict(evaluator=lambda value, user: cite(value)))["DEMO001"]
         use = row["context"]["use"]
@@ -286,6 +290,10 @@ class PortalJobV0(unittest.TestCase):
 
     def test_wrong_ids_do_not_cost_a_second_report(self):
         def wrong(value, user):
+            if "viva" in value:  # 0.3 has no ids. A line that the file does not have is left out
+                for d in value["experiments"][0]["marks"].values():
+                    d["places"][0].update(line=9999)
+                return value
             for d in value["faculty_view"]["experiments"][0]["marks"]["dimensions"]:
                 d["evidence_refs"] = ["R1"]
             return value

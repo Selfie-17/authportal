@@ -34,6 +34,30 @@ It never gets a PDF, a page picture, a file address or a student ID. `TextOnly` 
 
 **One reading.** V2.2 shows the pages to Qwen a second and a third time to prove small signs. v0 must not do that. So a small sign that PaddleOCR misread can stay unnoticed by the program, and more doubtful places go to the teacher.
 
+## Version 0.3: Python works out the results, the model writes only the marks
+
+A Python week with 15 questions took 20 minutes for one student with 0.2, and one of four students got no report. Three things were the reason, and 0.3 (1 January 2027) changes them. The five parts with 20 marks each, the instructions for the marks and the kit of V2.2 stay as they are.
+
+| Part | 0.2 | 0.3 |
+|---|---|---|
+| The result of a Python program | `trace.py` followed simple programs only, 369 of 703 real ones of that week. For the others the model calculated every step by hand, up to three times: 37 requests for one student, and often a wrong result for a right program | `follow.py` also knows lists, tuples, sets, dictionaries, functions, sorting with a key, comprehensions and `match`, and gives each `input()` a fitting value. It follows 701 of the 703. Nothing is executed: it is a reader with limits for steps, size and depth |
+| Which file belongs to which question | Six requests to the model | The number in the file name, when every file has its own number (47 of 48 students). Otherwise the finders of V2.2 |
+| "What you did" on the student's page | A description by the model | The result of the student's own program for one input |
+| The answer about the marks | The complete form of V2.2, 6,700 to 10,000 tokens. Most fields never reach a page. Sometimes the answer ran into its limit three times, and no report was left | A short form (`short_report.py`) with a limit for every list and text, about 1,000 tokens. Each mark carries its own places, and only places that exist can be named. Python writes the rest |
+| A description of every file by the model | One request | Left out. Nothing of it is shown in a report |
+| A program in the record when the same program was uploaded | Both were tested, and reading errors of the handwriting looked like mistakes | Only the uploaded copy is tested, because its text is exact |
+| A test that was not certain and proved nothing | "Check with faculty" on the student's page, 13 of 15 questions for one student whose programs were right | The student's page says "Right", because no mistake was found. The teacher gets a note to run the program once |
+| "No screenshots", "the script may run too early", "typing errors in the record" | Could stand in a reason | The instructions forbid it, and Python removes the sentence when it still comes: the model never sees a picture, code reads when each script runs, and a wrong letter of the record can come from the reading. When such a reason lowered a mark, the model judges that mark once more, and the teacher is told when it insists |
+| How a score is found | Reason, then score | The biggest gap first, then the reason, then the score. The scale is the same |
+| A wrong picture address | Could be blamed, for example a backslash, which a browser accepts | Proves nothing, because the pictures are not uploaded |
+| The same values in another order | A mistake | Right, when the question does not speak about an order |
+| The small task before the viva | Written by the model. It often copied an example that did not fit | Made by Python from a program of this student, when Python can follow one |
+| "Record and code do not agree" | Written by the model | Left out. In the checked reports it compared runs with different values, or reading errors |
+
+For other languages than Python the program test of 0.2 stays, with at most two rounds and without the last look with time to think.
+
+**Going back:** write `"v0": "0.2"` (or `"0.1"`) into `lab-evaluator/settings.json`. It counts from the next evaluation on, without a restart. The name "v0.3" in the selection of the portal stays then, but every finished evaluation shows the version that made it.
+
 ## Version 0.2: the same evaluation with less waiting
 
 Version 0.1 needed 12 minutes for a submission on average. Three quarters of the model's time went into one loop: it tested a program, looked at every reported mistake alone, corrected a copy and tested that again. Version 0.2 (31 December 2026) changes the way to the answer, not the marks scheme:
