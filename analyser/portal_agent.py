@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from review_cache import expire
+from review_cache import TTL, expire
 import timeline
 
 import requests
@@ -91,6 +92,9 @@ class Job:
         if self.evaluator == "V3":
             self.config["extraction"] = claim["extraction"]
         self.fresh = claim.get("fresh") is True
+        # A forced re-run must not reuse earlier model answers. Its own stay until it ends, so that it can go on after a pause.
+        # Verified OCR text is always reused.
+        self.answers = CACHE / ("job-" + str(claim["id"])) if self.fresh else CACHE
         self.stop = threading.Event()
         self.last_ack = time.monotonic()
 
@@ -179,8 +183,7 @@ class Job:
         # Off unless the workstation's own settings turn it on.
         if os.getenv("RGUKT_PARTIAL_REPORTS") == "1":
             env["RGUKT_PARTIAL_REPORTS"] = "1"
-        # A forced re-run must not reuse earlier model answers. Verified OCR text is still reused.
-        env["RGUKT_REVIEW_CACHE"] = str(folder / "answers" if self.fresh else CACHE)
+        env["RGUKT_REVIEW_CACHE"] = str(self.answers)
         # Only forward the worker's dedicated log. Its other streams can contain
         # student data or raw validation failures.
         with (folder / "diagnostics.log").open("w+", encoding="utf-8") as events, subprocess.Popen(
@@ -255,6 +258,8 @@ class Job:
                     print(f"Completion request failed ({type(exc).__name__})", flush=True)
             return False
         finally:
+            if self.fresh and self.active():  # it ended. After a pause the answers wait for the rest of the job
+                shutil.rmtree(self.answers, ignore_errors=True)
             self.stop.set()
             thread.join(timeout=1)
 
@@ -274,6 +279,9 @@ def main():
             if time.monotonic() >= next_cleanup:
                 if CACHE.is_dir() and not CACHE.is_symlink():
                     expire(CACHE)
+                    for old in CACHE.glob("job-*"):  # re-runs that were paused and did not go on
+                        if old.is_dir() and not old.is_symlink() and time.time() - old.stat().st_mtime > TTL:
+                            shutil.rmtree(old, ignore_errors=True)
                 next_cleanup = time.monotonic() + 3600
             claim = portal.claim()
             if claim:

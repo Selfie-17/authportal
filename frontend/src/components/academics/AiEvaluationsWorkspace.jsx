@@ -40,6 +40,12 @@ function isActiveJob(job) {
   return job.status === 'QUEUED' || job.status === 'RUNNING';
 }
 
+/** What was done with evaluations that are not finished. */
+const DONE = { PAUSE: 'Paused', CONTINUE: 'Back in the queue', CANCEL: 'Cancelled' };
+const canPause = (job) => job.canControl && isActiveJob(job);
+const isPaused = (job) => job.canControl && job.status === 'PAUSED';
+const evaluationCount = (n) => `${n} ${n === 1 ? 'evaluation' : 'evaluations'}`;
+
 function CircleCheck({ checked, disabled, indeterminate, onChange, label }) {
   return (
     <button
@@ -135,7 +141,7 @@ function JobMenu({ label, items }) {
   );
 }
 
-function JobDialog({ title, busy, ready = true, error, confirmLabel, onConfirm, onClose, children }) {
+function JobDialog({ title, busy, ready = true, error, confirmLabel, closeLabel = 'Cancel', onConfirm, onClose, children }) {
   const cancel = useRef(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -156,7 +162,7 @@ function JobDialog({ title, busy, ready = true, error, confirmLabel, onConfirm, 
           <Notice error>{error}</Notice>
         </div>
         <div className="aie-modal-foot">
-          <button type="button" ref={cancel} className="aie-btn-outline" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="button" ref={cancel} className="aie-btn-outline" disabled={busy} onClick={onClose}>{closeLabel}</button>
           <button type="button" className="aie-send-btn" disabled={busy || !ready} onClick={onConfirm}>{busy ? 'Please wait…' : confirmLabel}</button>
         </div>
       </div>
@@ -174,8 +180,9 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [reportFilter, setReportFilter] = useState('');
   const [retryingId, setRetryingId] = useState(null);
+  const [controlling, setControlling] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  // The open dialog: { kind: 'rerun' | 'export', job, student? }
+  // The open dialog: { kind: 'rerun' | 'export', job, student? } or { kind: 'cancel', jobs }
   const [dialog, setDialog] = useState(null);
   const [dialogBusy, setDialogBusy] = useState(false);
   const sending = useRef(false); // two quick clicks arrive before the state changes
@@ -233,13 +240,37 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
     }
   };
 
+  /** Pause, continue or cancel. An evaluation that has finished in the meantime stays as it is. */
+  const control = async (action, chosen) => {
+    const { changed, unchanged } = await sendAcademic(`${EVAL_API}/control`, { action, ids: chosen.map((j) => j.id) }, 'POST');
+    setNotice(`${DONE[action]}: ${evaluationCount(changed)}.${unchanged ? ` ${evaluationCount(unchanged)} had changed already and stayed the same.` : ''}${
+      action === 'PAUSE' && changed ? ' The workstation stops within 15 seconds. Finished students are kept for one day.' : ''}`);
+    setReloadTick((v) => v + 1);
+  };
+
+  const handleControl = async (action, chosen) => {
+    if (sending.current) return;
+    sending.current = true;
+    setControlling(true);
+    setError('');
+    setNotice('');
+    try {
+      await control(action, chosen);
+    } catch (e) {
+      setError(e.message || 'That did not work. Try again.');
+    } finally {
+      sending.current = false;
+      setControlling(false);
+    }
+  };
+
   const openDialog = (next) => {
     setDialogError('');
     setRerunWith('');
     setDialog(next);
   };
 
-  const profiled = dialog?.job.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile);
+  const profiled = dialog?.job?.workMeta?.length > 0 && dialog.job.workMeta.every((w) => w.v2Profile);
   const rerunWith = evaluatorFor(chosenRerun, evaluators, profiled);
 
   const confirmDialog = async () => {
@@ -253,6 +284,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       if (kind === 'export') {
         await downloadEvaluations({ jobId: job.id });
         setNotice('Evaluation ZIP downloaded.');
+      } else if (kind === 'cancel') {
+        await control('CANCEL', dialog.jobs);
       } else {
         const body = { evaluator: rerunWith, ...(student && { students: [{ workId: student.workId, studentId: student.studentId }] }) };
         const queued = await sendAcademic(`${EVAL_API}/${encodeURIComponent(job.id)}/force-rerun`, body, 'POST');
@@ -289,6 +322,10 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
       : jobDetail.results;
   }, [jobDetail, reportFilter]);
 
+  const running = jobs.filter(canPause);
+  const paused = jobs.filter(isPaused);
+  const open = [...running, ...paused];
+
   return (
     <div className="aie-reports-wrap">
       <div className="aie-section-bar">
@@ -296,7 +333,10 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
           <h2 className="aie-section-title">Evaluation Jobs</h2>
           <p className="aie-section-sub">Private drafts visible only to the requesting administrator.</p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="aie-job-controls">
+          {running.length > 1 && <button type="button" className="aie-btn-pause" disabled={controlling} onClick={() => handleControl('PAUSE', running)}>Pause all ({running.length})</button>}
+          {paused.length > 1 && <button type="button" className="aie-btn-continue" disabled={controlling} onClick={() => handleControl('CONTINUE', paused)}>Continue all ({paused.length})</button>}
+          {open.length > 1 && <button type="button" className="aie-btn-stop" disabled={controlling} onClick={() => openDialog({ kind: 'cancel', jobs: open })}>Cancel all ({open.length})</button>}
           <button type="button" className="aie-btn-ghost" onClick={() => setComparing(true)}>Compare versions</button>
           <button type="button" className="aie-btn-ghost" onClick={() => setReloadTick((v) => v + 1)}>
             Refresh
@@ -335,7 +375,8 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                 const total = job.totalStudents || 0;
                 const pct = total > 0 ? Math.min(100, Math.round(((job.reportCount || 0) / total) * 100)) : 0;
                 const isSelected = selectedJobId === job.id;
-                const tone = job.status === 'COMPLETED' ? 'good' : isActiveJob(job) ? 'info' : (job.status === 'PARTIAL' || job.status === 'NEEDS_REVIEW') ? 'warn' : 'bad';
+                const tone = job.status === 'COMPLETED' ? 'good' : isActiveJob(job) ? 'info' : job.status === 'CANCELLED' ? 'neutral'
+                  : ['PARTIAL', 'NEEDS_REVIEW', 'PAUSED'].includes(job.status) ? 'warn' : 'bad';
                 return (
                   <tr key={job.id} className={isSelected ? 'aie-row-selected' : ''}>
                     <td data-label="Subject / Lab"><strong>{meta ? meta.courseName : job.workIds.map((id) => `#${id}`).join(', ')}</strong></td>
@@ -348,7 +389,7 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                     <td data-label="Students">{total || '—'}</td>
                     <td data-label="Reports">{job.reportCount}</td>
                     <td data-label="Result">
-                      {isActiveJob(job) ? (
+                      {isActiveJob(job) || job.status === 'PAUSED' ? (
                         <span className="aie-job-stage">{job.message || 'Waiting for worker'}</span>
                       ) : (
                         <div className="aie-progress-wrap">
@@ -380,7 +421,14 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
                       {job.evaluator === 'V3' && (
                         <button type="button" className="aie-btn-ghost" onClick={() => setProgressOf(job.id)}>Progress</button>
                       )}
-                      {isActiveJob(job) && !(job.evaluator === 'V3' && job.reportCount > 0) ? (
+                      {job.canControl ? (
+                        <>
+                          {isPaused(job)
+                            ? <button type="button" className="aie-btn-continue" disabled={controlling} onClick={() => handleControl('CONTINUE', [job])}>Continue</button>
+                            : <button type="button" className="aie-btn-pause" disabled={controlling} onClick={() => handleControl('PAUSE', [job])}>Pause</button>}
+                          <button type="button" className="aie-btn-stop" disabled={controlling} onClick={() => openDialog({ kind: 'cancel', jobs: [job] })}>Cancel</button>
+                        </>
+                      ) : isActiveJob(job) && !(job.evaluator === 'V3' && job.reportCount > 0) ? (
                         <span className="aie-muted-sm">Processing…</span>
                       ) : (
                         <button
@@ -516,6 +564,20 @@ function ReportsTab({ refreshSignal, onJobCountChange }) {
             <li>No email is sent.</li>
             <li>The latest submission of each student is used.</li>
             <li>Marks that a teacher already approved do not change. The new draft waits for the teacher.</li>
+          </ul>
+        </JobDialog>
+      )}
+      {dialog?.kind === 'cancel' && (
+        <JobDialog title={dialog.jobs.length === 1 ? 'Cancel this evaluation?' : `Cancel ${dialog.jobs.length} evaluations?`} busy={dialogBusy} error={dialogError}
+          onConfirm={confirmDialog} onClose={() => setDialog(null)} closeLabel="Keep" confirmLabel={`Yes, cancel ${evaluationCount(dialog.jobs.length)}`}>
+          <p style={{ marginTop: 0 }}>
+            {dialog.jobs.length === 1 && dialog.jobs[0].workMeta?.[0] ? <><strong>{dialog.jobs[0].workMeta[0].courseName}, week {dialog.jobs[0].workMeta[0].weekNumber}</strong>: </> : null}
+            <strong>{dialog.jobs.reduce((sum, j) => sum + (j.totalStudents || 0), 0)}</strong> students will get no report from {dialog.jobs.length === 1 ? 'this evaluation' : 'these evaluations'}.
+          </p>
+          <ul className="aie-dialog-list">
+            <li>This cannot be undone. To stop only for a while, use Pause.</li>
+            <li>Earlier reports and approved marks stay.</li>
+            <li>The students are free again, so you can start a new evaluation at once.</li>
           </ul>
         </JobDialog>
       )}
@@ -780,6 +842,11 @@ export default function AiEvaluationsWorkspace({ initialWorkId = null }) {
     } else if (evalInfo?.status === 'RUNNING') {
       evalLabel = 'Running';
       evalTone = 'info';
+      locked = true;
+      eligible = false;
+    } else if (evalInfo?.status === 'PAUSED') {
+      evalLabel = 'Paused';
+      evalTone = 'warn';
       locked = true;
       eligible = false;
     } else if (evalInfo?.status === 'EVALUATED') {

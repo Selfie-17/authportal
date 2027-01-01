@@ -56,7 +56,7 @@ sudo ./3-gateway.sh PUBLIC_HOST OLD_PUBLIC_HOST $B
 ./check.sh https://PUBLIC_HOST
 ```
 
-`target/portal.jar` is a link to the version that runs. For a new version, change the link and run `systemctl --user restart rgukt-portal`. Never do that while an evaluation runs.
+`target/portal.jar` is a link to the version that runs. For a new version, change the link and run `systemctl --user restart rgukt-portal`. Never do that while an evaluation runs: pause it first on the page with the evaluation reports, and continue it afterwards.
 
 **Google Cloud console, by hand:** open the OAuth client of the portal and add both addresses under "Authorized redirect URIs". Without the first one, Google sign-in at the new address ends with `redirect_uri_mismatch`. Every other address where people sign in needs its own line too, exactly as the browser shows it: for the site on port 80 of this computer `http://localhost/login/oauth2/code/google`, with `http` and without a port.
 

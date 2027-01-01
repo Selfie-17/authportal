@@ -29,6 +29,11 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class LabEvaluationService {
     private static final long LEASE_MS = 600_000L;
+    private static final String CANCELLED = "Cancelled by the administrator.";
+    /** Results that were finished when the pause came are not thrown away. */
+    private static final String DELIVERING = "('RUNNING','PAUSED')";
+    /** Not over yet: these students are still held. */
+    private static final Set<String> OPEN = Set.of("QUEUED","RUNNING","PAUSED");
     private static final Set<String> PROFILES = Set.of("data_structures_lab","oop_java_lab",
             "data_science_python_lab","web_technologies_lab","ann_lab","ads_python_lab");
     private static final String SUMMARY =
@@ -328,7 +333,7 @@ public class LabEvaluationService {
         Map<String, Map<String, Object>> statuses = new LinkedHashMap<>();
         // Reports are private to the administrator who asked for them, but work that is being evaluated is busy for everyone.
         db.query("""
-                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.evaluator,j.evaluator_version,j.owner_id=? AS mine,v.decision,v.note
+                SELECT s.job_id,s.student_id,s.state,s.revision,s.marks,s.message,j.evaluator,j.evaluator_version,j.owner_id=? AS mine,j.state='PAUSED' AS paused,v.decision,v.note
                 FROM lab_evaluation_students s JOIN lab_evaluation_jobs j ON j.id=s.job_id
                 LEFT JOIN lab_evaluation_reviews v ON v.job_id=s.job_id AND v.work_id=s.work_id AND v.student_id=s.student_id
                 WHERE s.work_id=? AND (j.owner_id=? OR s.active=1)
@@ -342,7 +347,7 @@ public class LabEvaluationService {
             if (noReport && statuses.containsKey(student)
                     && "EVALUATED".equals(statuses.get(student).get("status"))) return;
             var entry=new LinkedHashMap<String,Object>();
-            entry.put("status",state);
+            entry.put("status",rs.getBoolean("paused") && !noReport && !"EVALUATED".equals(state) ? "PAUSED" : state);
             entry.put("evaluator",evaluatorName(rs.getString("evaluator"),rs.getString("evaluator_version")));
             if (rs.getBoolean("mine")) entry.put("jobId",rs.getString("job_id"));
             if (noReport) entry.put("message",rs.getString("message"));
@@ -400,12 +405,45 @@ public class LabEvaluationService {
         return response;
     }
 
+    public enum Control { PAUSE, CONTINUE, CANCEL }
+
+    /**
+     * Pauses, continues or cancels evaluations of this administrator. The workstation hears of it with its next sign of life, within 15 seconds.
+     * A pause keeps the place in the queue and, on the workstation for one day, the students that are finished. Nobody else can be asked to
+     * evaluate them meanwhile. A cancelled job frees its students and delivers nothing. Reports of other jobs stay as they are.
+     */
+    public Map<String,Object> control(User actor,Control action,List<String> ids) {
+        admin(actor);
+        require(action!=null && ids!=null && !ids.isEmpty() && ids.size()<=500 && ids.stream().noneMatch(Objects::isNull),"Choose at least one evaluation.");
+        var chosen=new LinkedHashSet<>(ids);
+        int changed=0;
+        for (String id:chosen) if (Boolean.TRUE.equals(tx.execute(status -> control(actor,action,id)))) changed++;
+        log.info("ai_job action={} jobs={} unchanged={}",action.name().toLowerCase(Locale.ROOT),changed,chosen.size()-changed);
+        return Map.of("changed",changed,"unchanged",chosen.size()-changed);
+    }
+
+    private boolean control(User actor,Control action,String id) {
+        String mine=" WHERE id=? AND owner_id=? AND evaluator<>'V3' AND state IN ";
+        boolean done=switch (action) {
+            // The lease stays: results that are on their way at this moment are still saved.
+            case PAUSE -> db.update("UPDATE lab_evaluation_jobs SET state='PAUSED',message='Paused by the administrator.'"+mine+"('QUEUED','RUNNING')",id,actor.getId())==1;
+            // A pause is no failed start, so it does not count towards the three starts of a job.
+            case CONTINUE -> db.update("UPDATE lab_evaluation_jobs SET state='QUEUED',lease_id=NULL,attempts=0,message='Waiting for the evaluation workstation.'"
+                    +mine+"('PAUSED')",id,actor.getId())==1;
+            case CANCEL -> db.update("UPDATE lab_evaluation_jobs SET state='CANCELLED',lease_id=NULL,notification='NOT_SENT',finished_ms=?,message=?"
+                    +mine+"('QUEUED','RUNNING','PAUSED')",System.currentTimeMillis(),CANCELLED,id,actor.getId())==1;
+        };
+        if (done && action==Control.CANCEL) db.update("UPDATE lab_evaluation_students SET state='FAILED',message=? WHERE job_id=?",CANCELLED,id);
+        else if (done) db.update("UPDATE lab_evaluation_students SET state='QUEUED' WHERE job_id=?",id);
+        return done;
+    }
+
     private Source finished(User actor, String jobId) {
         admin(actor);
         var source = db.query("SELECT state,request_json,result_json,rerun_of,silent,evaluator FROM lab_evaluation_jobs WHERE id=? AND owner_id=?",
                 (rs, n) -> new Source(rs.getString(1), decode(rs.getString(2), JobPayload.class), rs.getString(3), rs.getString(4), rs.getBoolean(5), rs.getString(6)),
                 jobId, actor.getId()).stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Job not found."));
-        require(!"QUEUED".equals(source.state()) && !"RUNNING".equals(source.state()), "Wait for this job to finish before running it again.");
+        require(!OPEN.contains(source.state()), "Wait for this job to finish before running it again.");
         return source;
     }
 
@@ -467,7 +505,7 @@ public class LabEvaluationService {
         data.put("workIds",workIds);
         data.put("workMeta",Arrays.stream(workIds).filter(workLookup::containsKey).map(workLookup::get).toList());
         data.put("totalStudents",r.get("students"));
-        boolean finished=!"QUEUED".equals(state) && !"RUNNING".equals(state);
+        boolean finished=!OPEN.contains(state);
         int reports=((Number) r.get("reports")).intValue(),failed=((Number) r.get("failed")).intValue();
         data.put("reportCount",reports);
         // Counted here and not read from the skipped column, which included failed students in older jobs.
@@ -475,6 +513,7 @@ public class LabEvaluationService {
         data.put("skipped",finished ? Math.max(0,((Number) r.get("students")).intValue()-reports-failed) : 0);
         data.put("canRetry",finished && failed>0);
         data.put("canRerun",finished);
+        data.put("canControl",!finished && !V3.equals(r.get("evaluator")));
         data.put("rerunOf",r.get("rerun_of"));
         data.put("runNo",r.get("run_no"));
         data.put("silent",r.get("silent"));
@@ -567,7 +606,7 @@ public class LabEvaluationService {
         var data=summary(row,loadWorkLookup(new HashSet<>(List.of(decode((String) row.get("work_ids"),Long[].class)))));
         long now=System.currentTimeMillis();
         Number created=(Number) row.get("created_ms"),started=(Number) row.get("started_ms"),finished=(Number) row.get("finished_ms");
-        boolean active=Set.of("QUEUED","RUNNING").contains((String) row.get("state"));
+        boolean active=OPEN.contains((String) row.get("state"));
         long end=finished!=null ? finished.longValue() : now;
         data.put("serverTime",now);
         data.put("starts",row.get("attempts"));
@@ -672,11 +711,13 @@ public class LabEvaluationService {
                 """,Long.class,System.currentTimeMillis());
     }
 
-    private Running active(String id,String lease) {
+    private Running active(String id,String lease) { return held(id,lease,"('RUNNING')"); }
+
+    private Running held(String id,String lease,String states) {
         return db.query("""
                 SELECT owner_id,request_json,silent,evaluator FROM lab_evaluation_jobs
-                WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,(rs,n)->new Running(rs.getLong(1),decode(rs.getString(2),JobPayload.class),rs.getBoolean(3),rs.getString(4)),
+                WHERE id=? AND lease_id=? AND lease_until>? AND state IN
+                """+states,(rs,n)->new Running(rs.getLong(1),decode(rs.getString(2),JobPayload.class),rs.getBoolean(3),rs.getString(4)),
                 id,lease,System.currentTimeMillis()).stream().findFirst().orElseThrow(LeaseExpired::new);
     }
 
@@ -815,7 +856,7 @@ public class LabEvaluationService {
     }
 
     public void complete(String id,String lease,ResultBatch batch) {
-        var job=active(id,lease);
+        var job=held(id,lease,DELIVERING);
         int count=validate(job.payload(),batch,job.evaluator());
         int failed=(int) batch.results().stream().filter(r -> "FAILED".equals(r.status())).count();
         int skipped=batch.results().size()-count-failed;
@@ -829,8 +870,8 @@ public class LabEvaluationService {
         int updated=db.update("""
                 UPDATE lab_evaluation_jobs SET state=?,reports=?,skipped=?,result_json=?,message=?,lease_id=NULL,notification=?,evaluator_version=?,
                     finished_ms=?,timing_json=?
-                WHERE id=? AND lease_id=? AND state='RUNNING' AND lease_until>?
-                """,state,count,skipped,encode(new ResultBatch(batch.results().stream().map(Result::withoutArtifacts).toList())),
+                WHERE id=? AND lease_id=? AND lease_until>? AND state IN
+                """+DELIVERING,state,count,skipped,encode(new ResultBatch(batch.results().stream().map(Result::withoutArtifacts).toList())),
                 message,mail?"PENDING":"NOT_SENT",batch.evaluatorVersion(),now,times,id,lease,now);
         if(updated!=1) throw new LeaseExpired();
         db.update("DELETE FROM lab_evaluation_students WHERE job_id=?",id);

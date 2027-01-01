@@ -238,7 +238,7 @@ function JobReports({ id }) {
   </div>;
 }
 
-const active = job => ['QUEUED', 'RUNNING'].includes(job.status);
+const active = job => ['QUEUED', 'RUNNING', 'PAUSED'].includes(job.status);
 export function EvaluationJobs({ revision }) {
   const [jobs, setJobs] = useState([]);
   const [selected, select] = useState(null);

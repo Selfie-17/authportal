@@ -785,6 +785,74 @@ test('issue 172: older feedback never replaces newer feedback, and the typed tex
   assert.equal(text, 'both texts');
 });
 
+test('AI evaluation jobs: pause, continue and cancel, one by one or all together', { skip }, async () => {
+  const job = (id, weekNumber, more) => ({
+    id, createdAt: '2026-01-15T10:00:00Z', status: 'QUEUED', workIds: [11], workMeta: [{ courseName: LAB.labName, weekNumber, sectionName: '1', branch: 'CSE' }], totalStudents: 20, reportCount: 0, skipped: 0, failed: 0,
+    canRetry: false, canRerun: false, canControl: true, runNo: 1, silent: false, notification: 'NOT_SENT', message: 'Waiting for the evaluation workstation.', evaluator: 'V0', evaluatorName: 'v0.4', ...more,
+  });
+  const jobs = [job('a', 1, { status: 'RUNNING', message: 'Evaluating submission 7 of 20' }), job('b', 2), job('c', 3),
+    job('d', 4, { status: 'COMPLETED', canControl: false, canRerun: true, reportCount: 20 }), job('v3', 5, { status: 'RUNNING', evaluator: 'V3', canControl: false })];
+  const after = { PAUSE: ['PAUSED', 'Paused by the administrator.'], CONTINUE: ['QUEUED', 'Waiting for the evaluation workstation.'], CANCEL: ['CANCELLED', 'Cancelled by the administrator.'] };
+  let refuse = false;
+  await open('/admin/academics?tab=ai-export', 'ADMIN', (url, method, body) => {
+    if (url.pathname.endsWith('/control') && method === 'POST') {
+      if (refuse) fail(500);
+      const { action, ids } = page.requests.at(-1).body;
+      for (const j of jobs.filter((x) => ids.includes(x.id))) Object.assign(j, { status: after[action][0], message: after[action][1], canControl: action !== 'CANCEL', canRerun: action === 'CANCEL' });
+      return { changed: ids.length, unchanged: 0 };
+    }
+    if (url.pathname.endsWith('/ai-evaluations')) return jobs;
+    return evaluation(url, method, body);
+  });
+  await page.until(shows('Evaluation Reports'));
+  await page.click('Evaluation Reports');
+  await page.until(shows('Evaluating submission 7 of 20'));
+  const row = (n) => `document.querySelectorAll('.aie-jobs tbody tr')[${n}]`;
+  const buttons = (n) => page.run(`[...${row(n)}.querySelectorAll('.aie-job-actions > button:not(.aie-menu-trigger)')].map((b) => b.textContent)`);
+  const press = (n, label) => page.run(`[...${row(n)}.querySelectorAll('button')].find((b) => b.textContent === '${label}').click()`);
+  const states = () => page.run("[...document.querySelectorAll('.aie-jobs td[data-label=Status]')].map((e) => e.innerText.trim())");
+  const sent = () => page.requests.filter((r) => r.url.pathname.endsWith('/control')).map((r) => r.body);
+  assert.deepEqual([await buttons(0), await buttons(3), await buttons(4)], [['Pause', 'Cancel'], ['View Results'], ['Progress']]); // finished work and V3 cannot be paused
+
+  await press(0, 'Pause');
+  await page.until(`${shows('Paused: 1 evaluation.')} && ${row(0)}.innerText.includes('PAUSED')`);
+  assert.deepEqual([await buttons(0), await states()], [['Continue', 'Cancel'], ['PAUSED', 'QUEUED', 'QUEUED', 'COMPLETED', 'RUNNING']]);
+  await press(0, 'Continue');
+  await page.until(`${shows('Back in the queue: 1 evaluation.')} && !${row(0)}.innerText.includes('PAUSED')`);
+  await page.until(shows('Pause all (3)')); // the list loads again after the message
+  await page.click('Pause all (3)');
+  await page.until(shows('Paused: 3 evaluations.'));
+  await page.until(shows('Continue all (3)'));
+  await page.click('Continue all (3)');
+  await page.until(shows('Back in the queue: 3 evaluations.'));
+  assert.deepEqual(sent().map((b) => `${b.action} ${b.ids}`), ['PAUSE a', 'CONTINUE a', 'PAUSE a,b,c', 'CONTINUE a,b,c']);
+
+  await page.until(shows('Pause all (3)'));
+  // Cancelling asks first. "Keep" and Escape change nothing.
+  await press(1, 'Cancel');
+  await page.until(shows('Cancel this evaluation?'));
+  assert.match(await page.text(), /week 2: 20 students will get no report[\s\S]*cannot be undone[\s\S]*Earlier reports and approved marks stay/);
+  await page.click('Keep');
+  await page.until("!document.querySelector('.aie-modal')");
+  assert.equal(sent().length, 4);
+  refuse = true;
+  await press(1, 'Cancel');
+  await page.click('Yes, cancel 1 evaluation');
+  await page.until("document.querySelector('.aie-modal')?.innerText.includes('Synthetic failure')");
+  refuse = false;
+  await page.click('Yes, cancel 1 evaluation');
+  await page.until(`!document.querySelector('.aie-modal') && ${row(1)}.innerText.includes('CANCELLED')`);
+  assert.deepEqual(await buttons(1), ['View Results']);
+  await page.until(shows('Cancel all (2)'));
+  await page.click('Cancel all (2)');
+  await page.until(shows('Cancel 2 evaluations?'));
+  assert.match(await page.text(), /40 students/);
+  await page.click('Yes, cancel 2 evaluations');
+  await page.until(`${shows('Cancelled: 2 evaluations.')} && !document.querySelector('.aie-btn-stop')`);
+  assert.deepEqual([sent().at(-1), await states()], [{ action: 'CANCEL', ids: ['a', 'c'] }, ['CANCELLED', 'CANCELLED', 'CANCELLED', 'COMPLETED', 'RUNNING']]);
+  assert.equal(await page.run("document.querySelectorAll('.aie-btn-pause, .aie-btn-stop').length"), 0);
+});
+
 test('AI evaluation jobs: true counts, forced re-run after a confirmation, and the evaluation ZIP', { skip }, async () => {
   const job = (id, more) => ({
     id, createdAt: '2026-01-15T10:00:00Z', status: 'PARTIAL', workIds: [11], workMeta: [{ courseName: LAB.labName, weekNumber: 1, sectionName: '1', branch: 'CSE' }],

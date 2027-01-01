@@ -253,6 +253,69 @@ class EvaluationRerunTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void pausedWorkWaitsGoesOnAndCancelledWorkFreesItsStudents() throws Exception {
+        String job = queue();
+        var one = List.of(job);
+        // It waits: the workstation does not get it, and its students stay taken.
+        assertThat(jobs.control(admin, Control.PAUSE, one)).containsEntry("changed", 1).containsEntry("unchanged", 0);
+        assertThat(jobs.claim()).isNull();
+        assertThat(jobs.detail(admin, job)).containsEntry("status", "PAUSED").containsEntry("canControl", true).containsEntry("canRerun", false);
+        assertThatThrownBy(this::queue).isInstanceOf(DuplicateEvaluationException.class);
+        assertThatThrownBy(() -> jobs.forceRerun(admin, job, null, "V1")).isInstanceOf(IllegalArgumentException.class);
+        var shown = (Map<String, Map<String, Object>>) jobs.studentStatuses(admin, week).get("statuses");
+        assertThat(shown.get(IDS.get(0))).containsEntry("status", "PAUSED");
+        assertThat(jobs.control(admin, Control.PAUSE, one)).containsEntry("changed", 0).containsEntry("unchanged", 1);
+
+        // While it runs: the next sign of life is refused, so the workstation stops. Pauses do not use up its three starts.
+        for (int i = 0; i < 4; i++) {
+            assertThat(jobs.control(admin, Control.CONTINUE, one)).containsEntry("changed", 1);
+            var claim = jobs.claim();
+            assertThat(claim.id()).isEqualTo(job);
+            jobs.heartbeat(job, claim.lease());
+            jobs.control(admin, Control.PAUSE, one);
+            assertThatThrownBy(() -> jobs.heartbeat(job, claim.lease())).isInstanceOf(LeaseExpired.class);
+            assertThatThrownBy(() -> jobs.fail(job, claim.lease(), "stopped")).isInstanceOf(LeaseExpired.class);
+        }
+        jobs.control(admin, Control.CONTINUE, one);
+        var claim = jobs.claim();
+        // Results that were ready in the moment of the pause are saved.
+        jobs.control(admin, Control.PAUSE, one);
+        jobs.complete(job, claim.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toList()));
+        assertThat(jobs.detail(admin, job)).containsEntry("status", "COMPLETED").containsEntry("reportCount", 3).containsEntry("canControl", false);
+        for (var action : Control.values()) assertThat(jobs.control(admin, action, one)).containsEntry("changed", 0);
+
+        // Cancelled while it runs: nothing is delivered any more, nobody gets a mail, earlier reports stay, and everyone is free again.
+        String second = (String) jobs.forceRerun(admin, job, null, "V1").get("id");
+        var late = jobs.claim();
+        assertThat(jobs.control(admin, Control.CANCEL, List.of(second, job))).containsEntry("changed", 1).containsEntry("unchanged", 1);
+        assertThatThrownBy(() -> jobs.complete(second, late.lease(), new ResultBatch(IDS.stream().map(id -> row(id, "DRAFT", 20, null, null)).toList())))
+                .isInstanceOf(LeaseExpired.class);
+        assertThat(jobs.detail(admin, second)).containsEntry("status", "CANCELLED").containsEntry("reportCount", 0).containsEntry("canRerun", true);
+        assertThat(jobs.times(admin, second).get("finishedAt")).isNotNull();
+        assertThat(jobs.claim()).isNull();
+        shown = (Map<String, Map<String, Object>>) jobs.studentStatuses(admin, week).get("statuses");
+        assertThat(shown.get(IDS.get(0))).containsEntry("status", "EVALUATED").containsEntry("jobId", job);
+        String third = queue();
+
+        // Only the administrator who asked for it.
+        assertThat(jobs.control(other, Control.CANCEL, List.of(third))).containsEntry("changed", 0);
+        assertThatThrownBy(() -> jobs.control(users.findByEmail("rerun.t@example.test").orElseThrow(), Control.CANCEL, List.of(third))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> jobs.control(admin, Control.PAUSE, List.of())).isInstanceOf(IllegalArgumentException.class);
+        jdbc.update("UPDATE lab_evaluation_jobs SET evaluator='V3' WHERE id=?", third);
+        assertThat(jobs.control(admin, Control.PAUSE, List.of(third))).containsEntry("changed", 0);
+        jdbc.update("UPDATE lab_evaluation_jobs SET evaluator='V1' WHERE id=?", third);
+        var mvc = MockMvcBuilders.webAppContextSetup(app).apply(springSecurity()).build();
+        String url = "/api/academics/ai-evaluations/control";
+        mvc.perform(post(url).with(user(new CustomUserDetails(admin))).contentType("application/json").content("{\"action\":\"CANCEL\",\"ids\":[\"" + third + "\"]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.changed").value(1));
+        mvc.perform(post(url).with(user(new CustomUserDetails(admin))).contentType("application/json").content("{\"action\":\"DELETE\",\"ids\":[\"x\"]}"))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(post(url).with(user(new CustomUserDetails(students.get(0)))).contentType("application/json").content("{\"action\":\"CANCEL\",\"ids\":[\"x\"]}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void simultaneousClicksQueueOneRun() throws Exception {
         String job = queue();
         finish(IDS.stream().map(id -> row(id, "DRAFT", 10, null, null)).toArray(Result[]::new));

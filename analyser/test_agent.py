@@ -2,6 +2,7 @@
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -141,7 +142,32 @@ sys.exit(%d)
                 used = process.call_args.kwargs["env"]["RGUKT_REVIEW_CACHE"]
             self.assertEqual(used == str(CACHE), shared)
             self.assertNotIn("RGUKT_PARTIAL_REPORTS", process.call_args.kwargs["env"])
-            self.assertEqual(used.startswith(folder), not shared)
+            self.assertEqual(used == str(CACHE / "job-job-1"), not shared)
+
+    def test_a_paused_job_stops_soon_and_a_forced_run_keeps_its_answers_until_it_ends(self):
+        for paused in (True, False):
+            with self.subTest(paused=paused), tempfile.TemporaryDirectory() as d:
+                cache, path = Path(d) / "cache", Path(d) / "worker.py"
+                path.write_text("""import os, sys, time
+from pathlib import Path
+kept = Path(os.environ['RGUKT_REVIEW_CACHE']); kept.mkdir(parents=True); (kept/'review-one').write_text('finished student')
+%s
+(Path(sys.argv[1])/'result.json').write_text('{"results":[]}')
+""" % ("time.sleep(60)" if paused else ""))
+                calls = []
+
+                def answer(url, **more):
+                    calls.append(url.rsplit("/", 1)[1])
+                    return reply(content=ARCHIVE) if url.endswith("download") else reply(409 if url.endswith("heartbeat") else 204)
+                self.post.side_effect = answer
+                with patch("portal_agent.CACHE", cache), patch("portal_agent.WORKER", path), patch("portal_agent.HEARTBEAT", 1 if paused else 30), \
+                        patch("sys.stdout", new_callable=io.StringIO):
+                    started = time.monotonic()
+                    self.assertEqual(Job(self.portal, dict(CLAIM, fresh=True)).run(), not paused)
+                self.assertLess(time.monotonic() - started, 15)
+                self.assertEqual((cache / "job-job-1/review-one").is_file(), paused)
+                # A paused job has not failed: the portal hears nothing more about it.
+                self.assertEqual([c for c in calls if c != "heartbeat"], ["download"] if paused else ["download", "complete"])
 
     def test_only_the_selected_evaluator_runs(self):
         def attempt(claim, answer, python=Path("/bin/true")):

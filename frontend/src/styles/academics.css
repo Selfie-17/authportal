@@ -4137,6 +4137,35 @@
   color: #0f172a;
 }
 
+/* Pause, continue and cancel an evaluation: amber, green, red */
+.aie-job-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.aie-btn-pause,
+.aie-btn-continue,
+.aie-btn-stop {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aie-btn-pause { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+.aie-btn-continue { border-color: #86efac; background: #f0fdf4; color: #166534; }
+.aie-btn-stop { border-color: #fecaca; background: #fff; color: #b91c1c; }
+.aie-btn-pause:hover { background: #fef3c7; }
+.aie-btn-continue:hover { background: #dcfce7; }
+.aie-btn-stop:hover { background: #fef2f2; }
+.aie-btn-pause:disabled,
+.aie-btn-continue:disabled,
+.aie-btn-stop:disabled { opacity: 0.55; cursor: default; }
+
 .aie-link-btn {
   background: none;
   border: 0;

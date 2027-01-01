@@ -60,6 +60,14 @@ public class LabEvaluationController {
         graph.decide(principal.getUser(), linkId, decision.status());
     }
 
+    public record ControlRequest(LabEvaluationService.Control action, List<String> ids) {}
+
+    /** Pauses, continues or cancels evaluations that are not finished. */
+    @PostMapping("/control")
+    public Map<String,Object> control(@AuthenticationPrincipal CustomUserDetails principal, @RequestBody ControlRequest request) {
+        return jobs.control(principal.getUser(), request.action(), request.ids());
+    }
+
     @GetMapping("/student-statuses")
     public ResponseEntity<?> studentStatuses(@AuthenticationPrincipal CustomUserDetails principal,
                                              @RequestParam long workId) {

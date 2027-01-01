@@ -383,7 +383,7 @@ Known limits:
 
 Back to 0.2: `"v0": "0.2"` in `settings.json`. No restart is needed.
 
-## v0 0.4: LangGraph, LangChain, a second look with tools, hints (2027-01-01, not live yet)
+## v0 0.4: LangGraph, LangChain, a second look with tools, hints (2027-01-01)
 
 What 0.4 does is listed in `docs/EVALUATOR_V0.md`. New modules: `pipeline/flow.py`, `pipeline/second_look.py`, `pipeline/course_notes.py`, `pipeline/hints.py`. `StepReading` in `portal_run_v0.py` switches them on. 0.1 to 0.3, V2.2 and V3 run as before.
 
@@ -394,9 +394,22 @@ Checked without the real model:
 - LangSmith settings are removed before the packages are loaded, and no connection is opened during an evaluation. The comparison tool refuses every student that is not one of its three invented ones.
 - Hints on 191 stored reports: 81 have a mistake in a program, 56 would get a hint. For the other 25 no topic is certain: the wrong line is a simple assignment, a call, a `print`, or a line that Python cannot read. Then no hint is shown.
 
-Not measured yet: seconds for each student, marks and the second look with the real model. They need a free graphics card.
+Measured with the real model on the same hand-ins as 0.3 (stored page texts, so without page reading):
+
+| | 0.3 | 0.4 |
+|---|---|---|
+| Python week, 4 students: evaluation of each | 132, 66, 99, 67 s | 125, 80, 100, 69 s |
+| Web week, 4 students: evaluation of each | 188, 202, 142, 118 s | 175, 154, 144, 116 s |
+| Marks of all 8 students, each of the 5 parts | | the same as 0.3 |
+| The second look at marks (Python week) | | 0.8 requests and 3.0 s for a student |
+
+The differences in time are as large as between two runs of the same version.
+
+Known mistakes (`python -m tests.compare_versions 0.3 0.4`, 3 invented students, 15 programs with a mistake in the second and third): both versions find 13 of 15 mistakes, blame no right program, give the same marks (81, 35, 36) and need 117 requests. 335 s and 345 s. Only 0.4 gives hints, and only to the two students with mistakes.
 
 - Nothing of pgvector changes a mark. Without approved notes of a teacher the search for notes does not run, because nothing else would be new for the model.
 - "You had this before" appears only after a teacher has reviewed an earlier week of this student.
+
+Since portal 2.6.0 an administrator can pause, continue and cancel an evaluation (`docs/EVALUATOR_V0.md`).
 
 Back to 0.3: `"v0": "0.3"` in `settings.json`. No restart is needed.

@@ -168,6 +168,15 @@ submission → names → concept (with the page or file)
 
 v0 needs a subject profile, as V2.2 does. Subjects without one can only use V1, and a person has to choose it.
 
+## Pause, continue and cancel
+
+An administrator can pause, continue or cancel their own evaluations of V0, V1 and V2 on the page with the evaluation reports, one by one or all together. `POST /api/academics/ai-evaluations/control` takes `{"action": "PAUSE" | "CONTINUE" | "CANCEL", "ids": [...]}`.
+
+- **Pause:** the portal refuses the next sign of life of the worker, which comes every 15 seconds, and the worker ends the evaluation. The job keeps its place in the queue, and its students stay taken. Results that are on their way at this moment are still saved. A pause does not count as a failed start.
+- **Continue:** finished students are not evaluated again. The worker keeps them for one day, also for a forced re-run. 0.4 goes on with the open step of the student in the middle. After a change of the version everyone is evaluated again.
+- **Cancel:** the job ends as `CANCELLED`, nothing is delivered, no email is sent, and the students are free again. Earlier reports and marks stay.
+- After a pause the model stays on the graphics card for a few minutes, so the next page reading can wait up to about two minutes.
+
 ## When something fails
 
 | What happens | What v0 does |

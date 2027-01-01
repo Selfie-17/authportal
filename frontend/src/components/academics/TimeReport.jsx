@@ -130,7 +130,7 @@ function Submission({ report, student: s }) {
 export default function TimeReport({ job, onClose }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
-  const active = report && ['QUEUED', 'RUNNING'].includes(report.status);
+  const active = report && ['QUEUED', 'RUNNING', 'PAUSED'].includes(report.status);
   const [round, setRound] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
