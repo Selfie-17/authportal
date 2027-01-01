@@ -266,7 +266,7 @@ test('AI drafts are sent only with complete marks and without an assumed average
 });
 
 test('the evaluations of a lab submission are read for the report viewer without inventing anything', async () => {
-  const { firstFile, labInsights, labMarks, labOcr, labRuns, shortSection } = await server.ssrLoadModule('/src/utils/labReport.js');
+  const { labInsights, labMarks, labOcr, labRuns, shortSection } = await server.ssrLoadModule('/src/utils/labReport.js');
   const evaluation = (...totals) => ({ faculty_view: { experiments: totals.map((total, i) => ({ experiment_id: `E${i + 1}`, title: 't', feedback: `f${i + 1}`, marks: { total, dimensions: [{ id: 'D2', name: 'Implementation and logical correctness', score: 0 }] } })), overall_strengths: ['s'] }, student_view: { did_well: [] } });
   const runs = labRuns({ handin: { revision: 2 }, held: { jobId: 'h', createdMs: 9 }, drafts: [{ jobId: 'a', createdMs: 1, state: 'DECIDED', review: { decision: 'APPROVED', marks: 0 }, evaluation: evaluation(50) }, { jobId: 'b', createdMs: 5, state: 'WAITING', evaluation: evaluation(70, 80) }] });
   assert.deepEqual(runs.map((run) => [run.jobId, run.label, run.pages.length]), [['h', 'No report, needs your check', 0], ['b', 'Draft, not official', 0], ['a', 'Approved', 0]]);
@@ -277,8 +277,22 @@ test('the evaluations of a lab submission are read for the report viewer without
   const ocr = labOcr('Note\n\n=== Page 2 (legibility: low) ===\nb  <i>\n\n=== Page 1 (legibility: high) ===\n  a\n\n=== Page 2 (legibility: high) ===\nc\n');
   assert.deepEqual(ocr.page_breakdown.map((p) => [p.page, p.text, p.note]), [[1, '  a', 'Legibility: high'], [2, 'b  <i>\n\nc', 'Legibility: low']]);
   assert.deepEqual(labOcr('no headings').page_breakdown, []);
-  assert.equal(firstFile([{ filename: 'a.c' }, { filename: 'B.PDF' }]).filename, 'B.PDF');
-  assert.equal(firstFile([]), null);
+});
+
+test('the browser remembers how the two panels stand, and nothing else', async () => {
+  const { USUAL, keepLayout, readLayout } = await load('/src/utils/viewerLayout.js');
+  const kept = {};
+  const storage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } };
+  assert.deepEqual(readLayout(storage), USUAL);
+  const mine = { split: 62.5, swapped: true, first: 'student', second: 'files' };
+  keepLayout({ ...mine, studentId: 'N290001' }, storage);
+  assert.deepEqual(readLayout(storage), mine);
+  assert.doesNotMatch(JSON.stringify(kept), /N290001/);
+  for (const damaged of ['{', 'null', '7', '{"split":"x","swapped":1,"first":"other"}']) assert.deepEqual(readLayout({ getItem: () => damaged }), USUAL, damaged);
+  assert.equal(readLayout({ getItem: () => '{"split":99}' }).split, 75);
+  const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.deepEqual(readLayout(blocked), USUAL);
+  keepLayout(mine, blocked);
 });
 
 test('audit records are described in words', async () => {

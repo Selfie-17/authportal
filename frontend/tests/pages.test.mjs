@@ -140,6 +140,7 @@ async function open(path, role, answer, before = '') {
       e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); })()`),
     click: (label) => run(`(() => { const b = [...document.querySelectorAll('button, a')].find((e) => e.offsetParent && !e.disabled && e.textContent.includes(${JSON.stringify(label)}));
       if (!b) throw new Error('No button ' + ${JSON.stringify(label)}); b.click(); })()`),
+    call,
     close: async () => { listeners.delete(listen); await send('Target.disposeBrowserContext', { browserContextId }); },
   };
   await call('Page.navigate', { url: site + path });
@@ -442,15 +443,15 @@ test('teacher dashboard: AI reports stand in the table, the filter starts with e
   await page.click('View Report');
   await page.until(shows('Draft, not official'));
   await page.click('Approve and save marks');
-  await page.until("document.querySelector('.approval-status-badge')?.innerText === 'Approved'");
-  await page.click('Back to Evaluation Table');
+  await page.until("document.querySelector('.lv-state-chip')?.innerText === 'Approved'");
+  await page.click('← Back');
   await page.until("document.querySelectorAll('.score-chip-ai').length === 1");
   assert.equal(await page.run(`${filter}.options[3].text`), 'Reviewed (2)');
 });
 
 const pane = (side) => `document.querySelector('[aria-label="${side} panel"]')`;
 
-test('report viewer of lab submissions: faculty report first, both panels show any report or file, and missing parts do no harm', { skip }, async () => {
+test('report viewer of lab submissions: two panels show any report or file, and missing parts do no harm', { skip }, async () => {
   const names = ['criteria one', 'Implementation and logical correctness', 'Results', 'Conceptual', 'documentation'];
   const evaluation = (total) => ({
     faculty_view: { attention_flags: [], evidence: [], viva_questions: [], experiments: [{ experiment_id: 'E1', title: 'Part', feedback: 'Fine',
@@ -475,84 +476,181 @@ test('report viewer of lab submissions: faculty report first, both panels show a
     const base = grid(2, false);
     return { ...base, rows: [{ ...base.rows[0], evaluations: {}, labMarks: {}, aiReports: { 'Week 1': [{ week: 'Week 1', courseId: 1, subject: LAB.labName, workId: 11, state: 'WAITING', score: '60 / 100', evaluator: 'V2.2', createdMs: 3 }] } }] };
   };
+  const shown = (side) => `${pane(side)}.querySelector('.lv-view.shown')`;
   const start = async () => {
     await page.until("document.querySelector('.score-chip-ai')");
     await page.run("document.querySelector('.score-chip-ai').click()");
     await page.until("document.querySelectorAll('.expanded-week-card .exp-metric-card').length === 6");
     await page.click('View Report');
-    await page.until("document.querySelector('iframe.lab-report-frame')?.srcdoc.includes('page for faculty')");
+    await page.until(`${shown('Left')}?.querySelector('iframe.lab-report-frame')?.srcdoc.includes('page for faculty')`);
   };
-  const choose = (side, label) => page.run(`[...${pane(side)}.querySelectorAll('.pane-toggle-pill')].find((b) => b.textContent.includes('${label}')).click()`);
-  const file = (side, id) => page.set(`${pane(side)}.querySelector('select')`, `file:${id}`);
+  const choose = (side, label) => page.run(`[...${pane(side)}.querySelectorAll('.lv-tab')].find((b) => b.textContent.includes('${label}')).click()`);
+  const more = (side, view) => page.set(`${pane(side)}.querySelector('.lv-more')`, view);
+  const file = (side, name) => page.run(`[...${shown(side)}.querySelectorAll('.lv-file')].find((b) => b.textContent.includes('${name}')).click()`);
+  const label = (name) => page.run(`document.querySelector('[aria-label="${name}"]').click()`);
 
   await open('/teacher', 'TEACHER', answer(true));
   await start();
-  assert.equal(await page.run("document.querySelector('.model-select-pill-btn.active').innerText"), '📋 Faculty Report');
-  assert.match(await page.run("document.querySelector('.report-badge-group').innerText"), /Week 1[\s\S]*SYNTHETIC LAB[\s\S]*Evaluator V2\.2[\s\S]*60 \/ 100[\s\S]*Draft, not official[\s\S]*Not Reviewed/);
-  assert.deepEqual(await page.run("[...document.querySelectorAll('.score-card')].map((c) => c.querySelector('.sec-step-pill').innerText.replace(/\\s+/g, ' '))"), ['10 / 20', '11 / 20', '12 / 20', '13 / 20', '14 / 20']);
-  for (const text of ['A sound start', 'Clear loops', 'Label the axes']) assert.ok((await page.text()).includes(text));
-  await page.click('AI Draft');
-  await page.until(shows('Verify marks and source evidence'));
-  await page.click('Faculty Report');
-
-  // The report on the left, the student's PDF on the right.
-  await page.click('Side-by-Side');
-  await page.until(`${pane('Left')}.querySelector('iframe')?.srcdoc.includes('page for faculty')`);
-  await page.until(`${pane('Right')}.querySelector('canvas')?.width > 0`);
-  assert.match(await page.run(`${pane('Right')}.innerText`), /Student Uploaded PDF[\s\S]*2 Pages[\s\S]*100%[\s\S]*Page 1 \/ 2[\s\S]*Download PDF/);
-  await page.run(`${pane('Right')}.querySelector('[aria-label="Next page"]').click()`);
-  await page.until(`${pane('Right')}.innerText.includes('Page 2 / 2')`);
-  const width = () => page.run(`${pane('Right')}.querySelector('canvas').getBoundingClientRect().width`);
+  // The teacher report on the left, the student's PDF on the right, and both fill the screen without scrolling the page.
+  await page.until(`${shown('Right')}.querySelector('canvas')?.width > 0`);
+  assert.match(await page.run("document.querySelector('.lv-top').innerText"), /N\d+[\s\S]*SYNTHETIC LAB[\s\S]*Week 1[\s\S]*V2\.2[\s\S]*60 \/ 100[\s\S]*Draft, not official/);
+  assert.deepEqual(await page.run("[...document.querySelectorAll('.lv-panel')].map((p) => [...p.querySelectorAll('.lv-tab')].map((b) => b.innerText.replace(/[^\\w ]/g, '').trim() + b.getAttribute('aria-pressed')))"),
+    [['Teacher reporttrue', 'Student reportfalse', 'PDFfalse', 'Files 4false'], ['Teacher reportfalse', 'Student reportfalse', 'PDFtrue', 'Files 4false']]);
+  assert.equal(await page.run('document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth'), true);
+  assert.match(await page.run(`${shown('Right')}.innerText`), /2 Pages[\s\S]*100%[\s\S]*Page 1 \/ 2[\s\S]*Download PDF/);
+  await page.run(`${shown('Right')}.querySelector('[aria-label="Next page"]').click()`);
+  await page.until(`${shown('Right')}.innerText.includes('Page 2 / 2')`);
+  const width = () => page.run(`${shown('Right')}.querySelector('canvas').getBoundingClientRect().width`);
   const before = await width();
-  await page.run(`${pane('Right')}.querySelector('[title="Zoom In"]').click()`);
-  await page.until(`${pane('Right')}.querySelector('canvas').getBoundingClientRect().width > ${before * 1.1}`);
+  await page.run(`${shown('Right')}.querySelector('[title="Zoom In"]').click()`);
+  await page.until(`${shown('Right')}.querySelector('canvas').getBoundingClientRect().width > ${before * 1.1}`);
+
+  // Another part and back: the PDF is still at its page and was not loaded again.
+  const loads = () => page.requests.filter((r) => r.url.pathname.endsWith('/files/2')).length;
+  const loaded = loads();
+  await choose('Right', 'Student report');
+  await page.until(`${shown('Right')}.querySelector('iframe')?.srcdoc.includes('page for student')`);
+  await choose('Right', 'PDF');
+  await page.until(`${shown('Right')}.innerText.includes('Page 2 / 2')`);
+  assert.equal(loads(), loaded);
 
   // What was read stays exactly as it is: neither HTML nor a formula.
-  await choose('Left', 'OCR Text');
-  await page.until(`${pane('Left')}.innerText.includes('<h1>$a and $b</h1>')`);
-  assert.match(await page.run(`${pane('Left')}.innerText`), /Legibility: low[\s\S]*second page/);
-  await page.run(`${pane('Left')}.querySelector('.ocr-page-btn-compact:last-child').click()`);
-  await page.until(`!${pane('Left')}.innerText.includes('$a and $b')`);
+  await more('Left', 'ocr');
+  await page.until(`${shown('Left')}.innerText.includes('<h1>$a and $b</h1>')`);
+  assert.match(await page.run(`${shown('Left')}.innerText`), /Legibility: low[\s\S]*second page/);
+  await page.run(`${shown('Left')}.querySelector('.ocr-page-btn-compact:last-child').click()`);
+  await page.until(`!${shown('Left')}.innerText.includes('$a and $b')`);
+  await more('Left', 'ai');
+  await page.until(`${shown('Left')}.innerText.includes('Verify marks and source evidence')`);
 
-  // Either panel shows any report or file.
-  await file('Left', 1);
-  await page.until(`${pane('Left')}.innerText.includes('return 0;')`);
-  await file('Left', 3);
-  await page.until(`${pane('Left')}.innerText.includes('Synthetic title')`);
-  await choose('Right', 'Student Report');
-  await page.until(`${pane('Right')}.querySelector('iframe')?.srcdoc.includes('page for student')`);
-  await file('Right', 4);
-  await page.until(`${pane('Right')}.querySelector('iframe, [role=alert]')`);
-  assert.equal(await page.run("Boolean(document.querySelector('.report-tabs-and-switcher-bar'))"), true);
+  // Every file in every panel. The code comes first, because the PDF has its own button.
+  await choose('Left', 'Files');
+  await page.until(`${shown('Left')}.innerText.includes('return 0;')`);
+  await file('Left', 'analysis.ipynb');
+  await page.until(`${shown('Left')}.innerText.includes('Synthetic title')`);
+  await choose('Right', 'Files');
+  await page.until(`${shown('Right')}.innerText.includes('return 0;')`);
+  await file('Right', 'broken.pdf');
+  await page.until(`${shown('Right')}.querySelector('iframe, [role=alert]')`);
+  await choose('Right', 'PDF');
+  await file('Right', 'broken.pdf'); // two PDF files: both can be chosen there as well
+  await page.until(`${shown('Right')}.querySelector('iframe, [role=alert]')`);
+
+  // The line between the panels, one panel alone, and the other side.
+  const wide = (side) => page.run(`Math.round(${pane(side)}.getBoundingClientRect().width)`);
+  const half = await wide('Left');
+  const key = (name) => page.run(`document.querySelector('.lv-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true }))`);
+  for (let i = 0; i < 5; i += 1) { await key('ArrowRight'); await sleep(30); }
+  assert.ok(await wide('Left') > half * 1.15);
+  const grip = await page.run("(() => { const b = document.querySelector('.lv-divider').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()");
+  const mouse = (type, x) => page.call('Input.dispatchMouseEvent', { type, x, y: grip[1], button: 'left', buttons: 1, clickCount: 1 });
+  await mouse('mousePressed', grip[0]);
+  for (const x of [grip[0] - 80, 500, 410]) await mouse('mouseMoved', x); // over the report on the left
+  await mouse('mouseReleased', 410);
+  await page.until(`Math.abs(${pane('Left')}.getBoundingClientRect().right - 403) < 12`);
+  await label('Show only this panel');
+  assert.ok(await wide('Left') > half * 1.9);
+  await label('Show both panels');
+  await page.click('Swap sides');
+  await page.until(`${shown('Right')}.innerText.includes('Synthetic title')`);
+  assert.deepEqual(await page.run("(({ split, ...rest }) => [split > 25 && split < 40, rest])(JSON.parse(localStorage.getItem('report-viewer-layout')))"), [true, { swapped: true, first: 'files', second: 'pdf' }]);
+  await page.click('Swap sides');
 
   // An evaluation without report pages, of an earlier hand-in: said plainly, with the files of that hand-in.
-  await page.set("document.querySelector('.lab-selectors select')", 'old');
-  await page.until(`${pane('Right')}.innerText.includes('earlier.c')`);
-  await page.click('Evaluation Report');
-  await page.until(shows('Faculty Report not available'));
-  assert.equal(await page.run("document.querySelectorAll('iframe').length"), 0);
+  await page.set("document.querySelector('.lv-run select')", 'old');
+  await page.until(`${shown('Left')}?.innerText.includes('earlier.c')`);
+  assert.match(await page.run(`${shown('Right')}.innerText`), /No PDF was handed in/);
+  await page.click('Show the other files');
+  await page.until(`${shown('Right')}.innerText.includes('earlier.c')`);
+  await choose('Right', 'Teacher report');
+  await page.until(`${shown('Right')}.innerText.includes('Teacher report not available')`);
+  await page.click('Show the AI draft');
+  await page.until(`${shown('Right')}.innerText.includes('Verify marks and source evidence')`);
   assert.doesNotMatch(await page.text(), /Approve and save marks/);
+  await page.click('Details');
+  await page.until(shows('this draft can no longer be approved'));
 
-  // The final score above and the marks in the form are one value, and it is saved by the approval alone.
-  await page.set("document.querySelector('.lab-selectors select')", 'new');
+  // What was typed stays when the form is closed, another part is shown or another evaluation is opened. Only the approval saves it.
+  await page.set("document.querySelector('.lv-run select')", 'new');
+  await page.until(shows('Approve and save marks'));
+  await page.click('Feedback and more');
+  for (const text of ['A sound start', 'Clear loops', 'Label the axes']) assert.ok((await page.text()).includes(text));
+  assert.deepEqual(await page.run("[...document.querySelectorAll('.lv-bar .lv-sections li')].map((s) => s.querySelector('strong').innerText)"), ['10', '11', '12', '13', '14']);
+  await page.set("document.querySelector('.lv-sheet textarea')", 'Typed by the teacher');
+  await page.run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+  await page.until("!document.querySelector('.lv-sheet')");
+  await choose('Left', 'Student report');
+  await page.set("document.querySelector('.lv-run select')", 'old');
+  await page.until("document.querySelector('.lv-total').innerText === '40 / 100'");
+  await page.set("document.querySelector('.lv-run select')", 'new');
   await page.until(shows('Approve and save marks'));
   await page.run("document.querySelector('.marks-stepper-btn.increment').click()");
-  await page.until("[...document.querySelectorAll('.academic-field input')][0].value === '61'");
+  await page.until("document.querySelector('.lv-mark input').value === '61'");
+  await page.click('Feedback and more');
+  await page.until("document.querySelector('.lv-sheet textarea')?.value === 'Typed by the teacher'");
+  await page.click('Reject draft');
+  await page.until(shows('Write a short reason.'));
+  await page.click('Feedback and more');
+  await page.set("document.querySelector('.lv-mark input')", '101');
+  await page.click('Approve and save marks'); // a wrong mark is not sent, and the form opens with the reason
+  await page.until("document.querySelector('.lv-sheet [role=alert]')");
+  await page.set("document.querySelector('.lv-mark input')", '61');
   assert.equal(page.requests.some((r) => r.method !== 'GET'), false);
   await page.click('Approve and save marks');
-  await page.until("document.querySelector('.approval-status-badge').innerText === 'Approved'");
+  await page.until("document.querySelector('.lv-state-chip').innerText === 'Approved'");
   const sent = page.requests.find((r) => r.method === 'POST').body;
-  assert.deepEqual([sent.jobId, sent.marks, sent.experiments[0].mark], ['new', 61, 61]);
-  assert.match(await page.run("document.querySelector('.report-badge-group').innerText"), /61 \/ 100[\s\S]*Reviewed ✓/);
+  assert.deepEqual([sent.jobId, sent.marks, sent.experiments[0].mark, sent.feedback], ['new', 61, 61, 'Typed by the teacher']);
+  assert.equal(await page.run("document.querySelector('.lv-total').innerText"), '61 / 100');
   assert.equal(await page.run('window.hacked'), undefined);
 
-  // An administrator reads the same report and decides nothing.
+  // A phone shows one panel at a time.
+  await page.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+  await page.until("document.querySelectorAll('.lv-panel').length === 1");
+  assert.equal(await page.run('document.documentElement.scrollWidth <= innerWidth'), true);
+
+  // An administrator reads the same reports and decides nothing.
   decided = null;
   await page.close();
   await open('/teacher', 'ADMIN', answer(false));
   await start();
-  assert.match(await page.text(), /A teacher of this lab has to approve it\./);
-  assert.equal(await page.run("document.querySelectorAll('.marks-stepper-btn').length"), 0);
+  await page.click('Details');
+  await page.until(shows('A teacher of this lab has to approve it.'));
+  assert.equal(await page.run("document.querySelectorAll('.marks-stepper-btn, .lv-approve, .lv-sheet textarea').length"), 0);
+});
+
+test('report viewer: marks that are official already are replaced only after a tick', { skip }, async () => {
+  const sections = [{ id: 'D1', name: 'Completion', score: 15, evidence_refs: [], rationale: '', confidence: 'high' }];
+  const part = (id, total) => ({ experiment_id: id, title: `Part ${id}`, feedback: 'Fine', marks: { total, dimensions: sections } });
+  let refused = false;
+  const answer = (url, method) => {
+    const path = url.pathname;
+    if (method === 'POST') { refused = !refused; if (refused) fail(409); return {}; }
+    if (path.endsWith('/submissions/filters')) return CHOICES;
+    if (path.endsWith('/submissions/students')) return { rows: [{ ...work('N290001', 11), aiDraft: true }], totalRows: 1, page: 0, size: 25, totalPages: 1 };
+    if (path.endsWith('/ai-drafts')) return { held: null, canDecide: true, evaluationReport: null, handin: { id: 5, version: 3, revision: 1, marks: 40, reviewedBy: 'Synthetic Teacher', files: [] },
+      drafts: [{ jobId: 'two', createdMs: 2, revision: 1, evaluator: 'V2.2', state: 'WAITING', pages: [], evaluation: { faculty_view: { attention_flags: [], evidence: [], viva_questions: [], experiments: [part('E1', 60), part('E2', 70)] },
+        student_view: { overall_summary: 'Good', did_well: [], improve: [], next_steps: [] } } }] };
+    return {};
+  };
+  await open('/submissions', 'TEACHER', answer);
+  await page.until(shows('N290001'));
+  await page.run("document.querySelector('.sub-st-expand-btn').click()");
+  await page.until("document.querySelector('.expanded-week-card')");
+  await page.click('View Report');
+  await page.until(shows('No PDF was handed in'));
+  assert.match(await page.text(), /E1: 60 \/ 100 · E2: 70 \/ 100/); // two experiments are never averaged
+  assert.equal(await page.run("document.querySelector('.lv-mark input').value"), '');
+  await page.set("document.querySelector('.lv-mark input')", '65');
+  await page.click('Approve and save marks');
+  await page.until(shows('already has official marks. Tick'));
+  const posts = () => page.requests.filter((r) => r.method === 'POST');
+  assert.equal(posts().length, 0);
+  await page.run("document.querySelector('.lv-sheet input[type=checkbox]').click()");
+  await page.click('Approve and save marks'); // the server refuses once, and the values are still there
+  await page.until(shows('Synthetic failure'));
+  await page.click('Approve and save marks');
+  for (let i = 0; i < 60 && posts().length < 2; i += 1) await sleep(50);
+  assert.deepEqual(posts().map(({ body }) => [body.marks, body.confirmed, body.version, body.experiments.map((e) => e.mark)]), Array(2).fill([65, true, 3, [60, 70]]));
 });
 
 test('profile: teachers see their classes and subjects, administrators their access, and only students a class of their own', { skip }, async () => {
@@ -948,13 +1046,17 @@ test('report viewer: what v0 knew is shown to faculty, and only an administrator
     await page.run("document.querySelector('.sub-st-expand-btn').click()");
     await page.until("document.querySelector('.expanded-week-card')");
     await page.click('View Report');
+    await page.until("document.querySelector('.lv-more')");
+  };
+  const show = async () => {
+    await page.set("document.querySelector('.lv-more')", 'context');
     await page.until(panel);
   };
   const asked = () => page.requests.filter((r) => r.url.pathname.endsWith('/ai-drafts/context')).length;
   await start('ADMIN');
-  assert.match(await page.run("document.querySelector('.report-badge-group').innerText"), /Evaluator v0\.2/);
+  assert.match(await page.run("document.querySelector('.lv-run').innerText"), /v0\.2/);
   assert.equal(asked(), 0); // only when somebody opens it
-  await page.run(`${panel}.querySelector('summary').click()`);
+  await show();
   await page.until(`${panel}.querySelector('.context-body')`);
   const text = await page.run(`${panel}.innerText`);
   for (const part of [/All pages were read, 3 pages\. The stored text was used again\./, /Main\.java · Java · 1 line/, /a\.ipynb · Jupyter notebook · 4 cells/, /Course knowledge \(pgvector\)\s+Found 1/, /83% similar/,
@@ -967,19 +1069,19 @@ test('report viewer: what v0 knew is shown to faculty, and only an administrator
   const decided = page.requests.filter((r) => r.method === 'POST').at(-1);
   assert.deepEqual([decided.url.pathname, decided.body], ['/api/academics/ai-evaluations/relationships/7', { status: 'VERIFIED' }]);
   // An evaluation of another version has no such panel.
-  await page.set("document.querySelector('.lab-selectors select')", 'old');
+  await page.set("document.querySelector('.lv-run select')", 'old');
   await page.until(`!${panel}`);
 
   // Teachers read. A search that is not set up is said so, and is no empty result.
   known = { ...context, vectorState: 'NOT_CONFIGURED', vectorCount: 0, retrieval: { ...context.retrieval, vectorReason: 'No embedding model is set, so semantic search is off.', items: context.retrieval.items.slice(1) } };
   await start('TEACHER');
-  await page.run(`${panel}.querySelector('summary').click()`);
+  await show();
   await page.until(`${panel}.querySelector('.context-body')`);
   assert.match(await page.run(`${panel}.innerText`), /Not set up No embedding model is set/);
   assert.equal(await page.run(`${panel}.querySelectorAll('.context-decide').length`), 0);
   known = null;
   await start('TEACHER');
-  await page.run(`${panel}.querySelector('summary').click()`);
+  await show();
   await page.until(`${panel}.querySelector('[role=alert] button')`);
 });
 
@@ -1202,18 +1304,17 @@ test('a finished evaluation appears for the teacher by itself, with its report p
   assert.doesNotMatch(await page.text(), /Synthetic failure/);
   broken = false;
   await page.click('View Report');
-  for (const [button, view] of [[null, 'faculty'], ['Student Report', 'student']]) { // the faculty report opens by itself
+  for (const [button, view] of [[null, 'faculty'], ['Student report', 'student']]) { // the faculty report opens by itself
     if (button) await page.click(button);
-    await page.until(`document.querySelector('iframe.lab-report-frame')?.srcdoc.includes('page for ${view}')`);
-    assert.equal(await page.run("document.querySelector('iframe.lab-report-frame').sandbox.length"), 0);
+    await page.until(`document.querySelector('.lv-view.shown iframe.lab-report-frame')?.srcdoc.includes('page for ${view}')`);
+    assert.equal(await page.run("document.querySelector('.lv-view.shown iframe.lab-report-frame').sandbox.length"), 0);
   }
-  await page.click('Side-by-Side');
-  await page.click('OCR Text');
+  await page.set("document.querySelector('.lv-more')", 'ocr');
   await page.until(shows('read from page one'));
   const asked = page.requests.filter((r) => r.url.pathname.endsWith('/ai-drafts/page')).at(-1).url;
   assert.equal(asked.pathname, '/api/academics/weeks/11/ai-drafts/page');
   assert.deepEqual(Object.fromEntries(asked.searchParams), { studentId: 'N290001', jobId: 'j1', view: 'ocr' });
-  await page.click('Back to Evaluation Table'); // the list is as it was
+  await page.click('← Back'); // the list is as it was
   await page.until("document.querySelector('.academic-history textarea')?.value === 'typed before the report came'");
 
   // The dashboard says so too, and leads to exactly these reports.

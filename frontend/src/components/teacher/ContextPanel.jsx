@@ -99,11 +99,11 @@ function Details({ data, admin }) {
 }
 
 /** What evaluator v0 knew about a submission. It is loaded when it is opened, and students never get it. */
-export default function ContextPanel({ workId, studentId, jobId, admin }) {
-  const [open, setOpen] = useState(false);
+export default function ContextPanel({ workId, studentId, jobId, admin, opened = false }) {
+  const [open, setOpen] = useState(opened);
   const [attempt, setAttempt] = useState(0);
   const { data, error } = useAcademicResource(open ? `${ACADEMIC_API}/weeks/${workId}/ai-drafts/context?${new URLSearchParams({ studentId, jobId })}` : null, attempt);
-  return <details className="report-section-block context-panel" onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
+  return <details className="report-section-block context-panel" open={open} onToggle={(event) => { if (event.target === event.currentTarget) setOpen(event.currentTarget.open); }}>
     <summary><h3 className="section-title">🧭 What this evaluation is based on</h3></summary>
     {error ? <div role="alert"><p>{error.message}</p><button type="button" className="btn-secondary" onClick={() => setAttempt((now) => now + 1)}>Try again</button></div>
       : data ? <Details data={data} admin={admin} /> : <p role="status">Loading…</p>}

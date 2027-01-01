@@ -312,7 +312,7 @@ export default function SubmissionsOverviewPage() {
 
   if (openReport) {
     return (
-      <div className="portal-layout">
+      <div className="portal-layout viewer-page">
         <Navbar />
         <main className="portal-container">
           <Suspense fallback={<p role="status">Loading student report…</p>}>

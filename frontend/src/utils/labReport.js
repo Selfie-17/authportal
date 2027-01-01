@@ -65,6 +65,3 @@ export function labOcr(text) {
   const list = [...pages.values()].sort((a, b) => a.page - b.page);
   return { text: text || '', num_pages: list.length || 1, page_breakdown: list };
 }
-
-/** The file that opens beside the report: the first PDF, otherwise the first file. */
-export const firstFile = (files) => files.find((file) => /\.pdf$/i.test(file.filename)) || files[0] || null;

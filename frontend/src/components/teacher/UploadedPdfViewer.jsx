@@ -192,7 +192,7 @@ export function PdfDocument({ blobUrl, title, filename, onDownload, fitted = fal
       {/* Unified Header with Download PDF beside title */}
       <div className="side-by-side-col-header">
         <div className="col-header-left">
-          <span className="side-col-title">📄 Student Uploaded PDF</span>
+          {!fitted && <span className="side-col-title">📄 Student Uploaded PDF</span>}
           {numPages > 0 && (
             <span className="col-header-badge">
               {numPages} {numPages === 1 ? 'Page' : 'Pages'}

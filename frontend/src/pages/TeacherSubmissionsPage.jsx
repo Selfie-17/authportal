@@ -342,7 +342,7 @@ export default function TeacherSubmissionsPage() {
   // ----------------------------------------------------------------------------
   if (selectedReport) {
     return (
-      <div className="portal-layout">
+      <div className={`portal-layout${selectedReport.lab ? ' viewer-page' : ''}`}>
         <Navbar />
         <main className="portal-container">
           <Suspense fallback={<p role="status">Loading student report…</p>}>
