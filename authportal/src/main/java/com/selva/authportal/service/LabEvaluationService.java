@@ -194,9 +194,9 @@ public class LabEvaluationService {
         return enqueue(actor,req,Origin.NEW);
     }
 
-    /** What people read: v0, V1, V2, V2.1, V2.2 or V3. */
+    /** What people read: v0.1, v0.2, V1, V2, V2.1, V2.2 or V3. */
     static String evaluatorName(Object evaluator,Object version) {
-        if (V0.equals(evaluator)) return "v0";
+        if (V0.equals(evaluator)) return "v"+(version==null ? EvaluationVersions.V0_NOW : version);
         return version==null ? (String) evaluator : "V"+version;
     }
 
@@ -290,11 +290,11 @@ public class LabEvaluationService {
             tx.executeWithoutResult(status -> {
                 db.update("""
                         INSERT INTO lab_evaluation_jobs(id,owner_id,created_ms,state,work_ids,request_json,students,
-                            rerun_of,run_no,silent,notification,evaluator,message,config_json)
-                        VALUES(?,?,?,'QUEUED',?,?,?,?,?,?,?,?,?,?)
+                            rerun_of,run_no,silent,notification,evaluator,evaluator_version,message,config_json)
+                        VALUES(?,?,?,'QUEUED',?,?,?,?,?,?,?,?,?,?,?)
                         """,id,actor.getId(),now,encode(req.selectedWorkIds()),
                         encode(new JobPayload(effectiveReq,expected,profiles)),expected.size(),
-                        origin.rerunOf(),origin.runNo(),silent,silent?"NOT_SENT":"PENDING",evaluator,
+                        origin.rerunOf(),origin.runNo(),silent,silent?"NOT_SENT":"PENDING",evaluator,V0.equals(evaluator) ? EvaluationVersions.V0_NOW : null,
                         third ? "Waiting for Gemini." : "Waiting for the evaluation workstation.",third ? encode(gemini.config()) : V0.equals(evaluator) ? encode(v0Config()) : null);
                 // The table allows one waiting or running row per student and week, so simultaneous requests cannot both pass.
                 db.batchUpdate("INSERT INTO lab_evaluation_students(job_id,work_id,student_id,revision,state) VALUES(?,?,?,?,'QUEUED')",

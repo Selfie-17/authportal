@@ -189,7 +189,7 @@ function Run({ run, runs, data, files, workId, studentId, week, tab, setTab, vie
         {!has(name) ? missing(name) : name === 'ai' ? <Draft data={evaluation} />
           : <ReportPage path={pagePath(name)} title={`${REPORTS[name].label} · ${studentId} · ${week}`} />}
       </div>
-      {name !== 'student' && run.evaluator === 'v0' && <ContextPanel workId={workId} studentId={studentId} jobId={run.jobId} admin={admin} />}
+      {name !== 'student' && run.evaluator?.startsWith('v0') && <ContextPanel workId={workId} studentId={studentId} jobId={run.jobId} admin={admin} />}
       {name !== 'student' && review}
     </>;
   };

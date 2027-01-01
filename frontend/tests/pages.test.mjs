@@ -248,7 +248,7 @@ test('issue 148: a slow answer to earlier filters never replaces the newer one',
 });
 
 /** The same list as EvaluationVersions.java. */
-const VERSIONS = { defaultVersion: 'V0', legacyVersion: 'V2', versions: [['V0', 'v0 – Context-Aware Evaluation'], ['V2', 'Legacy – Existing Evaluation'],
+const VERSIONS = { defaultVersion: 'V0', legacyVersion: 'V2', versions: [['V0', 'v0.2 – Context-Aware Evaluation'], ['V2', 'Legacy – Existing Evaluation'],
   ['V1', 'Legacy – V1'], ['V3', 'Legacy – V3']].map(([id, label]) => ({ id, label, legacy: id !== 'V0' })) };
 const evaluation = (url, broken = () => false) => {
   if (url.pathname.endsWith('/submissions/filters')) return CHOICES;
@@ -843,13 +843,13 @@ test('evaluator V2: chosen on purpose, v0 by default, shown on jobs and reports'
   await page.until(shows('N290001'));
   await page.until(`${select}?.options.length === 5`);
   assert.deepEqual(await page.run(`[${select}.value, ${option('V0')}.disabled, ${option('V2')}.disabled, ${option('V1')}.disabled]`), ['', true, true, false]);
-  await page.until(shows('v0 has no profile for this subject'));
+  await page.until(shows('v0.2 has no profile for this subject'));
   assert.equal(await page.run("document.querySelector('.aie-sticky-bar .aie-send-btn').disabled"), true);
 
   v2Profile = 'Web Technologies';
   await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
   await page.until(`${select}?.value === 'V0'`);
-  assert.deepEqual(await page.run(`[...${select}.options].map((o) => o.text)`), ['v0 – Context-Aware Evaluation', 'Legacy – Existing Evaluation (V2.2)', 'Legacy – V1', 'Legacy – V3 (Gemini + Qwen)']);
+  assert.deepEqual(await page.run(`[...${select}.options].map((o) => o.text)`), ['v0.2 – Context-Aware Evaluation', 'Legacy – Existing Evaluation (V2.2)', 'Legacy – V1', 'Legacy – V3 (Gemini + Qwen)']);
   await page.set(select, 'V2');
   await page.until(shows('Set for this subject'));
   await page.run("document.querySelector('.aie-sticky-bar .aie-send-btn').click()");
@@ -906,9 +906,9 @@ test('evaluator v0: sent when nobody chose, and the default comes from the porta
   await open('/admin/academics?tab=ai-export&workId=11', 'ADMIN', answer);
   await page.until(`${select}?.value === 'V0' && !${button}.disabled`);
   await page.run(`${button}.click()`);
-  await page.until("document.querySelector('.aie-confirm-grid')?.innerText.includes('v0')");
+  await page.until("document.querySelector('.aie-confirm-grid')?.innerText.includes('v0.2')");
   await page.run("[...document.querySelectorAll('.aie-modal-foot button')].at(-1).click()");
-  await page.until(shows('for AI evaluation with v0. No email will be sent.'));
+  await page.until(shows('for AI evaluation with v0.2. No email will be sent.'));
   const sent = page.requests.filter((r) => r.method === 'POST' && r.url.pathname.endsWith('/ai-evaluations')).at(-1).body;
   assert.deepEqual([sent.evaluator, sent.assignments[0].manual], ['V0', '']);
 
@@ -938,7 +938,7 @@ test('report viewer: what v0 knew is shown to faculty, and only an administrator
     if (path.endsWith('/submissions/students')) return { rows: [{ ...work('N290001', 11), aiDraft: true }], totalRows: 1, page: 0, size: 25, totalPages: 1 };
     if (path.endsWith('/ai-drafts/context')) return known || fail();
     if (path.endsWith('/ai-drafts/page')) return { html: '<p>page</p>' };
-    if (path.endsWith('/ai-drafts')) return { drafts: [draft('zero', 'v0', 2), draft('old', 'V2.2', 1)], held: null, canDecide: false, handin: { version: 0, revision: 1, files: [] }, evaluationReport: null };
+    if (path.endsWith('/ai-drafts')) return { drafts: [draft('zero', 'v0.2', 2), draft('old', 'V2.2', 1)], held: null, canDecide: false, handin: { version: 0, revision: 1, files: [] }, evaluationReport: null };
     return {};
   };
   const panel = "document.querySelector('.context-panel')";
@@ -952,7 +952,7 @@ test('report viewer: what v0 knew is shown to faculty, and only an administrator
   };
   const asked = () => page.requests.filter((r) => r.url.pathname.endsWith('/ai-drafts/context')).length;
   await start('ADMIN');
-  assert.match(await page.run("document.querySelector('.report-badge-group').innerText"), /Evaluator v0/);
+  assert.match(await page.run("document.querySelector('.report-badge-group').innerText"), /Evaluator v0\.2/);
   assert.equal(asked(), 0); // only when somebody opens it
   await page.run(`${panel}.querySelector('summary').click()`);
   await page.until(`${panel}.querySelector('.context-body')`);
