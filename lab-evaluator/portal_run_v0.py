@@ -21,26 +21,32 @@ import sys
 import tempfile
 import time
 
-import portal_run
-from portal_run import BUSY, Pages, Week, log, timeline
+import portal_run  # it also makes the modules of analyser importable
+from portal_run import BUSY, PAGE_TIMEOUT, Pages, Week, log, timeline
+import review_cache
 from portal_run_v3 import OneReading, ReadOnce, TextOnly
+from pipeline import marks_repair, one_look
+from pipeline.ahead import Ahead, with_halves
 from pipeline.code_reader import manual_pages
 from pipeline.context import RULES, Context, evidence
 from pipeline.crop_render import SOURCE
-from pipeline.feedback import table_lines
-from pipeline.ingest import kit_folder, load_json, options, read, save
+from pipeline.feedback import changed_words, table_lines
+from pipeline.ingest import BASE, digest, kit_folder, load_json, options, read, save
 from pipeline.knowledge import chunks, embed, facts, find, vocabulary
-from pipeline.llm import Review, gpu_guard
+from pipeline.llm import ALL_ON_GPU, Review, gpu_guard
 from pipeline.ocr import Halt, fingerprint, reading_settings, reusable
 from pipeline.paddle_engine import PaddleEngine
+from pipeline.page_tables import as_text
 from pipeline.portal_link import Link, NoAnswer
 from pipeline.submission import load
+from pipeline.web_facts import leave_out_what_nobody_typed
 
-VERSION = "0.1"
+VERSION = options()["v0"]  # 0.2, or 0.1 to go back: one line in settings.json, for the next evaluation
 KIT = "v2.2"  # v0 marks with the prompts of V2.2, unchanged
 SUBSTITUTE = "basic_python"  # its profile stands in for another subject, so its outcomes and texts are not used
 QUERY = 1500  # characters of the record that are used as a question to the search
 STATES = {"ok": "OK", "empty": "EMPTY"}
+PAGE_LIMIT = 60  # seconds for one page when the model is loaded. 461 pages took 8 seconds, and the slowest 21
 
 
 class OnePaddleReading(ReadOnce):
@@ -49,6 +55,111 @@ class OnePaddleReading(ReadOnce):
     def read_again(self, sid, record, out, ocr):
         again = super().read_again(sid, record, out, ocr)
         return again[0], again[1], OneReading({p["page"]: table_lines(p["text"]) for p in ocr["pages"]}), []
+
+
+class TypedWords(OneReading):
+    """The engine misreads the same word in the same way again and again. Of 74 misspelt words that it read twice, a second reading confirmed 5,
+    and 44 students had typed the word correctly. So a misspelt word of the record is the student's own only when it is typed like that too."""
+
+    def __init__(self, pages, typed):
+        super().__init__(pages)
+        self.typed = set(re.findall(r"\w+", typed.lower()))
+
+    def word(self, m, pages):
+        words = [w for old, _ in changed_words(m["wrote"], m["correct"]) for w in old.lower().split() if len(w) > 2]
+        return True if words and self.typed.issuperset(words) else None
+
+
+class QuickReading(OnePaddleReading):
+    """v0 0.2: the same stages, prompts and marks scheme, without work that gave nothing.
+
+    One test and one joint second look for each program (one_look.py), the report is written once (marks_repair.py), and a library
+    or a picture in the text of a file is not read."""
+
+    def __init__(self, *args, **more):
+        super().__init__(*args, **more)
+        self.tester, self.sure, self.fix, self.mend = one_look.tester, one_look.sure_goal, marks_repair.fix, marks_repair
+
+    def load(self, sid, record):
+        self.typed = leave_out_what_nobody_typed(super().load(sid, record))
+        return self.typed
+
+    def read_again(self, sid, record, out, ocr):
+        """The model reads tables as text. The files of the reading, and with them what the portal stores and shows, stay as they are."""
+        ocr, reading, _, apart = super().read_again(sid, record, out, ocr)
+        ocr = dict(ocr, pages=[dict(p, text=as_text(p["text"])) if p["status"] == "ok" else p for p in ocr["pages"]])
+        reading = dict(reading, sections=[dict(s, text=as_text(s["text"])) for s in reading["sections"]])
+        typed = "\n".join([*self.typed.texts.values(), *(source for _, source in self.typed.sources.values())])
+        return ocr, reading, TypedWords({p["page"]: p["text"] if p["status"] == "ok" else "" for p in ocr["pages"]}, typed), apart
+
+
+class QuickPages(Pages):
+    """A page on which the model gets stuck is read in two halves, and the next page is prepared meanwhile."""
+
+    def __init__(self, engine):
+        super().__init__(engine)
+        self.ahead = Ahead(lambda: self.worker is not None)
+
+    def recognize_until(self, image, deadline):
+        if isinstance(image, tuple):  # both halves or nothing: a page with only one half would look complete
+            return "\n".join(self.recognize_until(part, deadline) for part in image)
+        return super().recognize_until(image, deadline if self.worker is None else min(deadline, time.monotonic() + PAGE_LIMIT))
+
+
+class OneWindow(TextOnly):
+    """The model is loaded once. V2.2 starts with a small context and loads the model again when a request needs more."""
+    first = 65536
+
+    def place(self, num_ctx):
+        placed = super().place(num_ctx)
+        if self.first < num_ctx <= ALL_ON_GPU:
+            self.first = num_ctx  # the next requests stay in this context
+        return placed
+
+
+class Finished:
+    """Each finished submission, on this computer only, until the job has delivered its results.
+
+    A job that stops half-way starts again later. Without this it evaluated everybody again. The folder is private, analyser/portal_agent.py
+    empties it after a day, and a forced re-run gets an empty folder of its own."""
+
+    def __init__(self):
+        self.used = []
+        try:
+            self.root = review_cache.directory()
+        except OSError:  # a folder that others can read is not used. The evaluation goes on without it
+            self.root = None
+            log.info("stage=finished_not_kept")
+        code = [f.read_bytes() for f in sorted([*(BASE / "pipeline").glob("*.py"), *(BASE / "v0").iterdir(), Path(__file__).resolve()])]
+        self.code = digest(b"\0".join(code))
+
+    def path(self, week, student, model):
+        out = week.out / student.sid
+        texts = [digest(read(out / n)) for n in ("ingest.json", "transcription.json") if (out / n).is_file()]
+        context = week.traces[student.sid].context
+        return self.root / ("review-v0-" + fingerprint([VERSION, self.code, model, week.work, student.sid, student.meta["handin_id"], student.meta["revision"],
+                                                        student.reasons, week.profile, week.assignment, texts, context.key if context else None]))
+
+    def take(self, week, student, model):
+        if not self.root:
+            return False
+        path = self.path(week, student, model)
+        self.used.append(path)
+        try:
+            student.done = json.loads(read(path))
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def keep(self, student):
+        if self.root and student.done["status"] != "FAILED":
+            pending = self.used[-1].with_suffix(".tmp")
+            pending.write_text(json.dumps(student.done, allow_nan=False))
+            pending.replace(self.used[-1])
+
+    def clear(self):
+        for path in self.used:
+            path.unlink(missing_ok=True)
 
 
 class Trace:
@@ -140,6 +251,13 @@ class ContextWeek(Week):
 
     # ---- the text of the record ----
 
+    def transcribe(self, student, worker):
+        if not isinstance(worker, QuickPages):
+            return super().transcribe(student, worker)
+        worker.page = 0
+        portal_run._process(self.name, portal_run.PROMPTS, {student.sid: "ingested"}, worker, False, self.base, PAGE_TIMEOUT, True,
+                            renderer=worker.ahead, views=with_halves)
+
     def record_pdf(self, student):
         entry, = [f for f in load_json(read(self.out / student.sid / "ingest.json"))["files"] if f["path"].lower().endswith(".pdf")]
         return entry
@@ -211,7 +329,7 @@ class ContextWeek(Week):
     def evaluate(self, student, client, guard):
         trace, out = self.traces[student.sid], self.out / student.sid
         if self.batch is None:
-            self.batch = OnePaddleReading(self.name, portal_run.PROMPTS, self.base, client, guard)
+            self.batch = (OnePaddleReading if VERSION == "0.1" else QuickReading)(self.name, portal_run.PROMPTS, self.base, client, guard)
             self.batch.started = client.placed is not None
         if trace.context:
             self.batch.contexts[student.sid] = trace.context
@@ -241,7 +359,7 @@ def settings_of(job):
 
 def read_records(queue, engine, link, wait, times):
     """Every page of every record as text. OCR starts only for pages that the portal does not have."""
-    worker = Pages(engine())
+    worker = Pages(engine()) if VERSION == "0.1" else QuickPages(engine())
     settings = reading_settings(worker, source=SOURCE)
     try:
         known = {}
@@ -266,12 +384,15 @@ def read_records(queue, engine, link, wait, times):
             trace.add("LoadOrReuseOCR", "REUSED" if reused == count else state, start, pages=count)
     finally:
         worker.close(force=True)
+        if VERSION != "0.1":
+            worker.ahead.close()
 
 
 def run(job, engine=PaddleEngine, client=None, guard=gpu_guard, wait=portal_run.wait_for_gpu, link=None):
     selected = settings_of(job)
-    client, link = client or TextOnly(options()["model"]), link or Link(job)
+    client, link = client or (TextOnly if VERSION == "0.1" else OneWindow)(options()["model"]), link or Link(job)
     times = timeline.current = timeline.Timeline(job)
+    finished = Finished()
     with tempfile.TemporaryDirectory(dir=job) as scratch, open(os.devnull, "w") as sink, redirect_stdout(sink):
         scratch = Path(scratch)
         with times.during("prepare"):
@@ -302,8 +423,12 @@ def run(job, engine=PaddleEngine, client=None, guard=gpu_guard, wait=portal_run.
                     wait()
                 for number, (week, student) in enumerate(queue, 1):
                     log.info("stage=submission current=%d total=%d", number, len(queue))
-                    with times.student(student.work, student.sid), times.during("evaluation"):
-                        week.evaluate(student, client, guard)
+                    with times.student(student.work, student.sid), times.during("evaluation") as part:
+                        if finished.take(week, student, client.model):
+                            part["result"] = "reused"
+                        else:
+                            week.evaluate(student, client, guard)
+                            finished.keep(student)
                     log.info("row=%d status=%s", number, student.done["status"])
                 client.release()
         except Halt as exc:
@@ -317,6 +442,7 @@ def run(job, engine=PaddleEngine, client=None, guard=gpu_guard, wait=portal_run.
     pending = job / "result.tmp"
     pending.write_text(json.dumps(dict(evaluator="V0", evaluatorVersion=VERSION, results=results), allow_nan=False))
     pending.replace(job / "result.json")
+    finished.clear()
 
 
 def main():

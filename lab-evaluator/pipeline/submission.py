@@ -91,6 +91,7 @@ class Submission:
         self.hidden_images = 0
         self.saved_pages = []  # notebooks that were uploaded as a web page
         self.copies = []  # (web page, notebook with exactly the same cells and outputs)
+        self.notes = []  # sentences for faculty about files that the model did not see (v0)
 
     @property
     def text(self):

@@ -742,14 +742,20 @@ def test_program(client, prompts, schemas, question, goal, place, q, sources, py
     return good + list(unproven.values()), held, bool(first_wrong and not good) or any(m.get("unproven") for m in good) or bool(holes) or disagreement(answer) is not None
 
 
-def check_questions(client, prompts, schemas, pages, asked, record, submission, transcription, log, guard=gpu_guard, goals=None, evidence=None, match=None):
+def check_questions(client, prompts, schemas, pages, asked, record, submission, transcription, log, guard=gpu_guard, goals=None, evidence=None, match=None,
+                    tester=None, sure=None):
     """Return dict(goals, record, upload, held, unclear). record and upload have every question of the manual once, or are empty.
+
+    tester (v0) takes the place of test_program for the programs that Python cannot follow. sure (v0) leaves out wrong cases of a goal.
 
     evidence (V2.2) knows the other readings of the pages. Then each mistake from the record gets "seen": True, False or None.
     """
+    tester = tester or test_program
     sources = Sources(submission, transcription, record["lab_profile"])
     asked = [dict(q, about=f"All the work of experiment {q['experiment_id']} in this manual:\n{manual_text(pages)}") for q in asked]
     goals = goals_for(client, prompts, schemas, pages, asked, {} if goals is None else goals, log, guard)
+    if sure:
+        goals.update({q["id"]: sure(goals[q["id"]], q["text"]) for q in asked})
     result = dict(goals={q["id"]: goals[q["id"]] for q in asked}, record=[], upload=[], held=[], unclear=[])
     materials = dict(record=f"<record pages=\"{transcription['page_count']}\">\n{record_text(transcription)}\n</record>")
     if submission.units:
@@ -778,14 +784,14 @@ def check_questions(client, prompts, schemas, pages, asked, record, submission, 
             spelling, q["mistakes"] = q["mistakes"], []
             if q["status"] == "Done" and proving and (own := sources.programs.get((place, q["question"]))):
                 q["mistakes"], held, unclear, notes = prove_programs(client, prompts, schemas, question, goals[q["question"]], place, q, sources,
-                                                                    own, log, guard)
+                                                                    own, log, guard, tester)
                 result["held"] += held
                 result["unclear"] += [q["question"]] * unclear
                 result["notes"] += notes
             elif q["status"] == "Done":
                 python = "python" in record["lab_profile"] and not [n for n in q["files"] if not n.lower().endswith(".py")]
-                q["mistakes"], held, unclear = test_program(client, prompts, schemas, question, goals[q["question"]], place, q, sources,
-                                                            python, log, guard)
+                q["mistakes"], held, unclear = tester(client, prompts, schemas, question, goals[q["question"]], place, q, sources,
+                                                      python, log, guard)
                 result["held"] += held
                 result["unclear"] += [q["question"]] * unclear
             words, held = cleaned(spelling, place, q, sources)
@@ -915,7 +921,7 @@ def place_programs(result, asked, sources):
                 sources.programs["upload", q["question"]] = [(sources.submission.texts[name], set())]
 
 
-def prove_programs(client, prompts, schemas, question, goal, place, q, sources, own, log, guard):
+def prove_programs(client, prompts, schemas, question, goal, place, q, sources, own, log, guard, tester=test_program):
     """Return (mistakes, held, whether the result is unclear, notes for faculty) for the programs of one question in one copy."""
     kept, held, unclear, notes = [], [], False, []
     for code, earlier in own:
@@ -924,7 +930,7 @@ def prove_programs(client, prompts, schemas, question, goal, place, q, sources, 
         except Unfollowed as exc:
             found, doubt = exc.args[0], False
             if place == "upload":  # uploaded text is exact, so the tests of V2.1 can judge it
-                more, missing, doubt = test_program(client, prompts, schemas, question, goal, place, q, sources, True, log, guard)
+                more, missing, doubt = tester(client, prompts, schemas, question, goal, place, q, sources, True, log, guard)
                 lines = {squeezed(m["wrote"]) for m in found}
                 found += [m for m in more if squeezed(m["wrote"]) not in lines]
                 held += missing

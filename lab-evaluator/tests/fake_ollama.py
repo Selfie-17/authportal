@@ -113,10 +113,24 @@ def small_answer(stage, user):
     if stage == "output_test":  # every result is right
         count = len(re.findall(r"^\d+\. input: ", user, re.M))
         return dict(rows=[dict(id=i, wanted="", right=True) for i in range(1, count + 1)], mistakes=[])
+    if stage == "line_repair" and "<wrong>" in user:
+        return dict(correct="x", why="The line is wrong.")
     if stage == "line_repair":
         return dict(correct=re.search(r"<line>\n(.*?)\n</line>", user, re.S)[1], why="The line is not complete.")
     if stage == "output_choice":
         return dict(wanted="1", a_right=True, b_right=True)
+    if stage == "web_error":
+        return dict(line=1, correct="x", why="The line is wrong.")
+    if stage == "evidence":
+        return dict(evidence=[dict(dimension=d, source="report", page=1, finding="The page shows it.") for d in re.findall(r"^- (D[1-5]) \(", user, re.M)])
+    if stage == "web_test":
+        return dict(script=[], tasks=[dict(task="the page", action="opens the page", steps="it shows the page", works=True)], mistakes=[])
+    if stage == "branch_look":
+        return dict(looks=[dict(id=int(i), wanted="", a_right=True, b_right=True) for i in re.findall(r'"id":(\d+),"input"', user)])
+    if stage in ("web_look", "joint_look"):  # nothing is confirmed
+        count = len(re.findall(r'"id":\d+', re.split("<claims>|<versions>", user)[-1].split("<output_schema>")[0]))
+        return dict(looks=[dict(id=i, action="", wanted="", a_steps="", a_works=True, b_steps="", b_works=True) if stage == "web_look" else
+                           dict(id=i, tries=[dict(input="1", steps="", student="1", corrected="1", wanted="1")] * 2, label_wrong=False) for i in range(1, count + 1)])
     if stage == "manual_match":
         return dict(manual_task="a small program", work_task="a small program", match="same")
     one = dict(input="1", steps="x = 1", student="1", wanted="1")
@@ -131,6 +145,15 @@ def stage_of(body, user):
     if "format" not in body:
         return "reading"
     keys = set(body["format"]["properties"])
+    if "looks" in keys:  # v0 0.2: one look at all claims
+        form = json.dumps(body["format"])
+        return "web_look" if "a_works" in form else "branch_look" if "a_right" in form else "joint_look"
+    if "tasks" in keys:
+        return "web_test"
+    if keys == {"line", "correct", "why"}:
+        return "web_error"
+    if keys == {"evidence"}:
+        return "evidence"
     for stage, key in (("output_test", "rows"), ("output_choice", "a_right"), ("manual_match", "match")):
         if key in keys:
             return stage

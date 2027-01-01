@@ -90,10 +90,11 @@ def errors_in(answer, submission, experiments, schema):
     return found
 
 
-def read_code(client, prompt, schema, pages, record, submission, log, guard=gpu_guard, one_experiment=False):
+def read_code(client, prompt, schema, pages, record, submission, log, guard=gpu_guard, one_experiment=False, fix=None):
     """Return the Stage 1 result for one student.
 
     one_experiment (V2.1): a group with a wrong experiment id gets the only experiment of the week, instead of a second long answer.
+    fix (v0): what Python repairs in the first answer before the model is asked again.
     """
     profile = record["lab_profile"]
     if not submission.units:
@@ -106,7 +107,8 @@ def read_code(client, prompt, schema, pages, record, submission, log, guard=gpu_
                 if isinstance(group, dict) and isinstance(group.get("suggested_experiment_id"), str):
                     group["suggested_experiment_id"] = record["experiment_ids"][0]
         return errors_in(answer, submission, record["experiment_ids"], schema)
-    return ask(client, prompt, message(pages, record["experiment_ids"], submission, schema), schema, check, log, guard)
+    return ask(client, prompt, message(pages, record["experiment_ids"], submission, schema), schema, check, log, guard,
+               fix and (lambda answer: fix(answer, submission)), early=fix is not None)
 
 
 __all__ = ["Review", "manual_pages", "manual_text", "message", "no_code", "read_code"]

@@ -1,4 +1,4 @@
-# Status: 2026-12-30
+# Status: 2027-01-01
 
 V2 is part of the portal, next to V1. The last section describes how. The sections before it are the history of the stand-alone tool.
 
@@ -311,3 +311,44 @@ The first reading is kept: `reading.json`, and `ocr_first_reading.txt` in the ev
 - `knowledge/concepts.json` names the concepts of each subject and the experiment of the profile that each one belongs to. A test checks every name against the profile.
 - The shared modules got small additions (`context` in `evaluator.py` and `batch_eval.py`, `reading_settings` in `ocr.py`). The tests of V2, V2.1, V2.2 and V3 pass without a change.
 - Tested with invented submissions. The semantic search runs with PostgreSQL + pgvector 0.8.7 and `qwen3-embedding:0.6b` (5 tests against a real database). docs/EVALUATOR_V0_ARCHITECTURE.md has the phases and the measured times.
+
+## v0 0.2: fewer calls and repeats (2027-01-01)
+
+Why 0.1 asked so often: every claimed mistake got its own second look, each correction started the program test again (up to four rounds), and a small fault in the form of an answer (a missing evidence number, a line number) made the model write the whole report again. With temperature 0 a repeat often gave the same answer.
+
+What 0.2 does instead:
+
+- One test and one joint second look for each program (`one_look.py`). Program tests and line checks repeat at most once.
+- Code settles what code can settle: web files are read by `web_facts.py`, and references and line numbers are repaired by `marks_repair.py`. No score is changed there.
+- Code tells the model what kind of value a JavaScript name holds (`web_values.py`). Without this, 0.2 missed two mistakes that 0.1 always found: numbers from boxes joined as texts, and `undefined` where the browser answers `null`.
+- An uploaded web program in which the web test proves nothing gets one second opinion: the program test of V2.2, asked once. It costs about one call for each submission, and it finds mistakes that 0.1 found and 0.2 had missed.
+- The parts of a report that Python writes itself always fit the form. Before, one line with only a bracket too many had an empty correction, and the complete report was thrown away after three equal answers. The same request is never sent twice.
+- One context size, so the model is loaded once. Pages are read ahead, and a page that gets stuck is read again in two halves, so its text is not lost.
+- A submission that is finished stays finished when a job starts again.
+
+Measured with real submissions (old and new program, same files, averages):
+
+| | 0.1 | 0.2 |
+|---|---|---|
+| Web lab, complete runs, 10 submissions: evaluation | 630 s | 273 s |
+| Web lab: page reading | 181 s | 108 s |
+| Web lab: calls / repeats for each submission | 27.0 / 5.4 | 11.9 / 0.6 |
+| The same with the second opinion, which was added later (measured with 6 other submissions: one call and about 30 s more, same marks) | | about 13 calls, about 300 s |
+| Python lab, 12 submissions with about 16 questions: calls / repeats | 92.9 / 13.3 | 79.2 / 8.8 |
+| Python lab: model time for the same work | 100% | 72% |
+| Python lab: submissions without a report | 1 of 12 | 0 of 12 |
+
+Marks (middle of four markings of the same work, 0.2 against 0.1): web lab +0.3 on average (6 submissions), Python lab -1.7 on average (15 submissions).
+
+Mistakes in programs: 26 new invented programs that were written after the last rule (14 with one planted mistake, 12 right). 0.1 found 6 mistakes, 0.2 found 9, among them all six of 0.1. Neither called a right program wrong. The older 167 programs helped to build 0.2, so their numbers are kinder to it and are not given here.
+
+The second opinion first blamed a few real web submissions wrongly. Since then its claims count only when a test saw this line fail, or when code proves them. With the final code all remarks on the 49 real web submissions of the first week were read one by one, and no wrong one is left.
+
+Known limits:
+
+- The marks step itself is not stable. The same work, with one empty line more in the request, moves by 6 marks on average and by up to 18. The size of the difference between 0.1 and 0.2 (2 to 4 marks for one submission) is about the size of this movement. The middle of several markings would make it steadier. That is not built.
+- These numbers show that 0.2 marks like 0.1. They do not show that the marks are right, because no teacher has marked this work. Every report stays a draft.
+- In the Python lab most calls that are left belong to the output test of V2.2 (about 26 for each submission). It was not changed.
+- No version finds every mistake.
+
+Back to 0.1: `"v0": "0.1"` in `settings.json`. No restart is needed, every evaluation starts its own program.

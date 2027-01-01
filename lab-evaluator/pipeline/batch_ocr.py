@@ -16,8 +16,8 @@ def process(week, prompts, results, engine, force=False, base=BASE, page_timeout
         worker.close()
 
 
-def _process(week, prompts, results, worker, force, base, page_timeout, crop):
-    images = dict(renderer=crop_render, source=SOURCE) if crop else {}
+def _process(week, prompts, results, worker, force, base, page_timeout, crop, **more):
+    images = {**(dict(renderer=crop_render, source=SOURCE) if crop else {}), **more}  # v0 has its own renderer and choice of images
     folder = directory(directory(base / "input") / identifier(week))
     version = identifier(prompts.parent.resolve().name)
     for sid, status in results.items():

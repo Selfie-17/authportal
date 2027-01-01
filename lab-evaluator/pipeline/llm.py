@@ -47,13 +47,14 @@ def estimated(messages):
     return sum(estimate(m["content"]) + 8 for m in messages)
 
 
-def choose(client, messages, start=CONTEXTS[0]):
+def choose(client, messages, start=None):
     """Return (smallest context that holds the prompt and the answer, exact tokens, placement).
 
     The estimate decides only when it leaves plenty of room. Otherwise Ollama counts the
     tokens, so a larger context is used only when it is needed. The context is None when none is enough.
     """
-    if start == CONTEXTS[0] and math.ceil(estimated(messages) * MARGIN) + NUM_PREDICT <= start:
+    start = start or client.first
+    if start == client.first and math.ceil(estimated(messages) * MARGIN) + NUM_PREDICT <= start:
         return start, None, client.place(start)
     tokens = None
     for num_ctx in (c for c in CONTEXTS if c >= start):
@@ -69,6 +70,8 @@ class TooLong(Review):
 
 
 class Ollama:
+    first = CONTEXTS[0]  # the smallest context that this client loads. v0 starts with a larger one, so the model is loaded once
+
     def __init__(self, model, url="http://127.0.0.1:11434", timeout=7200):
         self.model, self.url, self.timeout = model, url, timeout
         self.placed = None  # context size this run loaded the model with
@@ -130,8 +133,9 @@ class Ollama:
             except (Halt, Review):
                 pass  # Ollama unloads it after keep_alive anyway
 
-    def chat(self, messages, schema, num_ctx, limit=NUM_PREDICT):
-        body = self.body(messages, num_ctx, format=schema)
+    def chat(self, messages, schema, num_ctx, limit=NUM_PREDICT, think=False):
+        """think (v0): the model writes notes for itself before the answer. They count for the limit, and nobody keeps them."""
+        body = dict(self.body(messages, num_ctx, format=schema), think=think)
         body["options"]["num_predict"] = limit
         return self.request("/api/chat", body)
 
@@ -146,14 +150,15 @@ def gpu_guard(client, first=False):
         raise Halt("V1 worker or another Ollama model is active. Stopping evaluation.")
 
 
-def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None, limit=NUM_PREDICT):
-    """Return a checked answer, or raise Review after two retries with the errors.
+def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None, limit=NUM_PREDICT, early=False, retries=RETRIES, think=False):
+    """Return a checked answer, or raise Review after the retries with the errors.
 
     repair(answer) may fix formal mistakes that the model did not correct itself. The result is checked again.
+    early (v0): repair the first answer already, and ask again only when that does not help.
     """
     base = [dict(role="system", content=system), dict(role="user", content=user)]
-    previous, errors, smallest = None, [], CONTEXTS[0]
-    for attempt in range(1 + RETRIES):
+    previous, errors, smallest = None, [], client.first
+    for attempt in range(1 + retries):
         options = [base]
         if errors:
             fix = dict(role="user", content="Your previous answer failed these checks. Return the complete corrected JSON object.\n"
@@ -176,7 +181,7 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None, 
         smallest = num_ctx  # a retry is never shorter, so do not load a smaller context again
         load_seconds = round(time.monotonic() - start, 1)
         start = time.monotonic()
-        reply = client.chat(messages, schema, num_ctx, limit)
+        reply = client.chat(messages, schema, num_ctx, limit, **(dict(think=True) if think else {}))
         count, produced, reason = (reply.get(k) for k in ("prompt_eval_count", "eval_count", "done_reason"))
         entry = dict(attempt=attempt, num_ctx=num_ctx, estimated_tokens=tokens, measured_tokens=exact, prompt_eval_count=count,
                      eval_count=produced, done_reason=reason, seconds=round(time.monotonic() - start, 1), load_seconds=load_seconds, **placed)
@@ -184,6 +189,7 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None, 
         if cut or count + NUM_PREDICT > num_ctx:
             log(dict(entry, result="prompt_not_confirmed"))
             raise Review("Ollama did not confirm that it read the whole prompt.")
+        before, told = previous, errors
         previous = reply.get("message", {}).get("content", "")
         if reason != "stop":
             previous = None  # half an answer is no use as an example
@@ -195,10 +201,12 @@ def ask(client, system, user, schema, check, log, guard=gpu_guard, repair=None, 
                 errors = ["The answer was not valid JSON."]
             else:
                 errors = check(answer)
-                if errors and repair and attempt and repair(answer) and not check(answer):
+                if errors and repair and (attempt or early) and repair(answer) and not check(answer):
                     log(dict(entry, result="ok_after_repair", errors=errors[:40]))
                     return answer
         log(dict(entry, result="ok" if not errors else "failed_checks", errors=errors[:40]))
         if not errors:
             return answer
-    raise Review(f"The answer failed its checks {1 + RETRIES} times.")
+        if early and previous is not None and (previous, errors) == (before, told):
+            break  # the next request would be word for word the same as this one, and so would its answer
+    raise Review(f"The answer failed its checks {1 + attempt} times.")

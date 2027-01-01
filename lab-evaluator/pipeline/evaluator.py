@@ -115,12 +115,14 @@ def add_checks(answer, rows, mistakes, task, match=None):
 
 
 def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_analysis, transcription,
-             blank_pages, lab, other_ids, log, guard=gpu_guard, profile_text="", checked=None, context=None):
+             blank_pages, lab, other_ids, log, guard=gpu_guard, profile_text="", checked=None, context=None,
+             mend=None):
     """Return (evaluation, reasons that block approval, notes for faculty).
 
     checked is None for V2. For V2.1 it is (question rows, mistakes, viva task, manual has a question list, unclear questions).
     V2.2 adds notes for faculty and whether the work belongs to the manual.
     context is only for v0 (context.py): course knowledge around the submission.
+    mend is only for v0 as well (marks_repair.py): what Python repairs in the first answer before the model is asked again.
     """
     low = [s["section_id"] for s in transcription["sections"] if s["legibility"] == "low"]
     facts = dict(student_id=record["student_id"], lab=lab, inputs=dict(
@@ -135,6 +137,8 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
         finish(answer, facts)
         if checked and isinstance(answer, dict):
             add_checks(answer, *checked[:3], match=checked[6] if len(checked) > 6 else None)
+            if mend:
+                mend.fitted(answer)
             if len(checked) > 6:
                 sections_of_pages(answer, transcription)
                 source_of_results(answer, submission)
@@ -148,15 +152,19 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
     removed, asked_for = [], model_schema(schema) if checked else schema
 
     def repair(answer):
+        if mend:
+            mend.mend(answer, code_analysis, transcription)
         found = drop_references(answer)
         removed[:] = [answer, found]
-        return found
-    answer = ask(client, prompt, message(pages, record, submission, code_analysis, transcription, asked_for, lab, checked, context),
-                 asked_for, check, log, guard, repair)
+        return mend is not None or bool(found)  # check() then decides whether the repaired answer is good
+    request = message(pages, record, submission, code_analysis, transcription, asked_for, lab, checked, context)
+    answer = ask(client, prompt, request, asked_for, check, log, guard, repair, early=mend is not None)
+    if mend:
+        mend.complete(client, prompt, request, answer, submission, transcription, check, log, guard)
     code_pages = handwritten_code_pages(transcription)
     flagged = addressed_to_grader(submission.text, *(s["text"] for s in transcription["sections"]))
     reasons = blocking_reasons(answer, record, submission, transcription, code_pages, flagged, blank_pages)
-    if removed and removed[0] is answer:
+    if removed and removed[0] is answer and removed[1]:
         reasons.append(f"The evaluator cited {', '.join(removed[1])}, which are not evidence items. These references were removed. "
                        "The marks were not changed. Check the reasons for the marks.")
     if checked:
@@ -168,7 +176,7 @@ def evaluate(client, prompt, schema, kit_check, pages, record, submission, code_
     if submission.saved_pages:
         notes.append(f"{', '.join(submission.saved_pages)}: a notebook saved as a web page. All cells and saved outputs were read. "
                      "Jupyter's own page styling was left out.")
-    notes += [f"{page} has exactly the same cells and outputs as {same}, so only {same} is cited." for page, same in submission.copies]
+    notes += [f"{page} has exactly the same cells and outputs as {same}, so only {same} is cited." for page, same in submission.copies] + submission.notes
     if submission.hidden_images:
         notes.append(f"{submission.hidden_images} saved picture(s) in the notebook could not be read.")
     empty = [i for i, p in enumerate(pages, 1) if not p.strip()]

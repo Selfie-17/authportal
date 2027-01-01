@@ -78,16 +78,17 @@ class Halt(RuntimeError):
 
 
 def extract(pdf, out, engine, *, edge=1800, force=False, renderer=render, page_timeout=None,
-            source="pdftoppm-png-v1"):
+            source="pdftoppm-png-v1", views=images):
+    """views (v0): another choice of images for one page."""
     if page_timeout is None:
-        return _extract(pdf, out, engine, edge, force, renderer, None, source)
+        return _extract(pdf, out, engine, edge, force, renderer, None, source, views)
     from .page_worker import PageWorker
     if isinstance(engine, PageWorker):
         # The caller owns a shared worker, so the model stays loaded between reports.
-        return _extract(pdf, out, engine, edge, force, renderer, page_timeout, source)
+        return _extract(pdf, out, engine, edge, force, renderer, page_timeout, source, views)
     worker = PageWorker(engine)
     try:
-        return _extract(pdf, out, worker, edge, force, renderer, page_timeout, source)
+        return _extract(pdf, out, worker, edge, force, renderer, page_timeout, source, views)
     finally:
         worker.close()
 
@@ -98,7 +99,7 @@ def reading_settings(engine, edge=1800, source="pdftoppm-png-v1"):
                 poppler=digest(read(Path("/usr/bin/pdftoppm"))), format=1)
 
 
-def _extract(pdf, out, engine, edge, force, renderer, page_timeout, source):
+def _extract(pdf, out, engine, edge, force, renderer, page_timeout, source, views=images):
     if not 512 <= edge <= 4096:
         raise ValueError("invalid image scale")
     count = pdf_pages(pdf)
@@ -130,7 +131,7 @@ def _extract(pdf, out, engine, edge, force, renderer, page_timeout, source):
         engine.metrics = {}
         try:
             problem = None
-            for image, change in images(pdf, i, edge, renderer, row):
+            for image, change in views(pdf, i, edge, renderer, row):
                 try:
                     # A normal page takes a small part of the limit, so a retry gets half of it.
                     deadline = time.monotonic() + page_timeout / (2 if change else 1) if page_timeout else None

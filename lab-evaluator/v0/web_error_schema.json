@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "v0 one error that code found in a web file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "line",
+    "correct",
+    "why"
+  ],
+  "properties": {
+    "line": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "correct": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 260
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "v0 two versions of a line in a web program",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["looks"],
+  "properties": {
+    "looks": {
+      "type": "array", "minItems": 1, "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "action", "wanted", "a_steps", "a_works", "b_steps", "b_works"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 1, "maximum": 6},
+          "action": {"type": "string", "maxLength": 140},
+          "wanted": {"type": "string", "maxLength": 140},
+          "a_steps": {"type": "string", "maxLength": 260},
+          "a_works": {"type": "boolean"},
+          "b_steps": {"type": "string", "maxLength": 260},
+          "b_works": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

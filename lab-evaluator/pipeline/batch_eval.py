@@ -46,6 +46,7 @@ class Batch:
         self.raw_guard, self.started = guard, False
         self.known = {}  # student -> reasons for a check that were found before this batch
         self.contexts = {}  # student -> course knowledge for the evaluator (context.py), only in v0
+        self.tester = self.sure = self.fix = self.mend = None  # v0 has its own program test and repairs first answers with code
         self.today = today or date.today().isoformat()
         self.schemas = {n: load_json(read(self.kit / f"{n}.json")) for n in
                         ("code_reader_schema", "report_transcription_schema", "output_schema")}
@@ -71,6 +72,9 @@ class Batch:
     def guard(self, client):
         self.raw_guard(client, first=not self.started)
         self.started = True
+
+    def load(self, sid, record):
+        return load(self.input / sid, record)
 
     def one(self, sid):
         """Evaluate one student. Return the state that describes the result."""
@@ -114,13 +118,13 @@ class Batch:
             code_files = [f for f in record["files"] if not f["path"].lower().endswith(".pdf")]
             common = [VERSION, self.client.model, OPTIONS, CONTEXTS, record["kit_hashes"], record["manual"]["sha256"],
                       record["lab_profile"], record["experiment_ids"]]
-            submission = load(self.input / sid, record)
+            submission = self.load(sid, record)
             key = fingerprint(["code", common, code_files])
             analysis = reuse("code_analysis.json", key)
             if analysis is None:
                 prompt = read(self.prompts / record["lab_profile"] / "code_reader.md").decode()
                 analysis = read_code(self.client, prompt, self.schemas["code_reader_schema"], self.pages, record,
-                                     submission, log("code_reader"), self.guard, self.detailed)
+                                     submission, log("code_reader"), self.guard, self.detailed, self.fix)
                 store("code_analysis.json", analysis, key)
             ocr, transcription = optional(out / "ocr.json"), optional(out / "transcription.json")
             if ocr is None or transcription is None:
@@ -143,7 +147,7 @@ class Batch:
                                          transcription, log("manual_match"), self.guard) if self.proving else None
                     found = check_questions(self.client, prompts, self.schemas, self.pages, asked, record, submission, transcription,
                                             log, self.guard, self.goals.setdefault((record["lab_profile"], *record["experiment_ids"]), {}),
-                                            **(dict(evidence=evidence, match=match) if self.proving else {}))
+                                            **(dict(evidence=evidence, match=match) if self.proving else {}), tester=self.tester, sure=self.sure)
                     rows, mistakes = split(found, asked, submission, transcription)
                     found["viva_task"] = viva_task(self.client, prompts["viva_task"], self.schemas["viva_task_schema"],
                                                    rows, mistakes, log("viva_task"), self.guard)
@@ -165,7 +169,7 @@ class Batch:
                 evaluation, reasons, notes = evaluate(
                     self.client, prompt, self.schemas["output_schema"], self.kit_check, self.pages, record, submission,
                     analysis, transcription, blank, lab, self.others(sid), log("evaluator"), self.guard, profile_text, checked,
-                    self.contexts.get(sid))
+                    self.contexts.get(sid), self.mend)
                 reasons = self.known.get(sid, []) + unread_reason(ocr) + reasons
                 store("evaluation.json", evaluation, key, reasons=reasons, notes=notes, date=self.today)
             saved = state["evaluation.json"]

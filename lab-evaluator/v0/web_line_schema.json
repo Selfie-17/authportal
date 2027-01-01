@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "v0 a better correction for one line",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["correct", "why"],
+  "properties": {
+    "correct": {"type": "string", "minLength": 1, "maxLength": 300},
+    "why": {"type": "string", "minLength": 1, "maxLength": 260}
+  }
+}

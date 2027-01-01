@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "v0 web test output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["script", "tasks", "mistakes"],
+  "properties": {
+    "script": {
+      "type": "array", "maxItems": 40,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["line", "does"],
+        "properties": {"line": {"type": "string", "maxLength": 140}, "does": {"type": "string", "maxLength": 160}}
+      }
+    },
+    "tasks": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["task", "action", "steps", "works"],
+        "properties": {
+          "task": {"type": "string", "maxLength": 100},
+          "action": {"type": "string", "maxLength": 140},
+          "steps": {"type": "string", "maxLength": 420},
+          "works": {"type": "boolean"}
+        }
+      }
+    },
+    "mistakes": {
+      "type": "array", "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["kind", "wrote", "correct", "why", "ocr_doubt"],
+        "properties": {
+          "kind": {"enum": ["code", "output"]},
+          "wrote": {"type": "string", "minLength": 1, "maxLength": 300},
+          "correct": {"type": "string", "minLength": 1, "maxLength": 300},
+          "why": {"type": "string", "minLength": 1, "maxLength": 260},
+          "ocr_doubt": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

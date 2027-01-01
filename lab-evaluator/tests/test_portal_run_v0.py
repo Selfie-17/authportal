@@ -88,7 +88,7 @@ class PortalJobV0(unittest.TestCase):
             portal_run_v0.run(self.job, engine, fake.client, guard, wait, self.portal)
             self.requests, self.embedded = fake.requests, fake.embedded
         result = json.loads((self.job / "result.json").read_text())
-        self.assertEqual((result["evaluator"], result["evaluatorVersion"]), ("V0", "0.1"))
+        self.assertEqual((result["evaluator"], result["evaluatorVersion"]), ("V0", portal_run_v0.VERSION))
         self.assertEqual(sorted(p.name for p in self.job.iterdir()), ["config.json", "input.zip", "result.json", "timing.json"])
         return {r["studentId"]: r for r in result["results"]}
 
@@ -282,6 +282,83 @@ class PortalJobV0(unittest.TestCase):
         (self.job / "config.json").write_text(json.dumps(dict(evaluator="V2", assignments=[])))
         with self.assertRaises(ValueError):
             portal_run_v0.run(self.job, Engine, link=self.portal)
+
+
+    def test_wrong_ids_do_not_cost_a_second_report(self):
+        def wrong(value, user):
+            for d in value["faculty_view"]["experiments"][0]["marks"]["dimensions"]:
+                d["evidence_refs"] = ["R1"]
+            return value
+        row = self.run_job(script=dict(evaluator=wrong))["DEMO001"]
+        if portal_run_v0.VERSION == "0.1":
+            return
+        self.assertEqual((row["status"], self.marked()), ("DRAFT", 2))  # one report for each of the two submissions
+        self.assertNotIn("not evidence items", row["message"])
+        self.assertTrue(all(d["evidence_refs"] and d["evidence_refs"][0].startswith("E") for x in row["evaluation"]["faculty_view"]["experiments"]
+                            for d in x["marks"]["dimensions"]))
+
+    # ---- a job that was interrupted ----
+
+    def marked(self):
+        return sum('"D5"' in json.dumps(r.get("format", "")) for r in self.requests if r["options"]["num_predict"] > 1)
+
+    def private(self, name="keep"):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        change = patch.dict(os.environ, RGUKT_REVIEW_CACHE=str(Path(folder.name, name)))
+        change.start()
+        self.addCleanup(change.stop)
+        return Path(folder.name, name)
+
+    @staticmethod
+    def stops_after(count):
+        """The graphics card is taken away as soon as this many submissions are finished."""
+        done = []
+
+        def guard(client, first=False):
+            if len(done) >= count:
+                raise Halt("busy")
+        return done, guard
+
+    def interrupted(self, folder, **more):
+        done, guard = self.stops_after(1)
+        keep = portal_run_v0.Finished.keep
+        with patch.object(portal_run_v0.Finished, "keep", lambda self, student: (keep(self, student), done.append(1))), \
+                patch.object(portal_run_v0.Finished, "clear", lambda self: None):  # as if the computer stopped before the results were written
+            rows_ = self.run_job(guard=guard, **more)
+        self.assertEqual({s: r["status"] for s, r in rows_.items()}, dict(DEMO001="DRAFT", DEMO002="FAILED", DEMO003="SKIPPED"))
+        self.assertEqual([oct(p.stat().st_mode & 0o77) for p in folder.iterdir()], ["0o0"])
+        return rows_
+
+    def test_an_interrupted_job_continues_with_the_next_submission(self):
+        os.umask(0o077)
+        folder = self.private()
+        first = self.interrupted(folder)
+        again = self.run_job()
+        self.assertEqual({s: r["status"] for s, r in again.items()}, dict(DEMO001="DRAFT", DEMO002="DRAFT", DEMO003="SKIPPED"))
+        self.assertEqual((again["DEMO001"], self.marked()), (first["DEMO001"], 1))  # only the second submission was marked now
+        self.assertEqual(list(folder.iterdir()), [])  # the job is done, so nothing stays on this computer
+
+    def test_a_changed_submission_or_a_forced_run_is_marked_again(self):
+        os.umask(0o077)
+        folder = self.private()
+        self.interrupted(folder)
+        self.run_job(add_file("new.c", b"int z;\n"))
+        self.assertEqual(self.marked(), 2)
+        self.private("answers of a forced run")
+        self.run_job()
+        self.assertEqual(self.marked(), 2)
+        self.assertEqual(len(list(folder.iterdir())), 1)  # analyser/portal_agent.py removes it after a day
+
+
+class PortalJobV01(PortalJobV0):
+    """The same jobs with the first v0, which is one line in settings.json away."""
+
+    def setUp(self):
+        super().setUp()
+        change = patch.object(portal_run_v0, "VERSION", "0.1")
+        change.start()
+        self.addCleanup(change.stop)
 
 
 class KnowledgeTests(unittest.TestCase):

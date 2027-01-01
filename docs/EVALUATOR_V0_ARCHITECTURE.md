@@ -119,8 +119,8 @@ sequenceDiagram
 
 1. The evaluator asks for stored text with the checksum of the file and of all OCR settings. If both are the same, the text is used again and the graphics card is not needed.
 2. Otherwise it waits until the card is free. It never removes a model that somebody else loaded.
-3. Each page is drawn from the PDF, cut to the paper, straightened and made smaller (longest side 1,800 points).
-4. `PP-DocLayoutV4` finds the blocks of the page, `PaddleOCR-VL-1.8` reads each block. This runs in its own program with a limit of 120 seconds for each page, so one bad page cannot stop the job.
+3. Each page is drawn from the PDF, cut to the paper, straightened and made smaller (longest side 1,800 points). This happens while the page before is read.
+4. `PP-DocLayoutV4` finds the blocks of the page, `PaddleOCR-VL-1.8` reads each block. This runs in its own program with a limit of 60 seconds for each page (120 seconds with loading the model), so one bad page cannot stop the job. A page that is not finished is read in two halves, and after that with other images. When nothing helps, the teacher is told that this page was not read.
 5. The text goes to the portal at once. A page that failed is named in the report and can be read again later. A page that was read is never changed.
 
 ### Phase 6: Context of the submission
@@ -134,7 +134,7 @@ sequenceDiagram
 
 ### Phase 7: Evaluation (Qwen)
 
-Qwen gets only text. `TextOnly` refuses a request that has a picture. The temperature is 0. An answer must fit its schema, otherwise Qwen gets the errors and tries again, at most three times.
+Qwen gets only text. `TextOnly` refuses a request that has a picture. The temperature is 0. An answer must fit its schema. Small faults are repaired by the program, for the rest Qwen gets the errors and tries again.
 
 | Step | What it does | Who |
 |---|---|---|
@@ -144,10 +144,11 @@ Qwen gets only text. `TextOnly` refuses a request that has a picture. The temper
 | `record_finder`, `upload_finder` | Which part of the record, and of the code, belongs to which question? | Qwen |
 | Own proofs | Missing signs, wrong conversions, what a simple Python program displays | Program |
 | `line_repair`, `output_test`, `output_choice` | Python subjects only: a broken line, and whether the displayed result is right | Qwen, then program |
-| `program_test` | One program against one question | Qwen |
-| `second_look` | Tries each reported mistake again with three inputs. A mistake that is not proven goes only to the teacher | Qwen, then program |
+| Web facts | Web subjects only: tags, braces, scripts, ids, classes, forms, routes and linked files. Nothing is run | Program |
+| `program_test` | One program against one question. Web pages have their own question without "inputs" | Qwen |
+| `second_look` | All reported mistakes in one request, for web pages as two versions A and B without saying which one is the student's. A mistake that is not proven goes only to the teacher | Qwen, then program |
 | `viva_task` | One small experiment for the student | Qwen |
-| `evaluator` | Marks in five dimensions with 20 marks each, with reasons and quoted places. **The context goes only into this step** | Qwen |
+| `evaluator` | Marks in five dimensions with 20 marks each, with reasons and quoted places. **The context goes only into this step**. When a mark has no place, one short question asks for it | Qwen |
 
 The rules for the context: it is background, it is no evidence, what is missing there is no mistake of the student, and older feedback changes no mark.
 
@@ -265,7 +266,7 @@ The Python tests write the questions of the evaluator into a file, and a Java te
 ## 7. Limits
 
 - **One reading.** V2.2 also shows the pages to Qwen and compares. v0 must not do that. A sign that PaddleOCR misread can stay unnoticed, and more doubtful places go to the teacher.
-- **Pages that are almost empty** can make PaddleOCR run into its time limit (section 5). Such a page costs up to 4 minutes, and a teacher must read it.
+- **Pages that are almost empty** can make PaddleOCR run into its time limit (section 5). It is then read in two halves. When that fails too, the page costs up to 5 minutes and a teacher must read it.
 - **Exact words.** The graph finds a concept only when its words stand in the text. That is why a person confirms the relationships.
 - **Subjects:** DSP, DS, OOPS and Web Technologies have a profile. DSP uses a temporary one, so v0 shows its concepts but no course outcomes. Other subjects can only use V1.
 - **Marks are a draft.** Nothing here measures how close the marks are to those of a teacher.
