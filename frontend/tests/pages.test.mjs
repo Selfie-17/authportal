@@ -1399,6 +1399,140 @@ test('a finished evaluation appears for the teacher by itself, with its report p
   assert.deepEqual([list.get('status'), list.get('sessionYear')], ['AI_DRAFT', null]);
 });
 
+/** A small portal with two classes. Mails are sent one at each request for the progress. */
+const mailPortal = () => {
+  const state = { mails: {}, batch: null, failing: 'N290002', posts: [] };
+  const person = (number, extra) => ({ studentId: `N29000${number}`, name: `Synthetic Student ${number}`, email: `n29000${number}@example.test`, marks: `8${number} / 100`, checked: false,
+    evaluatedMs: 1768400000000, problem: null, mail: null, mailError: null, mailMs: null, ...extra });
+  const students = [person(1, { checked: true }), person(2), person(3), person(4, { marks: null }), person(5, { problem: 'A teacher rejected this report.' })];
+  const list = () => students.map((student) => ({ ...student, ...state.mails[student.studentId] }));
+  const lab = (labId, year, section, subject, weeks) => ({ labId, sessionYear: 2026, semester: 2, year, branch: 'CSE', section, subject, weeks });
+  const week = (workId, number) => ({ workId, week: number, title: `Week ${number}`, ready: 4, sent: list().filter((student) => student.mail === 'SENT').length });
+  const step = () => {
+    const next = Object.keys(state.mails).find((id) => state.mails[id].mail === 'WAITING');
+    if (!next) return;
+    const failed = next === state.failing;
+    state.mails[next] = failed ? { mail: 'FAILED', mailError: 'The email address was not accepted.' } : { mail: 'SENT', mailMs: 1768419200000 };
+    state.batch[failed ? 'failedCount' : 'sentCount'] += 1;
+    state.batch.pendingCount -= 1;
+  };
+  state.answer = (role) => (url, method, body) => {
+    const path = url.pathname.replace('/api/email', '');
+    if (path === '/status') return { configured: true };
+    if (path === '/lab-reports') {
+      const labs = [lab(1, 'E2', 'CSE-03', 'DSP', [week(11, 1), week(12, 2)]), lab(2, 'E2', 'CSE-04', 'WT', [week(21, 4)]), lab(4, 'E3', 'CSE-01', 'ML', [week(41, 1)])];
+      return role === 'TEACHER' ? [...labs.slice(0, 2), lab(3, 'E2', 'CSE-05', 'WT', [])] : labs;
+    }
+    if (path === '/history') {
+      const failed = url.searchParams.get('failedOnly') === 'true';
+      const items = Object.entries(state.mails).map(([id, mail], index) => ({ id: index + 1, studentId: id, studentName: `Synthetic Student ${id.at(-1)}`, email: 'x@example.test',
+        subject: `[RGUKT Lab Portal] DSP Week 1 report - ${id}`, status: mail.mail, errorMessage: mail.mailError, sentAt: '2026-01-15T10:00:00Z' })).filter((item) => !failed || item.status === 'FAILED');
+      return { items, totalItems: items.length };
+    }
+    if (method === 'POST') state.posts.push([path, body]);
+    if (/^\/retry\/\d+$/.test(path)) { state.mails[state.failing] = { mail: 'SENT', mailMs: 1768419200000 }; return {}; }
+    if (path === '/batches/7') { step(); return { ...state.batch }; }
+    if (path === '/batches/7/retry') {
+      state.failing = '';
+      for (const mail of Object.values(state.mails)) if (mail.mail === 'FAILED') mail.mail = 'WAITING';
+      Object.assign(state.batch, { failedCount: 0, pendingCount: 1 });
+      return { ...state.batch };
+    }
+    const [, , workId, student] = path.split('/');
+    if (student) return { subject: 'DSP Week 1 report', attachment: 'Lab_Report.html', html: '<p>Dear student</p><script>parent.hacked = 1</script>' };
+    if (method === 'POST') {
+      for (const id of body.studentIds) state.mails[id] = { mail: 'WAITING' };
+      state.batch = { id: 7, totalRecipients: body.studentIds.length, sentCount: 0, failedCount: 0, pendingCount: body.studentIds.length };
+      return { ...state.batch };
+    }
+    return { leftToday: 250, week: { workId: Number(workId), week: 1, sessionYear: 2026, semester: 2, courseId: 1, subject: 'DSP', branch: 'CSE', year: 'E2', section: 'CSE-03', students: list() } };
+  };
+  return state;
+};
+const TICKED = "[...document.querySelectorAll('.send-students input:checked')].map((e) => e.closest('li').querySelector('small').textContent)";
+const SEND_BUTTON = "document.querySelector('.send-bar .btn-primary')";
+
+test('teachers send the reports of one of their classes: week, students, confirmation, progress, and the failed one again', { skip }, async () => {
+  const portal = mailPortal();
+  await open('/email-reports', 'TEACHER', portal.answer('TEACHER'));
+  await page.until(shows('CSE-03'));
+  assert.equal(await page.run("[...document.querySelectorAll('.send-class')].map((e) => e.disabled).join()"), 'false,false,true'); // the last class has nothing yet
+  assert.equal(await page.run("document.querySelectorAll('.send-students').length"), 0);
+  await page.click('CSE-03');
+  await page.until(shows('Week 2')); // two weeks: the teacher chooses
+  assert.equal(await page.run("document.querySelectorAll('.send-students').length"), 0);
+  await page.click('Week 1');
+  await page.until(shows('Synthetic Student 5'));
+  assert.deepEqual(await page.run(TICKED), ['N290001', 'N290002', 'N290003', 'N290004']);
+  assert.match(await page.text(), /A teacher rejected this report\./);
+
+  // The mail can be read before it is sent, and nothing in it runs.
+  await page.run("document.querySelector('.send-students .send-link').click()");
+  await page.until("document.querySelector('.send-dialog iframe')?.getAttribute('sandbox') === ''");
+  assert.equal(await page.run('window.hacked ?? null'), null);
+  await page.click('Close');
+  await page.until("!document.querySelector('.send-dialog')");
+
+  await page.run("document.querySelectorAll('.send-students input')[3].click()");
+  await page.set("document.querySelector('.send-message textarea')", 'See you on Monday');
+  await page.until(`${SEND_BUTTON}.textContent === 'Send 3 reports'`);
+  await page.click('Send 3 reports');
+  await page.until("document.querySelector('.send-dialog')");
+  assert.match(await page.run("document.querySelector('.send-dialog').innerText"), /CSE-03, DSP, week 1[\s\S]*not checked 2 of these marks yet[\s\S]*not final/);
+  assert.equal(portal.posts.length, 0);
+  await page.click('Cancel');
+  await page.until("!document.querySelector('.send-dialog')");
+  assert.equal(portal.posts.length, 0);
+  await page.click('Send 3 reports');
+  await page.click('Send now');
+  await page.until(shows('2 sent, 1 failed.'));
+  assert.deepEqual(portal.posts, [['/lab-reports/11', { studentIds: ['N290001', 'N290002', 'N290003'], message: 'See you on Monday', again: false }]]);
+  await page.until(shows('Failed: The email address was not accepted.'));
+  await page.until("document.querySelector('.send-week small').textContent === '2 of 4 sent'");
+  assert.deepEqual(await page.run(TICKED), []);
+  assert.equal(await page.run(`${SEND_BUTTON}.disabled`), true);
+
+  await page.click('Try the failed ones again');
+  await page.until(shows('3 reports sent.'));
+  // Whoever has the report is left out, unless chosen on purpose.
+  await page.click('Not sent (1)');
+  await page.until(`${SEND_BUTTON}.textContent === 'Send 1 report'`);
+  await page.click('All (4)');
+  await page.click('Send 4 reports');
+  await page.until(shows('3 students got this report before and will get it again.'));
+  await page.click('Send now');
+  await page.until(shows('4 reports sent.'));
+  assert.equal(portal.posts.at(-1)[1].again, true);
+});
+
+test('administrators find a class by year, branch, class and subject, and see all sent mails', { skip }, async () => {
+  const portal = mailPortal();
+  await open('/email-reports', 'ADMIN', portal.answer('ADMIN'));
+  await page.until(field('Year'));
+  const options = (label) => page.run(`[...${field(label)}.options].map((o) => o.text).join()`);
+  assert.equal(await options('Year'), 'Choose,E2,E3');
+  assert.equal(await page.run(`${field('Class')}.disabled`), true);
+  assert.equal(await page.run(`Boolean(${field('Term')})`), false); // only one term
+  await page.set(field('Year'), 'E3');
+  await page.until(shows('Synthetic Student 1')); // one branch, class, subject and week: all filled in
+  await page.set(field('Year'), 'E2');
+  await page.until("!document.querySelector('.send-students')");
+  assert.equal(await options('Class'), 'Choose,CSE-03,CSE-04');
+  await page.set(field('Class'), 'CSE-04');
+  await page.until(`${field('Subject')}.value === 'WT' && ${shows('Synthetic Student 1')}`);
+  assert.equal(page.requests.at(-1).url.pathname, '/api/email/lab-reports/21');
+
+  Object.assign(portal.mails, { N290001: { mail: 'SENT' }, N290002: { mail: 'FAILED', mailError: 'The email address was not accepted.' } });
+  await page.click('Sent mails');
+  await page.until(shows('DSP Week 1 report - N290001'));
+  await page.run("document.querySelector('.send-check input').click()");
+  await page.until(`${shows('N290002')} && !${shows('N290001')}`);
+  await page.click('Try again');
+  await page.until(shows('No mail was found.'));
+  assert.equal(portal.posts.at(-1)[0], '/retry/2');
+  assert.equal(await page.run("document.querySelector('.send-more a').getAttribute('href')"), '/email-reports/more');
+});
+
 test('teachers and administrators change the name of a subject', { skip }, async () => {
   let name = 'Java Lab (26CS2181)';
   const lab = { id: 1, courseId: 9, name, sectionId: 4, branch: 'CSE', sessionYear: 2026, semester: 2, year: 'E1', section: '1', weekCount: 1, publishedCount: 1 };

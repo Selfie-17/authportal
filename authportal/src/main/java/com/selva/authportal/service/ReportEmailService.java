@@ -35,6 +35,7 @@ public class ReportEmailService {
     private final EvaluationService evaluationService;
     private final EmailRecipients recipients;
     private final EmailDeliveries deliveries;
+    private final LabReportMails labReports;
     private final EmailReportHtmlTransformer htmlTransformer;
     private final AuditService audit;
 
@@ -121,6 +122,7 @@ public class ReportEmailService {
     /** Builds the message. A teacher can only prepare reports of students in the teacher's own classes. */
     public Prepared prepare(StudentReportEmailRequest request, String recipientEmail, User actor) {
         String studentId = request.getStudentId().trim().toUpperCase(Locale.ROOT);
+        if (LabReportMails.FORMAT.equals(request.getReportFormat())) return prepareLabReport(request, studentId, recipientEmail, actor);
         SingleStudentReportResponse report = evaluationService.getOfficialReport(studentId, request.getWeek(), request.getProvider(),
                 request.getSemester(), request.getSessionYear(), request.getCourseId(), actor);
         String week = report.getWeek();
@@ -200,6 +202,52 @@ public class ReportEmailService {
                 .build();
 
         return new Prepared(report, sendReq);
+    }
+
+    /** The student report of an AI evaluation. The email says whether a teacher has confirmed the marks. */
+    private Prepared prepareLabReport(StudentReportEmailRequest request, String studentId, String recipientEmail, User actor) {
+        var week = EvaluationService.normalizeWeek(request.getWeek());
+        int semester = EvaluationService.resolveSemester(request.getSemester());
+        int session = request.getSessionYear() != null ? request.getSessionYear() : AcademicScope.latestSessionYear(semester);
+        LabReportMails.Report report = labReports.report(actor, studentId, week.weekNumber(), session, semester, request.getCourseId());
+        String page = labReports.page(report);
+        String known = recipients.person(studentId).name();
+        String name = known == null || known.isBlank() ? studentId : known;
+        String title = report.subject() + " " + week.displayName();
+        var message = EmailSendRequest.builder()
+                .to(recipientEmail).toName(name)
+                .subject("[RGUKT Lab Portal] " + title + " report - " + studentId)
+                .body(buildCompleteAcademicReportEmailHtml(name, studentId, title, request.getCustomMessage(), page, marksNotice(report)))
+                .html(true).customMessage(request.getCustomMessage())
+                .attachments(List.of(EmailAttachment.builder()
+                        .name("Lab_Report_" + studentId + "_" + title.replaceAll("[^A-Za-z0-9]+", "_") + ".html")
+                        .content(page.getBytes(StandardCharsets.UTF_8)).contentType("text/html; charset=UTF-8").build()))
+                .build();
+        return new Prepared(SingleStudentReportResponse.builder().studentId(studentId).week(week.displayName()).semester(semester)
+                .sessionYear(session).courseId(report.courseId()).subject(report.subject()).build(), message);
+    }
+
+    /** What the student would get now, for the person who sends it. */
+    public Map<String, Object> previewLabReport(User actor, long workId, String studentId) {
+        String student = AcademicScope.required(studentId, 32).toUpperCase(Locale.ROOT);
+        var week = labReports.students(actor, workId); // refuses weeks of other teachers
+        var row = week.students().stream().filter(s -> s.studentId().equals(student)).findFirst()
+                .orElseThrow(() -> new com.selva.authportal.exception.ResourceNotFoundException("There is no report of this student for this week."));
+        var message = prepareLabReport(StudentReportEmailRequest.builder().week("Week " + week.week()).semester(week.semester())
+                .sessionYear(week.sessionYear()).courseId(week.courseId()).build(), student, row.email(), actor).message();
+        return Map.of("subject", message.getSubject(), "html", message.getBody(), "attachment", message.getAttachments().getFirst().getName());
+    }
+
+    private String marksNotice(LabReportMails.Report report) {
+        boolean confirmed = report.official() != null;
+        String marks = report.marks() == null ? "" : "<strong style=\"font-size:20px; color:#0f172a;\">" + report.marks() + "</strong>";
+        String text = confirmed ? "Your teacher confirmed these marks. They count, also when the report below shows other marks."
+                : "These marks are not final. Your teacher will confirm them.";
+        String feedback = confirmed && report.feedback() != null && !report.feedback().isBlank()
+                ? "<div style=\"margin-top:8px; white-space:pre-wrap;\"><strong>Your teacher wrote:</strong> " + escapeHtml(report.feedback().strip()) + "</div>" : "";
+        return "<div style=\"background-color:" + (confirmed ? "#ecfdf5" : "#fffbeb") + "; border-radius:8px; padding:14px 16px; margin:0 0 16px 0;"
+                + " font-size:14px; line-height:1.5; color:#334155;\">" + (marks.isEmpty() ? "" : "<div style=\"margin-bottom:2px;\">Your marks: " + marks + "</div>")
+                + text + feedback + "</div>\n";
     }
 
     /**
@@ -343,6 +391,18 @@ public class ReportEmailService {
             String facultyMessage,
             String rawReportHtml
     ) {
+        return buildCompleteAcademicReportEmailHtml(studentName, studentId, week, facultyMessage, rawReportHtml, "");
+    }
+
+    /** notice: finished HTML that stands before the report. */
+    private String buildCompleteAcademicReportEmailHtml(
+            String studentName,
+            String studentId,
+            String week,
+            String facultyMessage,
+            String rawReportHtml,
+            String notice
+    ) {
         // Transform the inner report into email-safe table and inline styles
         String transformedReport = htmlTransformer.transformToEmailSafeHtml(rawReportHtml, null);
 
@@ -378,6 +438,7 @@ public class ReportEmailService {
         } else {
             sb.append("<p style=\"margin:0 0 16px 0; font-size:14px; color:#475569;\">Please find your laboratory evaluation details and performance breakdown below.</p>\n");
         }
+        sb.append(notice);
         sb.append("</td></tr>\n");
 
         // 3. Visual Separator

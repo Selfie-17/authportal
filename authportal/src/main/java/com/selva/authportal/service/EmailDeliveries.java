@@ -116,6 +116,15 @@ public class EmailDeliveries {
     private void requireQuota(String sender, int count) {
         // Held until the new rows are saved, so two batches cannot both take the last places.
         jdbc.queryForList("SELECT id FROM email_quota_lock FOR UPDATE", Map.of());
+        int left = leftToday(sender);
+        if (count > left) {
+            throw new TooManyRequestsException("Today's email limit would be exceeded. " + left
+                    + " more can be sent today.", (int) Duration.between(Instant.now(), startOfToday().plus(Duration.ofDays(1))).toSeconds());
+        }
+    }
+
+    /** How many emails this person can still send today. */
+    public int leftToday(String sender) {
         var params = new MapSqlParameterSource("today", Timestamp.from(startOfToday())).addValue("sender", sender);
         String used = """
                 SELECT COUNT(*) FROM email_batch_recipients r JOIN email_batches b ON b.id = r.batch_id
@@ -125,11 +134,7 @@ public class EmailDeliveries {
         all += jdbc.queryForObject("SELECT COUNT(*) FROM password_reset_tokens WHERE created_ms >= :todayMs",
                 Map.of("todayMs", startOfToday().toEpochMilli()), Integer.class);
         int own = jdbc.queryForObject(used + " AND b.created_by = :sender", params, Integer.class);
-        if (all + count > dailyLimit || own + count > dailyLimitPerSender) {
-            int left = Math.max(0, Math.min(dailyLimit - all, dailyLimitPerSender - own));
-            throw new TooManyRequestsException("Today's email limit would be exceeded. " + left
-                    + " more can be sent today.", (int) Duration.between(Instant.now(), startOfToday().plus(Duration.ofDays(1))).toSeconds());
-        }
+        return Math.max(0, Math.min(dailyLimit - all, dailyLimitPerSender - own));
     }
 
     static Instant startOfToday() {

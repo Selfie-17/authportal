@@ -25,6 +25,7 @@ const StudentAcademicsPage = lazy(() => import('./pages/StudentAcademicsPage'));
 const SubmissionsOverviewPage = lazy(() => import('./pages/SubmissionsOverviewPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const EmailReportsPage = lazy(() => import('./pages/EmailReportsPage'));
+const SendReportsPage = lazy(() => import('./pages/SendReportsPage'));
 const EmailTestsPage = lazy(() => import('./pages/EmailTestsPage'));
 const OAuthCallbackPage = lazy(() => import('./pages/OAuthCallbackPage'));
 const GmailOAuthCallbackPage = lazy(() => import('./pages/GmailOAuthCallbackPage'));
@@ -151,9 +152,17 @@ export default function App() {
             }
           />
 
-          {/* Email Reports Distribution Center */}
+          {/* Reports by mail; older reports, ZIP files and the mail settings stand behind "more" */}
           <Route
             path="/email-reports"
+            element={
+              <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']}>
+                <SendReportsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/email-reports/more"
             element={
               <ProtectedRoute allowedRoles={['TEACHER', 'ADMIN']}>
                 <EmailReportsPage />

@@ -23,7 +23,7 @@ function PortalBrand() {
  * - Slide-out drawer with backdrop blur
  * - User card with avatar, role badge, and email
  * - Role-based navigation with SVG icons and active state indicators
- * - Dedicated Email Reports navigation for faculty & admins
+ * - Send reports by mail, for faculty & admins
  * - Keyboard (ESC) and backdrop click dismissal
  */
 export default function Sidebar() {
@@ -282,14 +282,14 @@ export default function Sidebar() {
           {(isTeacher || isAdmin) && (
             <Link
               to="/email-reports"
-              className={`sidebar-nav-item ${location.pathname === '/email-reports' ? 'active' : ''}`}
+              className={`sidebar-nav-item ${location.pathname.startsWith('/email-reports') ? 'active' : ''}`}
               onClick={() => setIsOpen(false)}
             >
               <svg className="sidebar-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
                 <polyline points="22,6 12,13 2,6"></polyline>
               </svg>
-              <span>Email Reports</span>
+              <span>Send reports</span>
             </Link>
           )}
 

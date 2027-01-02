@@ -30,6 +30,7 @@ public class EmailBatchService {
     private final EmailDeliveries deliveries;
     private final EmailWorker worker;
     private final AuditService audit;
+    private final LabReportMails labReports;
 
     /** Students with a report for one week and term, limited to the teacher's own classes. */
     public BatchPreviewResponse previewBatch(BatchPreviewRequest request, User actor) {
@@ -123,6 +124,38 @@ public class EmailBatchService {
         return mapToBatchResponse(saved, false);
     }
 
+    /** Sends the student reports of one lab week in the background. When one of them is not possible, nothing is sent. */
+    public EmailBatchResponse sendLabReports(User actor, long workId, LabReportMails.Order order) {
+        if (order == null || order.studentIds() == null || order.studentIds().isEmpty()) {
+            throw new IllegalArgumentException("Select at least one student.");
+        }
+        String message = order.message() == null || order.message().isBlank() ? null : order.message().strip();
+        if (message != null && message.length() > 2000) throw new IllegalArgumentException("Shorten the message to 2000 characters.");
+        var week = labReports.students(actor, workId);
+        Set<String> selected = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        order.studentIds().forEach(id -> selected.add(id.trim()));
+        var ready = week.students().stream().filter(s -> selected.contains(s.studentId()) && s.problem() == null).toList();
+        if (ready.size() < selected.size()) {
+            throw new ConflictException((selected.size() - ready.size()) + " of the selected students cannot get a report now."
+                    + " Reload the list. Nothing was sent.");
+        }
+        long repeated = ready.stream().filter(s -> "SENT".equals(s.mail())).count();
+        if (repeated > 0 && !order.again()) {
+            throw new ConflictException(repeated + " of the selected reports were already sent. Confirm that you want to send them again."
+                    + " Nothing was sent.");
+        }
+        EmailBatch saved = deliveries.open(EmailDeliveries.batch("REPORT", actor,
+                                "[RGUKT Lab Portal] " + week.subject() + " Week " + week.week() + " report", "Week " + week.week())
+                        .academicYear(week.year()).branch(week.branch()).section(week.section())
+                        .sessionYear(week.sessionYear()).semester(week.semester()).courseId(week.courseId())
+                        .provider("all").reportFormat(LabReportMails.FORMAT).customMessage(message).build(),
+                new ArrayList<>(ready.stream().map(s -> EmailBatchRecipient.builder().studentId(s.studentId())
+                        .courseId(week.courseId()).email(s.email()).build()).toList()), order.again());
+        audit.done("EMAIL_BATCH_STARTED", "EMAIL_BATCH", saved.getId(), "work " + workId + ", recipients " + ready.size());
+        startWorker(saved.getId());
+        return mapToBatchResponse(saved, false);
+    }
+
     private void startWorker(Long batchId) {
         try {
             worker.start(batchId);
@@ -183,6 +216,10 @@ public class EmailBatchService {
         if (!TeacherAccessService.isLimited(actor) || !"REPORT".equals(batch.getKind())) return;
         for (EmailBatchRecipient recipient : failed) {
             var request = EmailWorker.request(batch, recipient);
+            if (LabReportMails.FORMAT.equals(batch.getReportFormat())) {
+                reportEmailService.prepare(request, recipient.getEmail(), actor); // refuses a class of somebody else
+                continue;
+            }
             boolean taught = recipients.candidates(new EmailRecipients.Filter(EvaluationService.normalizeWeek(batch.getWeek()).displayName(),
                             request.getSessionYear(), request.getSemester(), request.getCourseId(), null, null, null, recipient.getStudentId()), actor)
                     .stream().anyMatch(EmailRecipients.Candidate::hasReport);

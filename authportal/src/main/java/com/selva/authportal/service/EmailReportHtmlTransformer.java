@@ -96,6 +96,8 @@ public class EmailReportHtmlTransformer {
 
             if (isLabNotebook) {
                 transformLabNotebookReport(doc);
+            } else if (doc.selectFirst("section.page") != null) {
+                transformStudentPages(doc);
             } else {
                 transformGenericHtmlReport(doc);
             }
@@ -382,6 +384,45 @@ public class EmailReportHtmlTransformer {
         Element body = doc.body();
         if (body != null) {
             body.attr("style", "font-family: " + DEFAULT_FONT + "; margin: 0; padding: 20px; background-color: #f8fafc; color: #1e293b;");
+        }
+    }
+
+    /** Styles of the student pages of the evaluators, for the elements themselves: mail programs ignore most style sheets. */
+    private static final String[][] PAGE_STYLES = {
+            {"section.page", "margin:0 0 18px 0; font-size:14px; line-height:20px;"},
+            {"h1", "margin:0 0 10px 0; padding-bottom:6px; border-bottom:2px solid " + COLOR_INK + "; font:500 20px/26px " + SERIF_FONT + ";"},
+            {"h3", "margin:0 0 2px 0; font-size:15px; line-height:21px; font-weight:600;"},
+            {"h3 span", "color:#56616e; font-size:13px; font-weight:400;"},
+            {"p", "margin:0 0 6px 0;"},
+            {"article", "padding:10px 0; border-bottom:1px solid #d3d7da;"},
+            {"table", "width:100%; border-collapse:collapse;"},
+            {"td, th", "padding:8px 8px 8px 0; border-bottom:1px solid #d3d7da; text-align:left; vertical-align:top; font-size:14px; line-height:20px;"},
+            {"th", "width:28%; font-weight:600;"},
+            {"td.no", "width:26px; color:#56616e;"},
+            {"td.status", "width:76px; padding-right:0; font-weight:600;"},
+            {".box", "margin:0 0 14px 0; padding:12px 16px; border-radius:4px;"},
+            {".done", "background-color:#e4efec;"},
+            {".viva", "background-color:#e5eaf4;"},
+            {".marks", "margin:16px 0;"},
+            {".marks h2", "margin:0 0 4px 0; color:#2c776b; font:500 17px/23px " + SERIF_FONT + ";"},
+            {".soft", "color:#56616e;"},
+            {"small", "display:block; margin-top:6px; font-size:13px; font-weight:600;"},
+            {".right", "color:#1f6b5e;"}, {".fix", "color:#a03a36;"}, {".spelling", "color:#9a6215;"}, {".faculty", "color:#3856a6;"},
+            {"code", "font-family:" + MONO_FONT + "; font-size:13px; background-color:#f3f3f1; padding:1px 4px; border-radius:3px;"},
+            {"pre", "margin:0; padding:8px 10px; border-radius:4px; font-family:" + MONO_FONT + "; font-size:13px; line-height:19px; white-space:pre-wrap; word-break:break-word;"},
+            {".wrote", "background-color:#f6e4e2;"}, {".correct", "background-color:#e4efec;"},
+    };
+
+    /** The printed pages of a student report become one column. */
+    private void transformStudentPages(Document doc) {
+        doc.head().select("style").remove();
+        for (Element header : doc.select("section.page > header")) {
+            Element title = header.selectFirst("h1");
+            if (title == null || title.text().endsWith("(continued)")) header.remove();
+            else header.replaceWith(title);
+        }
+        for (String[] style : PAGE_STYLES) {
+            for (Element element : doc.body().select(style[0])) element.attr("style", element.attr("style") + style[1]);
         }
     }
 

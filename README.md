@@ -47,7 +47,9 @@ A full-stack institutional authentication, academic lab management, submission e
 - **Student Submissions (`/api/submissions`)**: Direct week/section multi-file `.c` + `.pdf` uploads with optional training consent, revision tracking, magic-byte executable blocking (`MZ` / `\x7FELF`), owner-only deletion, and file downloads.
 - **Teacher Oversight (`/teacher`, `/teacher/feedback`)**: Teachers see only the students of the classes assigned to them now, read again every minute. Administrators see all labs and students. Dynamic cohort filtering (branch, year, section, semester 1/2), hierarchical ZIP batch downloads, evaluation JSON/ZIP ingestion, rubric evaluation grid, score editing, manual teacher comments, and PDF report viewing.
 
-### 4. Email Reports & Bulk ZIP Distribution (`/email-reports`, `/email-tests`)
+### 4. Reports by Mail (`/email-reports`, `/email-tests`)
+- **Send reports** (`/email-reports`): teachers pick one of their assigned classes, administrators pick year, branch, class and subject; both then pick an evaluated week. Each student gets their own student report, in the mail and as a file. Only the newest report of the newest submission is sent, never one that a teacher rejected. The mail says whether a teacher has confirmed the marks.
+- Older reports, ZIP files and the mail settings are on `/email-reports/more`:
 - Connect faculty/admin Gmail via OAuth2 (`GMAIL_REFRESH_TOKEN` / Gmail REST API over HTTPS 443, with SMTP fallback).
 - Parse evaluation JSONs or bulk `.zip` report archives, preview recipients, dispatch individual or batched emails, inspect delivery statistics/history, retry failed recipients, and configure automation.
 
@@ -81,7 +83,8 @@ A full-stack institutional authentication, academic lab management, submission e
 | `/teacher/labs` | Teacher | `FacultyAcademicsPage` | Assigned lab courses list |
 | `/teacher/labs/:labId` | Teacher | `FacultyAcademicsPage` | Compact weekly workspace (`Week 1..12+`, `+ Create Week`) |
 | `/teacher/labs/:labId/weeks/:weekId` | Teacher | `FacultyAcademicsPage` | Minimal week editor (`Title`, `Material`, `Publish`) |
-| `/email-reports` | Teacher, Admin | `EmailReportsPage` | Evaluation batch & ZIP email distribution |
+| `/email-reports` | Teacher, Admin | `SendReportsPage` | Student reports of one class and week by mail, and the sent mails |
+| `/email-reports/more` | Teacher, Admin | `EmailReportsPage` | Older reports, ZIP files & mail settings |
 | `/email-tests` | Teacher, Admin | `EmailTestsPage` | Gmail connection & test dispatch |
 | `/admin` | Admin | `AdminDashboardPage` | Portal KPIs, user/submission/evaluation administration |
 | `/admin/students` | Admin | `StudentRosterPage` | Student roster directory management |
@@ -316,6 +319,8 @@ See [load-testing/README.md](./load-testing/README.md) for local and Render prog
 ### Email Distribution & Automation (`/api/email`)
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/email/lab-reports`, `/lab-reports/{workId}`, `/lab-reports/{workId}/{studentId}` | `TEACHER`, `ADMIN` | Classes with evaluated weeks, the students of one week, and one mail as the student would get it |
+| `POST` | `/api/email/lab-reports/{workId}` | `TEACHER`, `ADMIN` | Send the student reports of one week (`studentIds`, `message`, `again`) |
 | `GET` | `/api/email/status`, `/statistics` | `TEACHER`, `ADMIN` | Mail transport configuration & delivery statistics |
 | `POST` | `/api/email/send`, `/send-student-report`, `/send-raw`, `/test-report` | `TEACHER`, `ADMIN` | Single / raw / test evaluation email dispatch |
 | `POST` | `/api/email/send-custom-file` | `TEACHER`, `ADMIN` | Send custom HTML/file report |

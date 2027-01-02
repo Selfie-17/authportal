@@ -40,7 +40,7 @@ export default function GmailOAuthCallbackPage() {
         setSuccess(true);
         setConnectedEmail(res.connectedEmail || 'Gmail Account');
         setTimeout(() => {
-          navigate('/email-reports', { replace: true });
+          navigate('/email-reports/more', { replace: true });
         }, 2200);
       } catch (err) {
         setError(err.message || 'Failed to exchange authorization code for Gmail API token.');
@@ -62,8 +62,8 @@ export default function GmailOAuthCallbackPage() {
             <p style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '1.5rem', lineHeight: 1.5 }}>
               {error}
             </p>
-            <Link to="/email-reports" className="btn-primary" style={{ textDecoration: 'none' }}>
-              Return to Email Reports
+            <Link to="/email-reports/more" className="btn-primary" style={{ textDecoration: 'none' }}>
+              Return to the mail settings
             </Link>
           </div>
         ) : success ? (

@@ -46,6 +46,9 @@ class ReportEmailServiceTest {
     private EmailDeliveries deliveries;
 
     @Mock
+    private LabReportMails labReports;
+
+    @Mock
     private AuditService audit;
 
     private ReportEmailService reportEmailService;
@@ -54,7 +57,7 @@ class ReportEmailServiceTest {
     @BeforeEach
     void setUp() {
         htmlTransformer = new EmailReportHtmlTransformer();
-        reportEmailService = new ReportEmailService(emailService, evaluationService, recipients, deliveries, htmlTransformer, audit);
+        reportEmailService = new ReportEmailService(emailService, evaluationService, recipients, deliveries, labReports, htmlTransformer, audit);
     }
 
     @Test

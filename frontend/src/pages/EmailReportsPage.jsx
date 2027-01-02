@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { studentDisplayName } from '../utils/studentDataHelper';
 import Navbar from '../components/Navbar';
 import Pagination from '../components/admin/Pagination';
@@ -462,7 +463,8 @@ export default function EmailReportsPage() {
         {/* Compact Minimal Header */}
         <header className="email-page-header" style={{ marginBottom: '1.25rem', paddingBottom: '1rem' }}>
           <div className="header-text-block">
-            <h1 className="email-page-title">Email reports</h1>
+            <Link to="/email-reports" className="email-back-link">← Send reports</Link>
+            <h1 className="email-page-title">Semester 1 reports and ZIP files</h1>
           </div>
 
           <div className="header-status-indicator">
